@@ -46,8 +46,7 @@
 
 ### 2.1 运行时角色
 
-- **desktop（app-console-desktop）**：本地权威构建层。拥有本地 PostgreSQL、本地 git repo、本地文件。是唯一可信的重型导入与投影执行端。
-- **service-desktop-runtime（本地 Bun service）**：desktop 的本地执行引擎，承载导入、投影、发布准备等重型计算。以 sidecar 形式随 desktop 打包。
+- **desktop（app-console-desktop）**：本地权威构建层。拥有本地 PostgreSQL、本地 git repo、本地文件，并通过 Electron 的 Node.js 运行时执行导入、投影和发布准备等重型计算，是唯一可信的重型导入与投影执行端。
 - **remote（serverless PostgreSQL）**：正式 serving 层 + 必要的协同状态承载层。公开站点只读它。
 - **Workers**：远程轻量计算。承载 site / mobile 的 API、轻量同步接收、以及可容纳于单次调用预算内的自动源（如轻量爬虫）。
 - **site / mobile**：受限的人工编辑端与公开消费端。

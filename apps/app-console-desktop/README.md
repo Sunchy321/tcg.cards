@@ -1,14 +1,14 @@
 # `app-console-desktop`
 
-Electron replacement for the desktop management console. The former Tauri implementation is preserved in the independent `app-console-tauri` workspace during migration. Stable boundaries are documented in [the project architecture](../../docs/project-architecture.md) and [ADR-0019](../../docs/adr/0019-electron-replaces-tauri-console.md).
+Electron desktop management console. Stable boundaries are documented in [the project architecture](../../docs/project-architecture.md) and [ADR-0019](../../docs/adr/0019-electron-replaces-tauri-console.md).
 
 ## Development
 
-Install workspace dependencies from the repository root with `bun install`, then run `bun run dev` in this app. Nuxt starts on port **1420**, and `nuxt-electron` builds and starts Electron. Main/business changes restart Electron; preload changes reload the page; Vue changes use Nuxt HMR. No separate Bun business server is needed. The legacy Tauri app uses port **1421**.
+Install workspace dependencies from the repository root with `bun install`, then run `bun run dev` in this app. Nuxt starts on port **1420**, and `nuxt-electron` builds and starts Electron. Main/business changes restart Electron; preload changes reload the page; Vue changes use Nuxt HMR. No separate Bun business server is needed.
 
 Use `bun run dev:web` to run Nuxt and the Electron build watchers without opening Electron. After building, `bun run preview` opens the static application.
 
-The shell opens local management without signing in. Settings and the initial task runtime are available locally; publishing admission and game workflows are migrated through separate tickets. Existing Tauri features are not yet all available in Electron.
+The shell opens local management without signing in. Settings, task management, remote session handling, publishing admission, and game workflows run in the Electron app.
 
 ## Remote session
 
