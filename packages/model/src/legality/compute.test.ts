@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { announcementRuleId, parseConfig, type Config, type Game, type Rule } from './config';
-import { computeCard } from './compute';
+import { announcementRuleId, parseConfig, parsePrintRules, type Config, type Game, type PrintRule, type Rule } from './config';
+import { computeCard, computeCardWithPrintRules } from './compute';
 
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
@@ -32,7 +32,7 @@ function cases(game: Game, extension: string) {
       expect(computeCard(game, 'card-a', { ...config, rules: [...config.rules].reverse() }, formats).legalities).toEqual({ standard: extension });
     });
 
-    test('overall rule applies its status to every selected format before format rules', () => {
+    test('overall rule returns a single state before format rules', () => {
       const result = computeCard(game, 'card-a', {
         formats:      ['standard', 'wild'],
         overallRules: [{ id: first, cardIds: ['card-a'], status: extension, payload: {} }],
@@ -40,15 +40,13 @@ function cases(game: Game, extension: string) {
       }, formats);
 
       expect(result).toEqual({
-        overallStatus:   extension,
-        legalities:      { standard: extension, wild: extension },
+        legalities:      extension,
         fallbackFormats: [],
       });
     });
 
     test('omits unselected formats and reports fixed fallback', () => {
       expect(computeCard(game, 'card-a', { ...config, rules: [] }, formats)).toEqual({
-        overallStatus:   null,
         legalities:      { standard: 'legal' },
         fallbackFormats: ['standard'],
       });
@@ -61,7 +59,6 @@ function cases(game: Game, extension: string) {
         rules:        [{ id: first, formats: [], cardIds: [], status: extension, payload: {} }],
       }, formats);
       expect(result).toEqual({
-        overallStatus:   null,
         legalities:      { standard: extension, wild: extension },
         fallbackFormats: [],
       });
@@ -69,9 +66,8 @@ function cases(game: Game, extension: string) {
 
     test('a format restriction leaves other selected formats at fallback', () => {
       const result = computeCard(game, 'card-a', config, formats);
-      expect(result).toEqual({ overallStatus: null, legalities: { standard: 'legal' }, fallbackFormats: [] });
+      expect(result).toEqual({ legalities: { standard: 'legal' }, fallbackFormats: [] });
       expect(computeCard(game, 'card-a', { ...config, formats: ['standard', 'wild'] }, formats)).toEqual({
-        overallStatus:   null,
         legalities:      { standard: 'legal', wild: 'legal' },
         fallbackFormats: ['wild'],
       });
@@ -113,7 +109,6 @@ describe('announcement format rule', () => {
     const grouped = { ...config, rules: [announcement] };
     const groupedFacts = { card: {}, prints: [], formatBanlist: { standard: { '#group': 'banned' } } };
     expect(computeCard('magic', 'card-a', grouped, formats, groupedFacts)).toEqual({
-      overallStatus:   null,
       legalities:      { standard: 'legal' },
       fallbackFormats: ['standard'],
     });
@@ -230,5 +225,147 @@ describe('composite print conditions', () => {
     const facts = { card: {}, prints: [common, rare], today: '2024-01-15', formatSets: { pauper: ['ONE'] } };
     expect(computeCard('magic', 'card-a', value, formats, facts).legalities).toEqual({ pauper: 'legal' });
     expect(computeCard('magic', 'card-a', value, formats, { ...facts, formatSets: { pauper: ['TWO'] } }).fallbackFormats).toEqual(['pauper']);
+  });
+});
+
+describe('Magic print availability', () => {
+  const formats = ['pauper', 'commander'];
+  const config: Config = {
+    formats:      ['pauper', 'commander'],
+    overallRules: [],
+    rules:        [
+      { id:      first, formats: [], cardIds: [], status:  'legal', payload: {
+        condition: { kind: 'anyPrint', child: { kind: 'compare', field: 'print.rarity', operator: 'eq', value: 'common' } },
+      } },
+      { id: '00000000-0000-4000-8000-000000000004', formats: ['pauper'], cardIds: [], status: 'banned', payload: {} },
+    ],
+  };
+  const special = { set: 'PROMO', number: '1', lang: 'en', source: '', rarity: 'rare' };
+  const normal = { set: 'SET', number: '2', lang: 'en', source: '', rarity: 'common' };
+  const unavailablePromo: PrintRule = {
+    id:      second,
+    mode:    'overall',
+    payload: { condition: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'PROMO' } },
+  };
+
+  test('an unavailable print is excluded while a normal print still qualifies the card', () => {
+    const result = computeCardWithPrintRules('magic', 'card-a', config, formats, {
+      card:   {},
+      prints: [special, normal],
+    }, [unavailablePromo]);
+
+    expect(result.printLegalities).toEqual(['unavailable', { pauper: 'legal', commander: 'legal' }]);
+    expect(result.legalities).toEqual({ pauper: 'legal', commander: 'legal' });
+  });
+
+  test('overall exclusion applies to all formats and cannot satisfy an any-print condition', () => {
+    const result = computeCardWithPrintRules('magic', 'card-a', { ...config, rules: config.rules.slice(0, 1) }, formats, {
+      card:   {},
+      prints: [special, normal],
+    }, [{ id: second, mode: 'overall', payload: {} }]);
+
+    expect(result.printLegalities).toEqual(['unavailable', 'unavailable']);
+    expect(result.legalities).toEqual({ pauper: 'legal', commander: 'legal' });
+    expect(result.fallbackFormats).toEqual(['pauper', 'commander']);
+  });
+
+  test('a format print rule only excludes that format', () => {
+    const result = computeCardWithPrintRules('magic', 'card-a', config, formats, {
+      card:   {},
+      prints: [special, normal],
+    }, [{
+      id:      second,
+      mode:    'format',
+      format:  'pauper',
+      payload: { condition: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'SET' } },
+    }]);
+
+    expect(result.printLegalities).toEqual([
+      { pauper: 'legal', commander: 'legal' },
+      { pauper: 'unavailable', commander: 'legal' },
+    ]);
+    expect(result.legalities).toEqual({ pauper: 'banned', commander: 'legal' });
+  });
+
+  test('cards without prints keep card rules and the fixed fallback', () => {
+    const result = computeCardWithPrintRules('magic', 'card-a', {
+      formats:      ['pauper'],
+      overallRules: [],
+      rules:        [],
+    }, formats, { card: {}, prints: [] }, [{ id: second, mode: 'overall', payload: {} }]);
+
+    expect(result.printLegalities).toEqual([]);
+    expect(result.legalities).toEqual({ pauper: 'legal' });
+    expect(result.fallbackFormats).toEqual(['pauper']);
+  });
+
+  test('all-print exclusion leaves the card overall result independent', () => {
+    const result = computeCardWithPrintRules('magic', 'card-a', {
+      formats:      ['pauper'],
+      overallRules: [{
+        id:      first,
+        cardIds: [],
+        status:  'banned',
+        payload: { condition: { kind: 'anyPrint', child: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'PROMO' } } },
+      }],
+      rules: [],
+    }, formats, { card: {}, prints: [special, normal] }, [{ id: second, mode: 'overall', payload: {} }]);
+
+    expect(result.legalities).toBe('banned');
+    expect(result.printLegalities).toEqual(['unavailable', 'unavailable']);
+  });
+
+  test('recomputing after a rule change restores print state without changing the card state', () => {
+    const cardConfig: Config = {
+      formats:      ['pauper'],
+      overallRules: [{
+        id:      first,
+        cardIds: [],
+        status:  'banned',
+        payload: { condition: { kind: 'anyPrint', child: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'PROMO' } } },
+      }],
+      rules: [],
+    };
+    const restricted = computeCardWithPrintRules('magic', 'card-a', cardConfig, formats, { card: {}, prints: [special, normal] }, [unavailablePromo]);
+    const restored = computeCardWithPrintRules('magic', 'card-a', cardConfig, formats, { card: {}, prints: [special, normal] }, []);
+
+    expect(restricted.printLegalities).toEqual(['unavailable', { pauper: 'legal' }]);
+    expect(restored.printLegalities).toEqual([{ pauper: 'legal' }, { pauper: 'legal' }]);
+    expect(restricted.legalities).toBe('banned');
+    expect(restored.legalities).toBe('banned');
+  });
+
+  test('recomputing after print facts change uses the new imported values', () => {
+    const current = computeCardWithPrintRules('magic', 'card-a', config, formats, { card: {}, prints: [special] }, [unavailablePromo]);
+    const imported = computeCardWithPrintRules('magic', 'card-a', config, formats, {
+      card:   {},
+      prints: [{ ...special, set: 'REPRINT' }],
+    }, [unavailablePromo]);
+
+    expect(current.printLegalities).toEqual(['unavailable']);
+    expect(imported.printLegalities).toEqual([{ pauper: 'legal', commander: 'legal' }]);
+  });
+
+  test('print rules reject card facts and nested print collections', () => {
+    expect(() => parsePrintRules([{ id:      first, mode:    'overall', payload: { condition: {
+      kind: 'compare', field: 'card.id', operator: 'eq', value: 'card-a',
+    } } }], 'magic', formats)).toThrow();
+    expect(() => parsePrintRules([{ id:      first, mode:    'overall', payload: { condition: {
+      kind: 'anyPrint', child: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'SET' },
+    } } }], 'magic', formats)).toThrow();
+    expect(() => parsePrintRules([{ id: first, mode: 'format', format: 'missing', payload: {} }], 'magic', formats)).toThrow();
+  });
+
+  test('print rule identities are unique within the independent list', () => {
+    expect(() => parsePrintRules([
+      { id: first, mode: 'overall', payload: {} },
+      { id: first, mode: 'format', format: 'pauper', payload: {} },
+    ], 'magic', formats)).toThrow();
+  });
+
+  test('legacy print rules retain their overall mode when loaded', () => {
+    expect(parsePrintRules([{ id: first, payload: {} }], 'magic', formats)).toEqual([
+      { id: first, mode: 'overall', payload: {} },
+    ]);
   });
 });

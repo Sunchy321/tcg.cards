@@ -186,6 +186,10 @@ This means the local database is the build authority for game data workflows.
 
 Remote should not remain the primary execution surface for local build truth, local import truth, or local processing truth unless a specific workflow is explicitly designed otherwise.
 
+### Card availability results
+
+Magic and Hearthstone card `legalities`, plus Magic print `legalities`, use one JSON value shape: a string for an overall state or an object keyed by format ID for format-specific states. Consumers must interpret a string as applying overall and handle either shape in card display, search, and deck checks. The desktop-owned legality rules produce these derived values; publishing carries them to user-facing runtimes.
+
 ## Local/Remote Sync Strategy
 
 Local and remote are separate databases, so multi-end editing is fundamentally a synchronization and merge problem rather than a single-writer problem.

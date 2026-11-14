@@ -21,12 +21,13 @@ import type { Layout, Rarity } from '#model/magic/schema/basic';
 import { Card, CardLocalization, CardPart, CardPartLocalization, locale } from './card';
 
 export const Print = schema.table('prints', {
-  cardId:  text('card_id').notNull(),
-  version: text('version').notNull().default(''),
-  set:     text('set').notNull(),
-  number:  text('number').notNull(),
-  lang:    locale('lang').notNull(),
-  source:  text('source').notNull().default(''),
+  cardId:     text('card_id').notNull(),
+  version:    text('version').notNull().default(''),
+  set:        text('set').notNull(),
+  number:     text('number').notNull(),
+  lang:       locale('lang').notNull(),
+  source:     text('source').notNull().default(''),
+  legalities: jsonb('print_legalities').$type<string | Record<string, string>>().notNull().default({}),
 
   name:     text('print_name').notNull(),
   /** Annotation string (`名（かな）`, ADR 0013) resolved from the name-ruby authority. */

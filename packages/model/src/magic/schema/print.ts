@@ -38,12 +38,13 @@ export type ImageInfoMeta = z.infer<typeof imageInfoMeta>;
 export type ImageInfo = z.infer<typeof imageInfo>;
 
 export const print = z.strictObject({
-  cardId:  z.string(),
-  version: z.string().default(''),
-  set:     z.string(),
-  number:  z.string(),
-  lang:    locale,
-  source:  z.string().default(''),
+  cardId:     z.string(),
+  version:    z.string().default(''),
+  set:        z.string(),
+  number:     z.string(),
+  lang:       locale,
+  source:     z.string().default(''),
+  legalities: card.shape.legalities.default({}),
 
   name:     z.string(),
   rubyName: z.string().nullable().optional(),

@@ -647,7 +647,9 @@ const checkLegality = os
       const card = cardMap.get((deckCard as any).cardId);
       if (!card) continue;
 
-      const legality = card.legalities[format];
+      const legality = typeof card.legalities === 'string'
+        ? card.legalities
+        : card.legalities[format];
 
       // Count cards (excluding basic lands and cards that allow any number)
       const cardName = card.name;

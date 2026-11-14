@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { legality } from './announcement';
 import { ambit } from '../../ambit';
 import { color, imageType, locale, layout, rarity } from './basic';
 
@@ -16,6 +15,12 @@ export const category = z.enum([
 ]).describe('category');
 
 export type Category = z.infer<typeof category>;
+
+/** One overall state or a map of states keyed by format ID. */
+export const legalities = z.union([
+  z.string(),
+  z.record(z.string(), z.string()),
+]);
 
 export const card = z.strictObject({
   cardId:  z.string(),
@@ -40,7 +45,7 @@ export const card = z.strictObject({
 
   category: category,
 
-  legalities: z.record(z.string(), legality.or(z.string())),
+  legalities,
 
   hasContentWarning: z.boolean().nullable(),
 

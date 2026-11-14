@@ -8,6 +8,15 @@
       <div class="flex flex-wrap gap-2">
         <UButton
           v-if="game === 'magic'"
+          label="印张规则"
+          icon="i-lucide-layers-3"
+          color="neutral"
+          variant="soft"
+          :disabled="loading"
+          to="/magic/legality/prints"
+        />
+        <UButton
+          v-if="game === 'magic'"
           label="赛制词配置"
           icon="i-lucide-tags"
           color="neutral"
@@ -271,18 +280,41 @@
           <p v-if="previewing" role="status" class="text-sm text-muted">正在试算…</p>
           <UAlert v-if="previewError" color="error" variant="soft" title="试算未完成" :description="previewError" />
           <div v-if="result" class="space-y-2">
-            <div v-if="result.overallStatus" class="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-              <span>整体状态</span>
-              <UBadge :label="statusName(result.overallStatus)" :color="statusColor(result.overallStatus)" variant="soft" />
+            <div v-if="typeof result.legalities === 'string'" class="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+              <span>卡牌状态</span>
+              <UBadge :label="`整体 · ${statusName(result.legalities)}`" :color="statusColor(result.legalities)" variant="soft" />
             </div>
-            <div v-for="(status, formatId) in result.legalities" :key="formatId" class="flex items-center justify-between gap-2 rounded-lg border border-default px-3 py-2 text-sm">
-              <span>{{ formatName(formatId) }}</span>
-              <span class="flex items-center gap-2">
-                <UBadge :label="statusName(status)" :color="status === 'legal' ? 'success' : status === 'unavailable' ? 'neutral' : 'warning'" variant="soft" />
-                <UIcon v-if="result.fallbackFormats.includes(String(formatId))" name="i-lucide-triangle-alert" class="text-amber-600" title="没有规则命中" />
-              </span>
+            <div v-else class="flex items-center justify-between gap-2 rounded-lg border border-default px-3 py-2 text-sm">
+              <span>卡牌状态</span>
+              <span class="text-muted">按赛制计算</span>
             </div>
-            <p v-if="Object.keys(result.legalities).length === 0" class="text-sm text-muted">请先选择参与计算的赛制。</p>
+            <div v-if="game === 'magic'" class="space-y-2 border-t border-default pt-3">
+              <h3 class="text-sm font-medium">印张状态</h3>
+              <div v-if="result.prints.length" class="space-y-1.5">
+                <div v-for="print in result.prints" :key="`${print.set}:${print.number}:${print.lang}:${print.source}`" class="flex items-start justify-between gap-3 rounded-lg border border-default px-3 py-2 text-sm">
+                  <span class="min-w-0 truncate">{{ print.set }} #{{ print.number }} · {{ print.lang }}</span>
+                  <div class="flex flex-wrap justify-end gap-1.5">
+                    <UBadge v-if="typeof print.legalities === 'string'" :label="`整体 · ${statusName(print.legalities)}`" :color="statusColor(print.legalities)" variant="soft" />
+                    <template v-else-if="Object.keys(print.legalities).length">
+                      <UBadge v-for="(status, formatId) in print.legalities" :key="formatId" :label="`${formatName(formatId)} · ${statusName(status)}`" :color="statusColor(status)" variant="soft" />
+                    </template>
+                    <UBadge v-else-if="form.formats.length === 0" label="未选择赛制" color="neutral" variant="soft" />
+                    <UBadge v-else label="正常" color="success" variant="soft" />
+                  </div>
+                </div>
+              </div>
+              <p v-else class="text-sm text-muted">这张牌没有印张记录。</p>
+            </div>
+            <div v-if="typeof result.legalities !== 'string'" class="space-y-1.5">
+              <div v-for="(status, formatId) in result.legalities" :key="formatId" class="flex items-center justify-between gap-2 rounded-lg border border-default px-3 py-2 text-sm">
+                <span>{{ formatName(formatId) }}</span>
+                <span class="flex items-center gap-2">
+                  <UBadge :label="statusName(status)" :color="status === 'legal' ? 'success' : status === 'unavailable' ? 'neutral' : 'warning'" variant="soft" />
+                  <UIcon v-if="result.fallbackFormats.includes(String(formatId))" name="i-lucide-triangle-alert" class="text-amber-600" title="没有规则命中" />
+                </span>
+              </div>
+              <p v-if="Object.keys(result.legalities).length === 0" class="text-sm text-muted">请先选择参与计算的赛制。</p>
+            </div>
           </div>
           <p v-else-if="!previewing && !previewError" class="text-sm text-muted">选择卡牌后查看当前规则的计算结果。</p>
         </div>
@@ -318,6 +350,9 @@ type CardSearchResult = {
 
 /** The readable name of an already selected card. */
 type ResolvedCardName = Pick<CardSearchResult, 'cardId' | 'nameEn' | 'nameZh'>;
+
+/** One printing's state returned by the single-card trial. */
+type PreviewPrint = { set: string, number: string, lang: string, source: string, legalities: string | Record<string, string> };
 
 type OrderedRule
   = | { kind: 'overall', rule: OverallRule }
@@ -372,7 +407,7 @@ const formatKeywordsError = ref('');
 const cardId = ref('');
 const previewing = ref(false);
 const previewError = ref('');
-const result = ref<{ overallStatus: string | null, legalities: Record<string, string>, fallbackFormats: string[] } | null>(null);
+const result = ref<{ legalities: string | Record<string, string>, fallbackFormats: string[], prints: PreviewPrint[] } | null>(null);
 let previewVersion = 0;
 
 const labels: Record<string, string> = {
@@ -748,9 +783,9 @@ async function preview() {
     if (version === previewVersion) {
       result.value = value;
     }
-  } catch (cause) {
+  } catch {
     if (version === previewVersion) {
-      previewError.value = cause instanceof Error ? cause.message : '无法试算';
+      previewError.value = '无法完成试算，请检查当前规则后重试。';
     }
   } finally {
     if (version === previewVersion) {

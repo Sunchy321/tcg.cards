@@ -9,14 +9,16 @@ import {
   config,
   formatKeywordList,
   parseConfig,
+  parsePrintRules,
   payload,
+  printRuleList,
   statuses,
   type Config,
   type FormatKeyword,
   type Game,
 } from '@tcg-cards/model/legality/config';
 import { formats as magicFormatIds } from '@tcg-cards/model/magic/schema/basic';
-import { computeCard } from '@tcg-cards/model/legality/compute';
+import { computeCard, computeCardWithPrintRules } from '@tcg-cards/model/legality/compute';
 import { fields, type Facts } from '@tcg-cards/model/legality/condition';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
@@ -56,6 +58,23 @@ const storedFormatRuleContent = z.union([
 ]);
 
 const formatKeywordContent = z.strictObject({ keywords: formatKeywordList });
+const printRuleContent = z.union([
+  z.strictObject({
+    position: z.number().int().nonnegative(),
+    mode:     z.literal('overall'),
+    payload,
+  }),
+  z.strictObject({
+    position: z.number().int().nonnegative(),
+    mode:     z.literal('format'),
+    format:   z.string().min(1),
+    payload,
+  }),
+  z.strictObject({
+    position: z.number().int().nonnegative(),
+    payload,
+  }),
+]);
 
 const formatScopeId = 'format-scope';
 const formatKeywordsId = 'format-keywords';
@@ -73,7 +92,17 @@ async function readFacts(game: Game, cardId: string): Promise<Facts> {
     const [parts, prints] = await Promise.all([
       db.select({ partIndex: MagicCardPart.partIndex, typeMain: MagicCardPart.typeMain, typeSub: MagicCardPart.typeSub })
         .from(MagicCardPart).where(and(eq(MagicCardPart.cardId, cardId), eq(MagicCardPart.version, card.version), isNull(MagicCardPart.deletedAt))),
-      db.select({ set: MagicPrint.set, rarity: MagicPrint.rarity, releaseDate: MagicPrint.releaseDate, borderColor: MagicPrint.borderColor, securityStamp: MagicPrint.securityStamp, printTags: MagicPrint.printTags })
+      db.select({
+        set:           MagicPrint.set,
+        number:        MagicPrint.number,
+        lang:          MagicPrint.lang,
+        source:        MagicPrint.source,
+        rarity:        MagicPrint.rarity,
+        releaseDate:   MagicPrint.releaseDate,
+        borderColor:   MagicPrint.borderColor,
+        securityStamp: MagicPrint.securityStamp,
+        printTags:     MagicPrint.printTags,
+      })
         .from(MagicPrint).where(and(eq(MagicPrint.cardId, cardId), eq(MagicPrint.version, card.version), isNull(MagicPrint.deletedAt))),
     ]);
     const front = parts.find(part => part.partIndex === 0);
@@ -222,6 +251,27 @@ async function readConfig(game: Game): Promise<Config> {
   })), []);
 }
 
+/** Reads Magic print-level rules in their independent order. */
+async function readPrintRules() {
+  const db = getLocalDb();
+  const [rows, formats] = await Promise.all([
+    db.select({ id: MagicConfig.id, content: MagicConfig.content })
+      .from(MagicConfig)
+      .where(inArray(MagicConfig.kind, ['print_overall', 'print'])),
+    listFormats('magic'),
+  ]);
+  const rules = rows
+    .map(row => ({ id: row.id, value: printRuleContent.parse(row.content) }))
+    .sort((left, right) => left.value.position - right.value.position)
+    .map(({ id, value }) => 'mode' in value
+      ? value.mode === 'overall'
+        ? { id, mode: value.mode, payload: value.payload }
+        : { id, mode: value.mode, format: value.format, payload: value.payload }
+      : { id, mode: 'overall' as const, payload: value.payload });
+
+  return parsePrintRules(rules, 'magic', formats.map(format => format.formatId));
+}
+
 /** Stores rule order and rule data inside the content JSONB value. */
 function toRuleRows(value: Config): RuleRow[] {
   return [
@@ -278,7 +328,12 @@ async function writeConfig(game: Game, value: Config) {
 
       const existing = await tx.select({ id: MagicConfig.id }).from(MagicConfig)
         .where(inArray(MagicConfig.kind, ['overall', 'format', 'format_keywords']));
+      const existingPrintRules = await tx.select({ id: MagicConfig.id }).from(MagicConfig)
+        .where(inArray(MagicConfig.kind, ['print_overall', 'print']));
       const incomingIds = new Set(rows.map(rule => rule.id));
+      if (existingPrintRules.some(rule => incomingIds.has(rule.id))) {
+        throw new Error('Card and print rule IDs must be unique');
+      }
       const removedIds = existing.filter(row => !incomingIds.has(row.id)).map(row => row.id);
       for (const rule of rows) {
         await tx.insert(MagicConfig).values(rule)
@@ -312,6 +367,46 @@ async function writeConfig(game: Game, value: Config) {
       await tx.delete(HearthstoneConfig).where(inArray(HearthstoneConfig.id, removedIds));
     }
   });
+}
+
+/** Saves Magic print rules without changing card or format rules. */
+async function writePrintRules(value: unknown) {
+  const db = getLocalDb();
+  const formats = await listFormats('magic');
+  const rules = parsePrintRules(value, 'magic', formats.map(format => format.formatId));
+  const rows = rules.map((rule, position) => ({
+    id:      rule.id,
+    kind:    'print' as const,
+    content: {
+      position,
+      mode:    rule.mode,
+      ...(rule.mode === 'format' ? { format: rule.format } : {}),
+      payload: rule.payload,
+    },
+  }));
+
+  await db.transaction(async tx => {
+    const existing = await tx.select({ id: MagicConfig.id }).from(MagicConfig)
+      .where(inArray(MagicConfig.kind, ['print_overall', 'print']));
+    const incomingIds = new Set(rows.map(row => row.id));
+    const existingCardRules = await tx.select({ id: MagicConfig.id }).from(MagicConfig)
+      .where(inArray(MagicConfig.kind, ['overall', 'format']));
+    if (existingCardRules.some(rule => incomingIds.has(rule.id))) {
+      throw new Error('Card and print rule IDs must be unique');
+    }
+    const removedIds = existing.filter(row => !incomingIds.has(row.id)).map(row => row.id);
+
+    for (const row of rows) {
+      await tx.insert(MagicConfig).values(row)
+        .onConflictDoUpdate({ target: MagicConfig.id, set: { kind: row.kind, content: row.content } });
+    }
+    if (removedIds.length > 0) {
+      // This current-state configuration intentionally has no soft-delete metadata.
+      await tx.delete(MagicConfig).where(inArray(MagicConfig.id, removedIds));
+    }
+  });
+
+  return rules;
 }
 
 /** Saves only the selected format scope without writing the card rules. */
@@ -387,13 +482,32 @@ export function createLegalityRouter(game: Game) {
         await writeFormatKeywords(formatKeywords);
         return { formatKeywords };
       }),
+    loadPrintRules: os.output(printRuleList).handler(async () => {
+      if (game !== 'magic') {
+        throw new Error('Print availability rules are available only for Magic');
+      }
+      return readPrintRules();
+    }),
+    savePrintRules: os.input(printRuleList).output(printRuleList).handler(async ({ input }) => {
+      if (game !== 'magic') {
+        throw new Error('Print availability rules are available only for Magic');
+      }
+      return writePrintRules(input);
+    }),
     preview: os.input(z.strictObject({
-      cardId: z.string().min(1),
+      cardId:     z.string().min(1),
       config,
+      printRules: printRuleList.optional(),
     })).output(z.strictObject({
-      overallStatus:   z.string().nullable(),
-      legalities:      z.record(z.string(), z.string()),
+      legalities:      z.union([z.string(), z.record(z.string(), z.string())]),
       fallbackFormats: z.array(z.string()),
+      prints:          z.array(z.strictObject({
+        set:        z.string(),
+        number:     z.string(),
+        lang:       z.string(),
+        source:     z.string(),
+        legalities: z.union([z.string(), z.record(z.string(), z.string())]),
+      })),
     })).handler(async ({ input }) => {
       const formats = await listFormats(game);
       const facts = await readFacts(game, input.cardId);
@@ -413,7 +527,23 @@ export function createLegalityRouter(game: Game) {
           .where(inArray(HearthstoneFormat.formatId, input.config.formats));
         facts.formatSets = Object.fromEntries(formatRows.map(row => [row.formatId, row.sets]));
       }
-      return computeCard(game, input.cardId, input.config, formats.map(format => format.formatId), facts);
+      if (game === 'magic') {
+        const result = computeCardWithPrintRules(game, input.cardId, input.config, formats.map(format => format.formatId), facts, input.printRules ?? await readPrintRules());
+        const prints = facts.prints.map((print, index) => ({
+          set:        typeof print.set === 'string' ? print.set : '',
+          number:     typeof print.number === 'string' ? print.number : '',
+          lang:       typeof print.lang === 'string' ? print.lang : '',
+          source:     typeof print.source === 'string' ? print.source : '',
+          legalities: result.printLegalities[index] ?? {},
+        }));
+        return {
+          legalities:      result.legalities,
+          fallbackFormats: result.fallbackFormats,
+          prints,
+        };
+      }
+
+      return { ...computeCard(game, input.cardId, input.config, formats.map(format => format.formatId), facts), prints: [] };
     }),
   };
 }

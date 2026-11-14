@@ -43,7 +43,7 @@ export const Card = schema.table('cards', {
   category: category('category').notNull(),
   tags:     text('tags').array().notNull(),
 
-  legalities: jsonb('legalities').$type<Record<string, string>>().notNull(),
+  legalities: jsonb('legalities').$type<string | Record<string, string>>().notNull(),
 
   scryfallOracleId: uuid('scryfall_oracle_id').array().notNull(),
 

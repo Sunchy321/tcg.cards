@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { legality as hearthstoneLegality } from '../hearthstone/schema/announcement';
 import { legality as magicLegality } from '../magic/schema/announcement';
-import { condition, validateCondition } from './condition';
+import { condition, validateCondition, validatePrintCondition } from './condition';
 
 /** Games supported by the first legality editor. */
 export const game = z.enum(['magic', 'hearthstone']);
@@ -45,6 +45,24 @@ export const rule = z.strictObject({
   payload,
 });
 
+/** One print-level rule that marks matching Magic printings unavailable overall or in one format. */
+export const printRule = z.discriminatedUnion('mode', [
+  z.strictObject({
+    id:   z.uuid(),
+    mode: z.literal('overall'),
+    payload,
+  }),
+  z.strictObject({
+    id:     z.uuid(),
+    mode:   z.literal('format'),
+    format: z.string().min(1),
+    payload,
+  }),
+]);
+
+/** An ordered set of print-level rules kept separate from card rules. */
+export const printRuleList = z.array(printRule);
+
 /** A fixed rule that reads a card's current announcement-derived format status. */
 export const announcementRule = z.strictObject({
   id:   z.uuid(),
@@ -68,6 +86,8 @@ export const config = z.strictObject({
 export type Game = z.infer<typeof game>;
 export type OverallRule = z.infer<typeof overallRule>;
 export type Rule = z.infer<typeof rule>;
+/** One ordered rule for marking matching printings unavailable. */
+export type PrintRule = z.infer<typeof printRule>;
 export type AnnouncementRule = z.infer<typeof announcementRule>;
 export type FormatRule = z.infer<typeof formatRule>;
 export type FormatKeyword = z.infer<typeof formatKeyword>;
@@ -138,4 +158,33 @@ export function parseConfig(value: unknown, selectedGame: Game, availableFormats
   }
 
   return normalized;
+}
+
+/** Validates ordered Magic print rules against registered print facts and formats. */
+export function parsePrintRules(value: unknown, selectedGame: Game, availableFormats?: string[]): PrintRule[] {
+  if (selectedGame !== 'magic') {
+    throw new Error('Print rules are only available for Magic');
+  }
+
+  const compatibleValue = Array.isArray(value)
+    ? value.map(rule => rule && typeof rule === 'object' && !('mode' in rule) ? { ...rule, mode: 'overall' } : rule)
+    : value;
+  const parsed = printRuleList.parse(compatibleValue);
+  const ids = new Set<string>();
+  const formats = availableFormats ? new Set(availableFormats) : undefined;
+
+  for (const item of parsed) {
+    if (ids.has(item.id)) {
+      throw new Error('Print rule IDs must be unique');
+    }
+    ids.add(item.id);
+    if (item.mode === 'format' && formats && !formats.has(item.format)) {
+      throw new Error(`Print rule contains an unknown format: ${item.format}`);
+    }
+    if (item.payload.condition) {
+      validatePrintCondition(item.payload.condition, selectedGame);
+    }
+  }
+
+  return parsed;
 }

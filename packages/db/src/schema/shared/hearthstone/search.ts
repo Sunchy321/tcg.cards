@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
 import type { Entity } from '#model/hearthstone/schema/entity';
+import type { Card as ICard } from '#model/hearthstone/schema/card';
 import type { SimpleTags } from '#model/hearthstone/search/manifest';
 
 import { ambit } from '../ambit';
@@ -25,7 +26,7 @@ export const SearchCard = schema.table('search_cards', {
   elite:            boolean('elite').notNull(),
   rarity:           text('rarity').$type<Entity['rarity']>(),
   ambit:            ambit('ambit').notNull(),
-  legalities:       jsonb('legalities').$type<Record<string, string>>().notNull(),
+  legalities:       jsonb('legalities').$type<ICard['legalities']>().notNull(),
   techLevel:        integer('tech_level'),
   inBobsTavern:     boolean('in_bobs_tavern').notNull(),
   raceBucket:       text('race_bucket').array().$type<NonNullable<Entity['raceBucket']>[number]>(),

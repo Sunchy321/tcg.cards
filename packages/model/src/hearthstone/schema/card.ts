@@ -6,7 +6,10 @@ import { locale } from './basic';
 export const card = z.strictObject({
   cardId: z.string(),
 
-  legalities: z.record(z.string(), legality),
+  legalities: z.union([
+    z.string(),
+    z.record(z.string(), legality),
+  ]),
 });
 
 export const cardProfile = z.strictObject({

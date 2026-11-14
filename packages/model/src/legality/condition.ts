@@ -106,6 +106,32 @@ export function validateCondition(node: Condition, game: Game, scope: 'card' | '
   }
 }
 
+/** Validates one print rule without borrowing card facts or traversing a collection. */
+export function validatePrintCondition(node: Condition, game: Game): void {
+  validateCondition(node, game, 'print', false);
+  assertPrintFields(node, game);
+}
+
+/** Rejects comparisons that need a card or a collection instead of one print. */
+function assertPrintFields(node: Condition, game: Game): void {
+  if (node.kind === 'and' || node.kind === 'or') {
+    for (const child of node.children) {
+      assertPrintFields(child, game);
+    }
+    return;
+  }
+  if (node.kind === 'not') {
+    assertPrintFields(node.child, game);
+    return;
+  }
+  if (node.kind !== 'compare') {
+    throw new Error('Print rules cannot traverse a print collection');
+  }
+  if (!fields[game].some(field => field.id === node.field && field.scope === 'print')) {
+    throw new Error(`Field is not available to a print rule for ${game}: ${node.field}`);
+  }
+}
+
 /** Evaluates a validated condition with ordinary empty-collection semantics. */
 export function evaluateCondition(node: Condition, facts: Facts, print?: Record<string, string | string[] | null>, format?: string): boolean {
   if (node.kind === 'and') {
