@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { legality as hearthstoneLegality } from '../hearthstone/schema/announcement';
 import { legality as magicLegality } from '../magic/schema/announcement';
+import { condition, validateCondition } from './condition';
 
 /** Games supported by the first legality editor. */
 export const game = z.enum(['magic', 'hearthstone']);
@@ -9,8 +10,8 @@ export const game = z.enum(['magic', 'hearthstone']);
 /** Shared legality states, available to every game. */
 export const baseStatus = z.enum(['legal', 'banned', 'unavailable']);
 
-/** Extra card-level predicates stored with one rule for later evaluation. */
-export const payload = z.record(z.string(), z.unknown()).default({});
+/** A rule's optional condition stored in its JSONB payload. */
+export const payload = z.looseObject({ condition: condition.optional() }).default({});
 
 /** Game-specific states augment the shared states. */
 export const statuses = {
@@ -68,6 +69,9 @@ export function parseConfig(value: unknown, selectedGame: Game, availableFormats
     }
     if (new Set(item.cardIds).size !== item.cardIds.length) {
       throw new Error('Rule card IDs must be unique');
+    }
+    if (item.payload.condition) {
+      validateCondition(item.payload.condition, selectedGame, 'card', 'formats' in item);
     }
   }
 

@@ -1,13 +1,14 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { os } from '@orpc/server';
 import { z } from 'zod';
 
-import { Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
-import { Format as HearthstoneFormat, LegalityConfig as HearthstoneConfig } from '@tcg-cards/db/schema/local/hearthstone';
+import { Card as MagicCard, CardPart as MagicCardPart, Print as MagicPrint, Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
+import { Card as HearthstoneCard, Entity as HearthstoneEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityConfig as HearthstoneConfig } from '@tcg-cards/db/schema/local/hearthstone';
 import { formats as hearthstoneFormatIds } from '@tcg-cards/model/hearthstone/schema/basic';
-import { config, parseConfig, statuses, type Config, type Game } from '@tcg-cards/model/legality/config';
+import { config, parseConfig, payload, statuses, type Config, type Game } from '@tcg-cards/model/legality/config';
 import { formats as magicFormatIds } from '@tcg-cards/model/magic/schema/basic';
 import { computeCard } from '@tcg-cards/model/legality/compute';
+import { fields, type Facts } from '@tcg-cards/model/legality/condition';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 
@@ -25,7 +26,7 @@ const overallRuleContent = z.strictObject({
   position: z.number().int().nonnegative(),
   cardIds:  z.array(z.string().min(1)),
   status:   z.string().min(1),
-  payload:  z.record(z.string(), z.unknown()).default({}),
+  payload,
 });
 
 const formatRuleContent = z.strictObject({
@@ -33,10 +34,52 @@ const formatRuleContent = z.strictObject({
   formats:  z.array(z.string().min(1)),
   cardIds:  z.array(z.string().min(1)),
   status:   z.string().min(1),
-  payload:  z.record(z.string(), z.unknown()).default({}),
+  payload,
 });
 
 const formatScopeId = 'format-scope';
+
+/** Loads the same registered facts a future bulk run will pass to the calculator. */
+async function readFacts(game: Game, cardId: string): Promise<Facts> {
+  const db = getLocalDb();
+  if (game === 'magic') {
+    const cards = await db.select({ version: MagicCard.version, category: MagicCard.category })
+      .from(MagicCard).where(and(eq(MagicCard.cardId, cardId), isNull(MagicCard.deletedAt))).limit(1);
+    const card = cards[0];
+    if (!card) {
+      throw new Error('找不到这张卡牌');
+    }
+    const [parts, prints] = await Promise.all([
+      db.select({ partIndex: MagicCardPart.partIndex, typeMain: MagicCardPart.typeMain, typeSub: MagicCardPart.typeSub })
+        .from(MagicCardPart).where(and(eq(MagicCardPart.cardId, cardId), eq(MagicCardPart.version, card.version), isNull(MagicCardPart.deletedAt))),
+      db.select({ set: MagicPrint.set, rarity: MagicPrint.rarity, releaseDate: MagicPrint.releaseDate, borderColor: MagicPrint.borderColor, securityStamp: MagicPrint.securityStamp, printTags: MagicPrint.printTags })
+        .from(MagicPrint).where(and(eq(MagicPrint.cardId, cardId), eq(MagicPrint.version, card.version), isNull(MagicPrint.deletedAt))),
+    ]);
+    const front = parts.find(part => part.partIndex === 0);
+    return {
+      card: {
+        id:            cardId,
+        category:      card.category,
+        typeMain:      [...new Set(parts.flatMap(part => part.typeMain))],
+        typeSub:       [...new Set(parts.flatMap(part => part.typeSub ?? []))],
+        frontTypeMain: front?.typeMain ?? [],
+        frontTypeSub:  front?.typeSub ?? [],
+      },
+      prints: prints.map(print => ({ ...print })),
+    };
+  }
+
+  const cards = await db.select({ cardId: HearthstoneCard.cardId }).from(HearthstoneCard)
+    .where(eq(HearthstoneCard.cardId, cardId)).limit(1);
+  if (!cards[0]) {
+    throw new Error('找不到这张卡牌');
+  }
+  const prints = await db.select({ set: HearthstoneEntity.set, rarity: HearthstoneEntity.rarity, releaseDate: HearthstoneSet.releaseDate })
+    .from(HearthstoneEntity)
+    .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
+    .where(eq(HearthstoneEntity.cardId, cardId));
+  return { card: { id: cardId }, prints: prints.map(print => ({ ...print })) };
+}
 
 /** One ordered rule stored in a typed row with JSONB content. */
 type RuleRow = {
@@ -230,6 +273,7 @@ export function createLegalityRouter(game: Game) {
     load: os.output(z.strictObject({
       formats:  z.array(formatItem),
       statuses: z.array(z.string()),
+      fields:   z.array(z.strictObject({ id: z.string(), label: z.string(), scope: z.enum(['card', 'print']), type: z.enum(['text', 'date', 'list']) })),
       config,
     })).handler(async () => {
       const formats = await listFormats(game);
@@ -237,6 +281,7 @@ export function createLegalityRouter(game: Game) {
       return {
         formats,
         statuses: [...statuses[game]],
+        fields:   fields[game],
         config:   parseConfig(value, game, formats.map(format => format.formatId)),
       };
     }),
@@ -265,7 +310,13 @@ export function createLegalityRouter(game: Game) {
       fallbackFormats: z.array(z.string()),
     })).handler(async ({ input }) => {
       const formats = await listFormats(game);
-      return computeCard(game, input.cardId, input.config, formats.map(format => format.formatId));
+      const facts = await readFacts(game, input.cardId);
+      const db = getLocalDb();
+      const formatRows = game === 'magic'
+        ? await db.select({ formatId: MagicFormat.formatId, sets: MagicFormat.sets }).from(MagicFormat).where(inArray(MagicFormat.formatId, input.config.formats))
+        : await db.select({ formatId: HearthstoneFormat.formatId, sets: HearthstoneFormat.sets }).from(HearthstoneFormat).where(inArray(HearthstoneFormat.formatId, input.config.formats));
+      facts.formatSets = Object.fromEntries(formatRows.map(row => [row.formatId, row.sets]));
+      return computeCard(game, input.cardId, input.config, formats.map(format => format.formatId), facts);
     }),
   };
 }

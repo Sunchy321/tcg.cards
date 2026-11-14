@@ -48,59 +48,96 @@
                 class="flex items-start gap-2 rounded-lg border p-2.5"
                 :class="item.kind === 'overall' ? 'border-warning/40 bg-warning/5' : 'border-info/30 bg-info/5'"
               >
-                <div class="flex shrink-0 flex-col items-center gap-1">
+                <div class="flex shrink-0 items-center">
                   <button type="button" class="drag-handle cursor-grab text-muted" :aria-label="item.kind === 'overall' ? '拖动整体规则' : '拖动赛制规则'">
                     <UIcon name="i-lucide-grip-vertical" class="size-4" />
                   </button>
-                  <UButton
-                    icon="i-lucide-trash-2"
-                    :aria-label="item.kind === 'overall' ? '删除整体规则' : '删除赛制规则'"
-                    color="error"
-                    variant="ghost"
-                    size="xs"
-                    @click="requestDelete(item)"
-                  />
                 </div>
 
                 <UBadge class="mt-0.5 shrink-0" :label="item.kind === 'overall' ? '整体' : '赛制'" :color="item.kind === 'overall' ? 'warning' : 'info'" variant="soft" size="sm" />
 
-                <div class="grid min-w-0 flex-1 gap-2 sm:grid-cols-[minmax(0,1fr)_9rem]">
-                  <div class="min-w-0 space-y-2">
-                    <UFormField label="适用卡牌">
-                      <CardSearchSelect
-                        :model-value="item.rule.cardIds.join(', ')"
-                        multiple
-                        placeholder="所有卡牌；搜索以限定卡牌"
-                        :search="search"
-                        :resolve="resolve"
-                        @update:model-value="item.rule.cardIds = splitIds($event)"
+                <div class="min-w-0 flex-1 space-y-3">
+                  <div class="flex flex-wrap items-center gap-3">
+                    <USelectMenu
+                      v-if="item.kind === 'format'"
+                      v-model="item.rule.formats"
+                      :items="formatOptions"
+                      value-key="value"
+                      multiple
+                      placeholder="所有赛制"
+                      aria-label="适用赛制"
+                      size="sm"
+                      class="w-48 shrink-0"
+                    />
+
+                    <div class="flex min-w-48 flex-1 items-center gap-2">
+                      <p class="min-w-0 flex-1 text-sm leading-6 text-highlighted">{{ conditionDescription(item.rule.payload.condition) }}</p>
+                      <UButton
+                        :label="editingConditions.has(item.rule.id) ? '折叠编辑' : '编辑条件'"
+                        :icon="editingConditions.has(item.rule.id) ? 'i-lucide-chevron-up' : 'i-lucide-pencil'"
+                        color="neutral"
+                        variant="link"
+                        size="xs"
+                        class="shrink-0"
+                        @click="toggleConditionEditor(item.rule.id)"
                       />
-                    </UFormField>
-                    <div v-if="item.kind === 'format'" class="border-t border-default/70 pt-2">
-                      <p class="mb-1 text-xs font-medium">适用赛制 <span class="font-normal text-muted">（未勾选时适用所有赛制）</span></p>
-                      <div class="flex flex-wrap gap-x-3 gap-y-1">
-                        <label v-for="format in formats" :key="format.formatId" class="flex items-center gap-1 text-xs">
-                          <input type="checkbox" :checked="item.rule.formats.includes(format.formatId)" @change="toggleRuleFormat(item.rule, format.formatId)" >
-                          {{ format.name }}
-                        </label>
-                      </div>
                     </div>
+
+                    <USelect
+                      v-model="item.rule.status"
+                      :items="statusOptions"
+                      value-key="value"
+                      :aria-label="item.kind === 'overall' ? '整体状态' : '结果状态'"
+                      size="sm"
+                      class="w-36 shrink-0"
+                    />
                   </div>
 
-                  <UFormField :label="item.kind === 'overall' ? '整体状态' : '结果状态'" class="w-36 sm:justify-self-end">
-                    <USelect v-model="item.rule.status" :items="statusOptions" value-key="value" size="sm" class="w-full" />
-                  </UFormField>
+                  <div v-if="editingConditions.has(item.rule.id)" class="space-y-2 border-t border-default/70 pt-3">
+                    <div class="flex justify-end">
+                      <UButton
+                        v-if="!item.rule.payload.condition"
+                        label="添加条件"
+                        icon="i-lucide-plus"
+                        color="neutral"
+                        variant="soft"
+                        size="xs"
+                        @click="item.rule.payload.condition = { kind: 'compare', field: 'card.id', operator: 'eq', value: '' }"
+                      />
+                      <UButton v-else label="移除条件" color="neutral" variant="ghost" size="xs" @click="delete item.rule.payload.condition" />
+                    </div>
+                    <ConditionEditor
+                      v-if="item.rule.payload.condition"
+                      :model-value="item.rule.payload.condition"
+                      :fields="fields"
+                      :format-allowed="item.kind === 'format'"
+                      :search="search"
+                      :resolve="resolve"
+                      @update:model-value="item.rule.payload.condition = $event"
+                    />
+                  </div>
                 </div>
+                <UButton
+                  icon="i-lucide-trash-2"
+                  :aria-label="item.kind === 'overall' ? '删除整体规则' : '删除赛制规则'"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  class="shrink-0"
+                  @click="requestDelete(item)"
+                />
               </div>
             </VueDraggable>
 
             <div class="flex items-center gap-2 rounded-lg border border-default bg-default p-2.5">
-              <UIcon name="i-lucide-grip-vertical" class="size-4 shrink-0 text-dimmed" aria-hidden="true" />
-              <UBadge label="未命中" color="neutral" variant="soft" size="sm" />
-              <UFormField label="结果状态" class="w-36">
-                <USelect model-value="unavailable" :items="statusOptions" value-key="value" size="sm" class="w-full" disabled />
-              </UFormField>
-              <p class="pt-4 text-xs text-muted">固定结果；没有规则命中时使用。</p>
+              <div class="flex shrink-0 flex-col items-center gap-1">
+                <UIcon name="i-lucide-grip-vertical" class="size-4 text-dimmed" aria-hidden="true" />
+              </div>
+              <UBadge label="默认" color="neutral" variant="soft" size="sm" />
+              <div class="flex min-w-0 flex-1 items-center gap-3">
+                <p class="min-w-0 flex-1 text-sm text-muted">固定结果；没有规则命中时使用。</p>
+                <USelect model-value="legal" :items="statusOptions" value-key="value" aria-label="默认结果状态" size="sm" class="w-36 shrink-0" disabled />
+              </div>
             </div>
           </div>
         </UCard>
@@ -190,8 +227,10 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { VueDraggable, type MoveEvent } from 'vue-draggable-plus';
 
 import type { Config, Game, OverallRule, Rule } from '@tcg-cards/model/legality/config';
+import type { Condition, Field } from '@tcg-cards/model/legality/condition';
 
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
+import ConditionEditor from '~/components/legality/ConditionEditor.vue';
 import { orpc } from '~/lib/orpc';
 
 /** One card returned by the existing local search. */
@@ -232,6 +271,10 @@ const orderedRules = computed<OrderedRule[]>({
 });
 const formats = ref<{ formatId: string, name: string }[]>([]);
 const statuses = ref<string[]>([]);
+const fields = ref<Field[]>([]);
+const editingConditions = ref(new Set<string>());
+const cardNames = ref<Record<string, string>>({});
+const pendingCardNames = new Set<string>();
 const saved = ref('');
 const savedFormats = ref<string[]>([]);
 const loading = ref(true);
@@ -258,6 +301,79 @@ const labels: Record<string, string> = {
 const dirty = computed(() => JSON.stringify(form) !== saved.value);
 const formatSelectionDirty = computed(() => JSON.stringify(form.formats) !== JSON.stringify(savedFormats.value));
 const statusOptions = computed(() => statuses.value.map(status => ({ label: statusName(status), value: status })));
+const formatOptions = computed(() => formats.value.map(format => ({ label: format.name, value: format.formatId })));
+
+const comparisonLabels: Record<Extract<Condition, { kind: 'compare' }>['operator'], string> = {
+  eq:              '等于', ne:              '不等于', in:              '属于', notIn:           '不属于', contains:        '包含', notContains:     '不包含',
+  lt:              '早于', lte:             '不晚于', gt:              '晚于', gte:             '不早于',
+  lteToday:        '已发行', gtToday:         '尚未发行', inFormatSets:    '属于当前赛制', notInFormatSets: '不属于当前赛制',
+};
+
+const valueLabels: Record<string, string> = {
+  common: '普通', uncommon: '非普通', rare: '稀有', mythic: '秘稀', epic: '史诗', legendary: '传说',
+};
+
+/** Formats one comparison value without exposing stored field paths. */
+function readableValue(field: string, value: string): string {
+  if (!value) {
+    return '待填写';
+  }
+  if (field === 'card.id') {
+    return cardNames.value[value] ?? value;
+  }
+  return valueLabels[value] ?? value;
+}
+
+/** Describes nested conditions in the same order they are evaluated. */
+function conditionDescription(node: Condition | undefined): string {
+  if (!node) {
+    return '所有卡牌';
+  }
+  if (node.kind === 'and' || node.kind === 'or') {
+    return `（${node.children.map(conditionDescription).join(node.kind === 'and' ? '，并且' : '，或者')}）`;
+  }
+  if (node.kind === 'not') {
+    return `排除${conditionDescription(node.child)}`;
+  }
+  if (node.kind === 'anyPrint') {
+    return `存在印张满足${conditionDescription(node.child)}`;
+  }
+  if (node.kind === 'allPrint') {
+    return `每个印张都满足${conditionDescription(node.child)}`;
+  }
+  const field = fields.value.find(item => item.id === node.field)?.label ?? '所选内容';
+  const comparison = comparisonLabels[node.operator];
+  if (['lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets'].includes(node.operator)) {
+    return `${field}${comparison}`;
+  }
+  const value = Array.isArray(node.value) ? node.value.map(item => readableValue(node.field, item)).join('、') : readableValue(node.field, node.value);
+  return `${field}${comparison}${value}`;
+}
+
+/** Finds card identities that need readable names in condition summaries. */
+function conditionCardIds(node: Condition | undefined): string[] {
+  if (!node) {
+    return [];
+  }
+  if (node.kind === 'and' || node.kind === 'or') {
+    return node.children.flatMap(conditionCardIds);
+  }
+  if (node.kind === 'not' || node.kind === 'anyPrint' || node.kind === 'allPrint') {
+    return conditionCardIds(node.child);
+  }
+  return node.field === 'card.id' ? (Array.isArray(node.value) ? node.value : [node.value]).filter(Boolean) : [];
+}
+
+/** Expands or collapses one rule's condition editor. */
+function toggleConditionEditor(id: string) {
+  const next = new Set(editingConditions.value);
+  if (next.has(id)) {
+    next.delete(id);
+  } else {
+    next.add(id);
+  }
+  editingConditions.value = next;
+}
 
 /** Returns the product label for one status. */
 function statusName(status: string) {
@@ -278,11 +394,6 @@ function statusColor(status: string) {
 /** Returns the localized name of one format. */
 function formatName(id: string | number) {
   return formats.value.find(format => format.formatId === id)?.name ?? String(id);
-}
-
-/** Splits selected card identities into distinct IDs. */
-function splitIds(value: string) {
-  return [...new Set(value.split(',').map(id => id.trim()).filter(Boolean))];
 }
 
 /** Toggles a format in the overall result. */
@@ -342,11 +453,6 @@ async function closeFormats() {
   } finally {
     formatsSaving.value = false;
   }
-}
-
-/** Toggles one rule's format restriction. */
-function toggleRuleFormat(rule: Rule, id: string) {
-  rule.formats = rule.formats.includes(id) ? rule.formats.filter(value => value !== id) : [...rule.formats, id];
 }
 
 /** Keeps overall rules above format rules while allowing each group to reorder internally. */
@@ -425,6 +531,7 @@ async function load() {
     const data = await api.value.load();
     formats.value = data.formats;
     statuses.value = data.statuses;
+    fields.value = data.fields;
     form.formats = data.config.formats;
     savedFormats.value = [...data.config.formats];
     form.overallRules = data.config.overallRules;
@@ -480,6 +587,25 @@ async function preview() {
 
 watch([form, cardId], () => {
   void preview();
+}, { deep: true });
+watch(form, async () => {
+  const ids = [...new Set([...form.overallRules, ...form.rules].flatMap(rule => conditionCardIds(rule.payload.condition)))];
+  const missing = ids.filter(id => !cardNames.value[id] && !pendingCardNames.has(id));
+  if (missing.length === 0) {
+    return;
+  }
+  missing.forEach(id => pendingCardNames.add(id));
+  try {
+    const resolved = await props.resolve(missing);
+    cardNames.value = Object.fromEntries([
+      ...Object.entries(cardNames.value),
+      ...resolved.map(card => [card.cardId, card.nameZh ?? card.nameEn ?? card.cardId] as const),
+    ]);
+  } catch {
+    // Rule editing remains available when name lookup fails.
+  } finally {
+    missing.forEach(id => pendingCardNames.delete(id));
+  }
 }, { deep: true });
 onMounted(() => {
   void load();
