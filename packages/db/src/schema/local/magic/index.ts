@@ -15,6 +15,7 @@ export * from './config';
 export * from './review';
 export * from './publish';
 export * from './set-display';
+export * from './legality';
 
 export * from './documents';
 export * from './document-imports';

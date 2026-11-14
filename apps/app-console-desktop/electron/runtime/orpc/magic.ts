@@ -18,6 +18,7 @@ import { magicRubyRouter } from './magic-ruby';
 import { magicSetRouter } from './magic-set';
 import { magicAnnouncementRouter } from './magic-announcement';
 import { magicRuleRouter } from './magic-rule';
+import { createLegalityRouter } from './legality';
 
 const magicDataFile = z.strictObject({
   name: z.string(),
@@ -247,6 +248,7 @@ const reviewList = os.output(z.strictObject({ items: z.array(reviewItem) })).han
 });
 
 export const magicRouter = {
+  legality:     createLegalityRouter('magic'),
   getDataState,
   set:          magicSetRouter,
   announcement: magicAnnouncementRouter,
