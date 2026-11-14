@@ -221,3 +221,11 @@ registerTask({
     return { default: (await import('../runtime/lib/search-publication/export-task')).createSearchExportTask('magic', false) };
   },
 });
+
+registerLegacyTask({
+  taskType:       'magic_legality_compute',
+  label:          '万智牌可用性计算',
+  version:        '2026-11-14:v1',
+  supportsResume: false,
+  scope:          () => ({ type: 'legality_compute', key: 'magic', snapshot: { game: 'magic' } }),
+}, async () => (await import('../runtime/lib/legality/task/definition')).magicLegalityTaskDefinition);

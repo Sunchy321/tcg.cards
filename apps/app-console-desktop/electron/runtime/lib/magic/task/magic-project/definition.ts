@@ -367,7 +367,7 @@ const definition = createDefinition(magicProjectTaskType, {
         if (result.cards[0] != null) {
           result.cards[0]!.scryfallOracleId = [...new Set(units.map(u => u.split(':')[0]!))].sort();
         }
-        counts.cards += await writeSection(database, Card, result.cards, [...CARD_PK]);
+        counts.cards += await writeSection(database, Card, result.cards, [...CARD_PK], { preserveOnUpdate: ['legalities'] });
         counts.cardParts += await writeSection(database, CardPart, result.cardParts, [...CARD_PK, 'partIndex']);
         counts.cardLocs += await writeSection(database, CardLocalization, result.cardLocalizations, [...CARD_PK, 'locale', 'source']);
         counts.cardPartLocs += await writeSection(database, CardPartLocalization, result.cardPartLocalizations, [...CARD_PK, 'locale', 'source', 'partIndex']);

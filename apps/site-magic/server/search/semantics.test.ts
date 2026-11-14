@@ -99,6 +99,15 @@ describe('magic search semantics', () => {
     expect(query.params).toContain('rare');
   });
 
+  test('format filters accept an overall card legality as well as format maps', () => {
+    const query = compile('format:standard');
+
+    expect(query.sql).toContain('jsonb_typeof("card_print_view"."legalities") = \'string\'');
+    expect(query.sql).toContain('#>>');
+    expect(query.sql).toContain('->>');
+    expect(query.params).toContain('standard');
+  });
+
   test('rarity existence is an operator on the rarity command', () => {
     const parsed = new Parser('r~:c').parse();
     const request = resolveQueryRequest(parsed, Object.values(commands) as any);

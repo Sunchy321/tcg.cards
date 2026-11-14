@@ -1,0 +1,159 @@
+import type { Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
+import { createLegalityCalculator, type PrintLegalities } from '@tcg-cards/model/legality/compute';
+import type { Facts } from '@tcg-cards/model/legality/condition';
+
+/** Stored overall state or per-format state for a card or print. */
+export type LegalitiesValue = string | Record<string, string>;
+
+/** Identity and current state for one Magic print. */
+export type BatchPrint = {
+  cardId:     string;
+  version:    string;
+  set:        string;
+  number:     string;
+  lang:       string;
+  source:     string;
+  legalities: LegalitiesValue;
+  facts:      Facts['prints'][number];
+};
+
+/** Card facts and its current state, with all print rows from one database batch. */
+export type BatchCard = {
+  cardId:     string;
+  version:    string;
+  name:       string;
+  legalities: LegalitiesValue;
+  facts:      Facts['card'];
+  prints:     BatchPrint[];
+};
+
+/** One card state change ready for a batch update. */
+export type CardLegalityChange = Pick<BatchCard, 'cardId' | 'version'> & {
+  legalities: LegalitiesValue;
+};
+
+/** One print state change ready for a batch update. */
+export type PrintLegalityChange = Pick<BatchPrint, 'cardId' | 'version' | 'set' | 'number' | 'lang' | 'source'> & {
+  legalities: PrintLegalities;
+};
+
+/** One card and format where no configurable rule matched. */
+export type FallbackWarning = {
+  cardId:     string;
+  cardName:   string;
+  formatId:   string;
+  formatName: string;
+};
+
+/** Observable result for one database batch. */
+export type BatchCalculation = {
+  processedCards:   number;
+  cardChanges:      CardLegalityChange[];
+  printChanges:     PrintLegalityChange[];
+  fallbackWarnings: FallbackWarning[];
+};
+
+/** Inputs used to prepare the shared card calculator for one complete task. */
+export type BatchCalculatorInput = {
+  game:             Game;
+  config:           Config;
+  availableFormats: string[];
+  formatNames:      Record<string, string>;
+  formatFacts:      Pick<Facts, 'formatSets' | 'formatBanlist'>;
+  printRules?:      PrintRule[];
+};
+
+/** Reusable function that calculates one page of cards with prevalidated rules. */
+export type BatchCalculator = (cards: BatchCard[]) => BatchCalculation;
+
+/** Compares JSON legality values without depending on object property order. */
+export function sameLegalities(left: LegalitiesValue, right: LegalitiesValue): boolean {
+  if (typeof left !== typeof right) {
+    return false;
+  }
+
+  if (typeof left === 'string' || typeof right === 'string') {
+    return left === right;
+  }
+
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every(key => left[key] === right[key]);
+}
+
+/** Prepares configuration once and evaluates any number of database batches. */
+export function createLegalityBatchCalculator(input: BatchCalculatorInput): BatchCalculator {
+  const calculator = createLegalityCalculator(input.game, input.config, input.availableFormats, input.printRules ?? []);
+
+  return cards => {
+    const result: BatchCalculation = {
+      processedCards:   cards.length,
+      cardChanges:      [],
+      printChanges:     [],
+      fallbackWarnings: [],
+    };
+
+    for (const card of cards) {
+      const facts: Facts = {
+        ...input.formatFacts,
+        card:   card.facts,
+        prints: card.prints.map(print => print.facts),
+      };
+      let legalities: LegalitiesValue;
+      let printLegalities: PrintLegalities[] = [];
+      let fallbackFormats: string[];
+      if (input.game === 'magic') {
+        const computed = calculator.computeCardWithPrintRules(card.cardId, facts);
+        legalities = computed.legalities;
+        printLegalities = computed.printLegalities;
+        fallbackFormats = computed.fallbackFormats;
+      } else {
+        const computed = calculator.computeCard(card.cardId, facts);
+        legalities = computed.legalities;
+        fallbackFormats = computed.fallbackFormats;
+      }
+
+      if (!sameLegalities(card.legalities, legalities)) {
+        result.cardChanges.push({
+          cardId:  card.cardId,
+          version: card.version,
+          legalities,
+        });
+      }
+
+      if (input.game === 'magic') {
+        printLegalities.forEach((printState, index) => {
+          const print = card.prints[index];
+          if (print && !sameLegalities(print.legalities, printState)) {
+            result.printChanges.push({
+              cardId:     print.cardId,
+              version:    print.version,
+              set:        print.set,
+              number:     print.number,
+              lang:       print.lang,
+              source:     print.source,
+              legalities: printState,
+            });
+          }
+        });
+      }
+
+      for (const formatId of fallbackFormats) {
+        result.fallbackWarnings.push({
+          cardId:     card.cardId,
+          cardName:   card.name,
+          formatId,
+          formatName: input.formatNames[formatId] ?? formatId,
+        });
+      }
+    }
+
+    return result;
+  };
+}
+
+/** Calculates a complete in-memory batch using the same reusable task calculator. */
+export function computeLegalityBatch(input: BatchCalculatorInput & { cards: BatchCard[] }): BatchCalculation {
+  return createLegalityBatchCalculator(input)(input.cards);
+}

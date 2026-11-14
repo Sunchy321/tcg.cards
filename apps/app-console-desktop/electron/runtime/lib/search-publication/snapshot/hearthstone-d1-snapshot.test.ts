@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
 
 import type { EssentialCardSearchItem } from '@tcg-cards/model/hearthstone/schema/search';
+import { formats } from '@tcg-cards/model/hearthstone/schema/basic';
 import {
   createSnapshotSql,
   generateHearthstoneD1SnapshotBatches,
@@ -23,7 +24,7 @@ CREATE TABLE hearthstone_search_cards (
 );
 CREATE TABLE hearthstone_search_card_localizations (
   card_id TEXT NOT NULL, lang TEXT NOT NULL, name TEXT NOT NULL, name_order INTEGER NOT NULL,
-  text TEXT NOT NULL, render_hash TEXT, PRIMARY KEY (card_id, lang)
+  text TEXT NOT NULL, render_hash TEXT, search_terms TEXT, PRIMARY KEY (card_id, lang)
 );
 CREATE TABLE hearthstone_search_card_values (
   card_id TEXT NOT NULL, field TEXT NOT NULL, position INTEGER NOT NULL, value TEXT NOT NULL,
@@ -72,7 +73,7 @@ function card(
     mercenaryFaction: null,
     colddown:         null,
     simpleTags:       { 12: false, 1665: 3, 1676: 0 },
-    localization:     { name: 'Fireball', text: 'Deal 3 damage.' },
+    localization:     { name: 'Fireball', text: 'Deal 3 damage.', searchTerms: [] },
     ...fields,
   };
 }
@@ -92,9 +93,9 @@ function withRanks(items: EssentialCardSearchItem[]): SnapshotItem[] {
 
 const fixtureItems = withRanks([
   card('A'),
-  card('A', { lang: 'zhs', localization: { name: '火球术', text: '造成 3 点伤害。' } }),
+  card('A', { lang: 'zhs', localization: { name: '火球术', text: '造成 3 点伤害。', searchTerms: [] } }),
   card('B', {
-    localization: { name: 'It\'s "hot"', text: 'Line one\nLine two' },
+    localization: { name: 'It\'s "hot"', text: 'Line one\nLine two', searchTerms: [] },
     classes:      ['mage', 'warrior'],
   }),
 ]);
@@ -124,6 +125,19 @@ function tableCount(database: Database, table: string): number {
 }
 
 describe('hearthstone snapshot statements', () => {
+  test('expands an overall legality to every Hearthstone format in the local search index', () => {
+    const overall = withRanks([card('overall', { legalities: 'unavailable' })]);
+    const database = new Database(':memory:');
+    database.exec(SNAPSHOT_DDL);
+    database.exec(createSnapshotSql(overall, manifest, { kind: 'combined', replace: true }));
+
+    const rows = database
+      .query('SELECT format, status FROM hearthstone_search_card_legalities WHERE card_id = ? ORDER BY format')
+      .all('overall') as Array<{ format: string, status: string }>;
+    expect(rows).toEqual(formats.toSorted().map(format => ({ format, status: 'unavailable' })));
+    database.close();
+  });
+
   test('the combined SQL loads every row and preserves awkward text', () => {
     const database = new Database(':memory:');
     database.exec(SNAPSHOT_DDL);

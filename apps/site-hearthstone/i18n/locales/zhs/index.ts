@@ -863,6 +863,10 @@ export default {
       unavailable:         '不可用',
     },
 
+    legalityDisplay: {
+      allFormats: '所有赛制',
+    },
+
     set: {
       $self:    '系列',
       CORE:     '核心',

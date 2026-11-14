@@ -1,0 +1,473 @@
+import { and, asc, count, eq, inArray, isNull, sql } from 'drizzle-orm';
+
+import {
+  Card as MagicCard,
+  CardPart as MagicCardPart,
+  Format as MagicFormat,
+  Print as MagicPrint,
+} from '@tcg-cards/db/schema/local/magic';
+import {
+  BaseCard as HearthstoneBaseCard,
+  Card as HearthstoneCard,
+  Entity as HearthstoneEntity,
+  Format as HearthstoneFormat,
+  LatestCardEntityView,
+  Set as HearthstoneSet,
+} from '@tcg-cards/db/schema/local/hearthstone';
+import type { Game, PrintRule } from '@tcg-cards/model/legality/config';
+import type { Facts } from '@tcg-cards/model/legality/condition';
+
+import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../hearthstone/hsdata-local-db';
+import { listFormats, readConfig, readStoredPrintRules } from '../../orpc/legality';
+import {
+  createLegalityBatchCalculator,
+  type BatchCalculation,
+  type BatchCard,
+  type FallbackWarning,
+} from './bulk';
+
+const CARD_BATCH_SIZE = 200;
+const WRITE_BATCH_SIZE = 800;
+
+/** Last ordered key used to continue a page scan. */
+export type LegalityCursor = { cardId: string, version: string } | null;
+
+/** Snapshot and counters retained for one complete legality task. */
+export type LegalityRun = {
+  game:             Game;
+  totalCards:       number;
+  calculator:       ReturnType<typeof createLegalityBatchCalculator>;
+  formatFacts:      Pick<Facts, 'formatSets' | 'formatBanlist'>;
+  formats:          { formatId: string, name: string }[];
+  cursor:           LegalityCursor;
+  cardsComputed:    number;
+  printsComputed:   number;
+  cardsChanged:     number;
+  printsChanged:    number;
+  fallbackWarnings: FallbackWarning[];
+  databaseCalls:    number;
+  startedAt:        number;
+};
+
+/** One completed database page and its next cursor. */
+export type LegalityPage = {
+  calculation: BatchCalculation;
+  cursor:      LegalityCursor;
+  done:        boolean;
+  changed:     { cards: number, prints: number };
+};
+
+/** Final report for a complete calculation task. */
+export type LegalityReport = {
+  cardsComputed:    number;
+  printsComputed:   number;
+  cardsChanged:     number;
+  printsChanged:    number;
+  elapsedMs:        number;
+  databaseCalls:    number;
+  fallbackWarnings: FallbackWarning[];
+};
+
+/** Identifies one card row across a Magic card batch. */
+function cardKey(cardId: string, version: string): string {
+  return `${cardId}\u0000${version}`;
+}
+
+/** Splits large update lists below PostgreSQL's bind-parameter limit. */
+function chunks<T>(items: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let index = 0; index < items.length; index += size) {
+    result.push(items.slice(index, index + size));
+  }
+  return result;
+}
+
+/** Counts one SQL statement before the database driver executes it. */
+function trackQuery(run: LegalityRun): void {
+  run.databaseCalls += 1;
+}
+
+/** Loads rule and format facts once before the card scan starts. */
+export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
+  const run: LegalityRun = {
+    game,
+    totalCards:       0,
+    calculator:       null as unknown as ReturnType<typeof createLegalityBatchCalculator>,
+    formatFacts:      {} as Pick<Facts, 'formatSets' | 'formatBanlist'>,
+    formats:          [] as { formatId: string, name: string }[],
+    cursor:           null,
+    cardsComputed:    0,
+    printsComputed:   0,
+    cardsChanged:     0,
+    printsChanged:    0,
+    fallbackWarnings: [] as FallbackWarning[],
+    databaseCalls:    0,
+    startedAt:        performance.now(),
+  };
+  const tracking = { onQuery: () => trackQuery(run) };
+  const database = getLocalDb();
+
+  const [config, formats] = await Promise.all([
+    readConfig(game, tracking),
+    listFormats(game, tracking),
+  ]);
+  run.formats = formats;
+
+  let printRules: PrintRule[] = [];
+  if (game === 'magic') {
+    printRules = await readStoredPrintRules(tracking);
+  }
+
+  const selectedFormats = config.formats;
+  let formatFacts: Pick<Facts, 'formatSets' | 'formatBanlist'>;
+  if (game === 'magic') {
+    trackQuery(run);
+    const rows = await database.select({
+      formatId: MagicFormat.formatId,
+      sets:     MagicFormat.sets,
+      banlist:  MagicFormat.banlist,
+    }).from(MagicFormat).where(inArray(MagicFormat.formatId, selectedFormats));
+    formatFacts = {
+      formatSets:    Object.fromEntries(rows.map(row => [row.formatId, row.sets])),
+      formatBanlist: Object.fromEntries(rows.map(row => [
+        row.formatId,
+        Object.fromEntries(row.banlist.map(item => [item.cardId, item.status])),
+      ])),
+    };
+  } else {
+    trackQuery(run);
+    const rows = await database.select({
+      formatId: HearthstoneFormat.formatId,
+      sets:     HearthstoneFormat.sets,
+    }).from(HearthstoneFormat).where(inArray(HearthstoneFormat.formatId, selectedFormats));
+    formatFacts = { formatSets: Object.fromEntries(rows.map(row => [row.formatId, row.sets])) };
+  }
+  run.formatFacts = formatFacts;
+
+  trackQuery(run);
+  if (game === 'magic') {
+    const [row] = await database.select({ total: count() }).from(MagicCard).where(isNull(MagicCard.deletedAt));
+    run.totalCards = Number(row?.total ?? 0);
+  } else {
+    const [row] = await database.select({ total: count() }).from(HearthstoneBaseCard).where(isNull(HearthstoneBaseCard.deletedAt));
+    run.totalCards = Number(row?.total ?? 0);
+  }
+
+  run.calculator = createLegalityBatchCalculator({
+    game,
+    config,
+    availableFormats: formats.map(format => format.formatId),
+    formatNames:      Object.fromEntries(formats.map(format => [format.formatId, format.name])),
+    formatFacts,
+    printRules,
+  });
+
+  return run;
+}
+
+/** Reads, computes and writes one page without issuing per-card queries. */
+export async function processLegalityPage(run: LegalityRun, cursor: LegalityCursor): Promise<LegalityPage> {
+  const database = getLocalDb();
+  const cards = run.game === 'magic'
+    ? await readMagicPage(database, run, cursor)
+    : await readHearthstonePage(database, run, cursor);
+
+  if (cards.length === 0) {
+    return { calculation: emptyCalculation(), cursor, done: true, changed: { cards: 0, prints: 0 } };
+  }
+
+  const calculation = run.calculator(cards);
+  const changed = run.game === 'magic'
+    ? await writeMagicChanges(database, run, calculation)
+    : await writeHearthstoneChanges(database, run, calculation);
+  const last = cards.at(-1)!;
+  const nextCursor = { cardId: last.cardId, version: last.version };
+
+  run.cardsComputed += calculation.processedCards;
+  run.printsComputed += cards.reduce((sum, card) => sum + card.prints.length, 0);
+  run.cardsChanged += changed.cards;
+  run.printsChanged += changed.prints;
+  run.fallbackWarnings.push(...calculation.fallbackWarnings);
+  run.cursor = nextCursor;
+
+  return {
+    calculation,
+    cursor: nextCursor,
+    done:   run.cardsComputed >= run.totalCards,
+    changed,
+  };
+}
+
+/** Finalizes the task report after the last page has been applied. */
+export function finishLegalityRun(run: LegalityRun): LegalityReport {
+  return {
+    cardsComputed:    run.cardsComputed,
+    printsComputed:   run.printsComputed,
+    cardsChanged:     run.cardsChanged,
+    printsChanged:    run.printsChanged,
+    elapsedMs:        Math.max(0, Math.round(performance.now() - run.startedAt)),
+    databaseCalls:    run.databaseCalls,
+    fallbackWarnings: run.fallbackWarnings,
+  };
+}
+
+/** Reads one stable, ordered page of active Magic cards and their facts. */
+async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: LegalityCursor): Promise<BatchCard[]> {
+  const cursorFilter = cursor == null
+    ? undefined
+    : sql`(${MagicCard.cardId}, ${MagicCard.version}) > (${cursor.cardId}, ${cursor.version})`;
+  const where = cursorFilter == null
+    ? isNull(MagicCard.deletedAt)
+    : and(isNull(MagicCard.deletedAt), cursorFilter);
+  trackQuery(run);
+  const cards = await database.select({
+    cardId:     MagicCard.cardId,
+    version:    MagicCard.version,
+    name:       MagicCard.name,
+    category:   MagicCard.category,
+    legalities: MagicCard.legalities,
+  }).from(MagicCard)
+    .where(where)
+    .orderBy(asc(MagicCard.cardId), asc(MagicCard.version))
+    .limit(CARD_BATCH_SIZE);
+  if (cards.length === 0) {
+    return [];
+  }
+
+  const cardIds = cards.map(card => card.cardId);
+  const versions = [...new Set(cards.map(card => card.version))];
+  trackQuery(run);
+  const parts = await database.select({
+    cardId:    MagicCardPart.cardId,
+    version:   MagicCardPart.version,
+    partIndex: MagicCardPart.partIndex,
+    typeMain:  MagicCardPart.typeMain,
+    typeSub:   MagicCardPart.typeSub,
+  }).from(MagicCardPart)
+    .where(and(inArray(MagicCardPart.cardId, cardIds), inArray(MagicCardPart.version, versions), isNull(MagicCardPart.deletedAt)));
+
+  trackQuery(run);
+  const prints = await database.select({
+    cardId:        MagicPrint.cardId,
+    version:       MagicPrint.version,
+    set:           MagicPrint.set,
+    number:        MagicPrint.number,
+    lang:          MagicPrint.lang,
+    source:        MagicPrint.source,
+    legalities:    MagicPrint.legalities,
+    rarity:        MagicPrint.rarity,
+    releaseDate:   MagicPrint.releaseDate,
+    borderColor:   MagicPrint.borderColor,
+    securityStamp: MagicPrint.securityStamp,
+    printTags:     MagicPrint.printTags,
+  }).from(MagicPrint)
+    .where(and(inArray(MagicPrint.cardId, cardIds), inArray(MagicPrint.version, versions), isNull(MagicPrint.deletedAt)));
+
+  const partsByCard = groupBy(parts, part => cardKey(part.cardId, part.version));
+  const printsByCard = groupBy(prints, print => cardKey(print.cardId, print.version));
+
+  return cards.map(card => {
+    const cardParts = partsByCard.get(cardKey(card.cardId, card.version)) ?? [];
+    const front = cardParts.find(part => part.partIndex === 0);
+    const cardPrints = printsByCard.get(cardKey(card.cardId, card.version)) ?? [];
+    return {
+      cardId:     card.cardId,
+      version:    card.version,
+      name:       card.name,
+      legalities: card.legalities,
+      facts:      {
+        category:      card.category,
+        typeMain:      [...new Set(cardParts.flatMap(part => part.typeMain))],
+        typeSub:       [...new Set(cardParts.flatMap(part => part.typeSub ?? []))],
+        frontTypeMain: front?.typeMain ?? [],
+        frontTypeSub:  front?.typeSub ?? [],
+      },
+      prints: cardPrints.map(print => ({
+        cardId:     print.cardId,
+        version:    print.version,
+        set:        print.set,
+        number:     print.number,
+        lang:       print.lang,
+        source:     print.source,
+        legalities: print.legalities,
+        facts:      {
+          set:           print.set,
+          number:        print.number,
+          lang:          print.lang,
+          source:        print.source,
+          rarity:        print.rarity,
+          releaseDate:   print.releaseDate,
+          borderColor:   print.borderColor,
+          securityStamp: print.securityStamp,
+          printTags:     print.printTags,
+        },
+      })),
+    };
+  });
+}
+
+/** Reads one stable, ordered page of Hearthstone cards and current entity facts. */
+async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: LegalityCursor): Promise<BatchCard[]> {
+  const cursorFilter = cursor == null ? undefined : sql`${HearthstoneCard.cardId} > ${cursor.cardId}`;
+  const where = cursorFilter == null
+    ? isNull(HearthstoneCard.deletedAt)
+    : and(isNull(HearthstoneCard.deletedAt), cursorFilter);
+  trackQuery(run);
+  const cards = await database.select({
+    cardId:     HearthstoneCard.cardId,
+    legalities: HearthstoneCard.legalities,
+  }).from(HearthstoneCard)
+    .where(where)
+    .orderBy(asc(HearthstoneCard.cardId))
+    .limit(CARD_BATCH_SIZE);
+  if (cards.length === 0) {
+    return [];
+  }
+
+  const cardIds = cards.map(card => card.cardId);
+  trackQuery(run);
+  const entities = await database.select({
+    cardId:      HearthstoneEntity.cardId,
+    set:         HearthstoneEntity.set,
+    rarity:      HearthstoneEntity.rarity,
+    releaseDate: HearthstoneSet.releaseDate,
+  }).from(HearthstoneEntity)
+    .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
+    .where(inArray(HearthstoneEntity.cardId, cardIds));
+
+  trackQuery(run);
+  const names = await database.select({
+    cardId: LatestCardEntityView.cardId,
+    lang:   LatestCardEntityView.lang,
+    name:   sql<string>`${LatestCardEntityView.localization.name}`,
+  }).from(LatestCardEntityView)
+    .where(inArray(LatestCardEntityView.cardId, cardIds))
+    .orderBy(asc(LatestCardEntityView.cardId), asc(LatestCardEntityView.lang));
+
+  const namesByCard = new Map<string, { lang: string, name: string }>();
+  for (const item of names) {
+    const current = namesByCard.get(item.cardId);
+    if (item.lang === 'zhs' || (!current || (current.lang !== 'zhs' && item.lang === 'en'))) {
+      namesByCard.set(item.cardId, { lang: item.lang, name: item.name });
+    }
+  }
+  const entitiesByCard = groupBy(entities, entity => entity.cardId);
+
+  return cards.map(card => ({
+    cardId:     card.cardId,
+    version:    '',
+    name:       namesByCard.get(card.cardId)?.name ?? card.cardId,
+    legalities: card.legalities,
+    facts:      {},
+    prints:     (entitiesByCard.get(card.cardId) ?? []).map(entity => ({
+      cardId:     card.cardId,
+      version:    '',
+      set:        entity.set,
+      number:     '',
+      lang:       '',
+      source:     '',
+      legalities: {},
+      facts:      { set: entity.set, rarity: entity.rarity ?? null, releaseDate: entity.releaseDate },
+    })),
+  }));
+}
+
+/** Groups database rows by a stable key. */
+function groupBy<T>(rows: T[], keyOf: (row: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const row of rows) {
+    const key = keyOf(row);
+    const values = groups.get(key) ?? [];
+    values.push(row);
+    groups.set(key, values);
+  }
+  return groups;
+}
+
+/** Writes changed Magic card and print states in parameter-bounded batches. */
+async function writeMagicChanges(database: LocalDb, run: LegalityRun, calculation: BatchCalculation) {
+  if (calculation.cardChanges.length === 0 && calculation.printChanges.length === 0) {
+    return { cards: 0, prints: 0 };
+  }
+
+  return database.transaction(async tx => {
+    let cards = 0;
+    let prints = 0;
+    for (const batch of chunks(calculation.cardChanges, WRITE_BATCH_SIZE)) {
+      const values = sql.join(batch.map(change => sql`(
+        ${change.cardId}::text,
+        ${change.version}::text,
+        ${JSON.stringify(change.legalities)}::jsonb
+      )`), sql`, `);
+      trackQuery(run);
+      const rows = await tx.execute<{ cardId: string }>(sql`
+        UPDATE ${MagicCard} AS card
+        SET legalities = changes.legalities, updated_at = NOW()
+        FROM (VALUES ${values}) AS changes(card_id, version, legalities)
+        WHERE card.card_id = changes.card_id
+          AND card.version = changes.version
+          AND card.deleted_at IS NULL
+          AND card.legalities IS DISTINCT FROM changes.legalities
+        RETURNING card.card_id AS "cardId"
+      `);
+      cards += rows.length;
+    }
+    for (const batch of chunks(calculation.printChanges, WRITE_BATCH_SIZE)) {
+      const values = sql.join(batch.map(change => sql`(
+        ${change.cardId}::text,
+        ${change.version}::text,
+        ${change.set}::text,
+        ${change.number}::text,
+        ${change.lang}::text,
+        ${change.source}::text,
+        ${JSON.stringify(change.legalities)}::jsonb
+      )`), sql`, `);
+      trackQuery(run);
+      const rows = await tx.execute<{ cardId: string }>(sql`
+        UPDATE ${MagicPrint} AS print
+        SET print_legalities = changes.legalities, updated_at = NOW()
+        FROM (VALUES ${values}) AS changes(card_id, version, set, number, lang, source, legalities)
+        WHERE print.card_id = changes.card_id
+          AND print.version = changes.version
+          AND print.set = changes.set
+          AND print.number = changes.number
+          AND print.lang = changes.lang
+          AND print.source = changes.source
+          AND print.deleted_at IS NULL
+          AND print.print_legalities IS DISTINCT FROM changes.legalities
+        RETURNING print.card_id AS "cardId"
+      `);
+      prints += rows.length;
+    }
+    return { cards, prints };
+  });
+}
+
+/** Writes changed Hearthstone card states with one query per bounded group. */
+async function writeHearthstoneChanges(database: LocalDb, run: LegalityRun, calculation: BatchCalculation) {
+  let cards = 0;
+  for (const batch of chunks(calculation.cardChanges, WRITE_BATCH_SIZE)) {
+    const values = sql.join(batch.map(change => sql`(
+      ${change.cardId}::text,
+      ${JSON.stringify(change.legalities)}::jsonb
+    )`), sql`, `);
+    trackQuery(run);
+    const rows = await database.execute<{ cardId: string }>(sql`
+      UPDATE ${HearthstoneBaseCard} AS card
+      SET legalities = changes.legalities, updated_at = NOW()
+      FROM (VALUES ${values}) AS changes(card_id, legalities)
+      WHERE card.card_id = changes.card_id
+        AND card.deleted_at IS NULL
+        AND card.legalities IS DISTINCT FROM changes.legalities
+      RETURNING card.card_id AS "cardId"
+    `);
+    cards += rows.length;
+  }
+  return { cards, prints: 0 };
+}
+
+/** Represents an empty final page without allocating mutable shared arrays. */
+function emptyCalculation(): BatchCalculation {
+  return { processedCards: 0, cardChanges: [], printChanges: [], fallbackWarnings: [] };
+}

@@ -158,7 +158,7 @@
               :class="legalityStatus === 'legal' ? 'hs-legality-row--available' : 'hs-legality-row--unavailable'"
             >
               <span class="truncate min-w-0">
-                {{ $te(`hearthstone.format.${fmt}`) ? $t(`hearthstone.format.${fmt}`) : fmt }}
+                {{ fmt === 'all-formats' ? $t('hearthstone.legalityDisplay.allFormats') : ($te(`hearthstone.format.${fmt}`) ? $t(`hearthstone.format.${fmt}`) : fmt) }}
               </span>
               <span
                 class="font-medium shrink-0 text-xs"
@@ -634,7 +634,9 @@ const copyHash = async (label: string, hash: string) => {
 };
 
 const legalityEntries = computed(() =>
-  Object.entries(data.value?.legalities ?? {}),
+  typeof data.value?.legalities === 'string'
+    ? [['all-formats', data.value.legalities] as const]
+    : Object.entries(data.value?.legalities ?? {}),
 );
 
 // Set

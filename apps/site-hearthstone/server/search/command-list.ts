@@ -509,6 +509,12 @@ export const change = cs
 export const format = cs
   .commands.format
   .handler(({ value, qualifier }, { table }) => {
+    /** Reads the overall value for every format and otherwise selects its map entry. */
+    const stored = (format: string) => sql`CASE
+      WHEN jsonb_typeof(${table.legalities}) = 'string' THEN ${table.legalities} #>> '{}'
+      ELSE ${table.legalities} ->> ${format}
+    END`;
+
     if (value.includes('=')) {
       const [formatName, status] = value.split('=');
 
@@ -517,17 +523,17 @@ export const format = cs
       }
 
       if (!qualifier.includes('!')) {
-        return eq(sql`${table.legalities} ->> ${formatName}`, status);
+        return eq(stored(formatName), status);
       }
 
-      return not(eq(sql`${table.legalities} ->> ${formatName}`, status));
+      return not(eq(stored(formatName), status));
     }
 
     if (!qualifier.includes('!')) {
-      return inArray(sql`${table.legalities} ->> ${value}`, ['derived', 'legal', 'minor']);
+      return inArray(stored(value), ['derived', 'legal', 'minor']);
     }
 
-    return notInArray(sql`${table.legalities} ->> ${value}`, ['derived', 'legal', 'minor']);
+    return notInArray(stored(value), ['derived', 'legal', 'minor']);
   });
 
 export const order = cs

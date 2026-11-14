@@ -1169,6 +1169,11 @@ export default {
     score:               'Score {n}',
   },
 
+  legalityDisplay: {
+    allFormats:   'All formats',
+    currentPrint: 'This printing',
+  },
+
   tag: {
     'reserved':        'Reserved',
     'full-art':        'Full Art',

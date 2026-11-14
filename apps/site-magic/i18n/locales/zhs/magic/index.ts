@@ -752,6 +752,11 @@ export default {
     score:               '{n}分',
   },
 
+  legalityDisplay: {
+    allFormats:   '所有赛制',
+    currentPrint: '当前印张',
+  },
+
   tag: {
     'reserved':        '不重印',
     'full-art':        '全画',

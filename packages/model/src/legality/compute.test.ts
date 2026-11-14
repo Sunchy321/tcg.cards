@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { announcementRuleId, parseConfig, parsePrintRules, type Config, type Game, type PrintRule, type Rule } from './config';
-import { computeCard, computeCardWithPrintRules } from './compute';
+import { computeCard, computeCardWithPrintRules, createLegalityCalculator } from './compute';
 
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
@@ -367,5 +367,32 @@ describe('Magic print availability', () => {
     expect(parsePrintRules([{ id: first, payload: {} }], 'magic', formats)).toEqual([
       { id: first, mode: 'overall', payload: {} },
     ]);
+  });
+});
+
+describe('prepared legality calculator', () => {
+  const formats = ['standard'];
+  const config: Config = {
+    formats:      ['standard'],
+    overallRules: [],
+    rules:        [{ id: first, formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} }],
+  };
+
+  test('reuses validated card and print rules with the same results as single-card entry points', () => {
+    const printRules: PrintRule[] = [{ id: second, mode: 'overall', payload: {} }];
+    const calculator = createLegalityCalculator('magic', config, formats, printRules);
+    const facts = { card: {}, prints: [{ set: 'SET', rarity: 'common' }] };
+
+    expect(calculator.computeCard('card-a', facts)).toEqual(computeCard('magic', 'card-a', config, formats, facts));
+    expect(calculator.computeCardWithPrintRules('card-a', facts)).toEqual(
+      computeCardWithPrintRules('magic', 'card-a', config, formats, facts, printRules),
+    );
+  });
+
+  test('validates configuration when the calculator is created', () => {
+    expect(() => createLegalityCalculator('magic', {
+      ...config,
+      formats: ['unknown'],
+    }, formats, [])).toThrow();
   });
 });

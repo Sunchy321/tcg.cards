@@ -1,0 +1,154 @@
+import { describe, expect, test } from 'bun:test';
+
+import type { Config, PrintRule } from '@tcg-cards/model/legality/config';
+import { computeLegalityBatch } from './bulk';
+
+const first = '00000000-0000-4000-8000-000000000001';
+const second = '00000000-0000-4000-8000-000000000002';
+
+describe('batch legality calculation', () => {
+  const availableFormats = ['standard'];
+  const formatNames = { standard: 'Standard' };
+  const config: Config = {
+    formats:      ['standard'],
+    overallRules: [],
+    rules:        [{ id: first, formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} }],
+  };
+
+  test('matches single-card calculation and reports only fallback formats', () => {
+    const result = computeLegalityBatch({
+      game:        'magic',
+      config,
+      availableFormats,
+      formatNames,
+      formatFacts: {},
+      printRules:  [],
+      cards:       [{
+        cardId:     'card-a',
+        version:    '',
+        name:       'Card A',
+        legalities: {},
+        facts:      { category: 'normal' },
+        prints:     [],
+      }],
+    });
+
+    expect(result).toEqual({
+      processedCards:   1,
+      cardChanges:      [{ cardId: 'card-a', version: '', legalities: { standard: 'banned' } }],
+      printChanges:     [],
+      fallbackWarnings: [],
+    });
+  });
+
+  test('records each unmatched card and format as a warning', () => {
+    const result = computeLegalityBatch({
+      game:        'hearthstone',
+      config:      { formats: ['standard'], overallRules: [], rules: [] },
+      availableFormats,
+      formatNames,
+      formatFacts: { formatSets: { standard: ['SET'] } },
+      cards:       [{
+        cardId:     'card-b',
+        version:    '',
+        name:       'Card B',
+        legalities: { old: 'banned' },
+        facts:      {},
+        prints:     [],
+      }],
+    });
+
+    expect(result.cardChanges).toEqual([{ cardId: 'card-b', version: '', legalities: { standard: 'legal' } }]);
+    expect(result.fallbackWarnings).toEqual([{
+      cardId:     'card-b',
+      cardName:   'Card B',
+      formatId:   'standard',
+      formatName: 'Standard',
+    }]);
+  });
+
+  test('does not return unchanged card or print values on a repeated run', () => {
+    const printRules: PrintRule[] = [{ id: second, mode: 'overall', payload: {} }];
+    const cards = [{
+      cardId:     'card-a',
+      version:    '',
+      name:       'Card A',
+      legalities: { standard: 'banned' },
+      facts:      { category: 'normal' },
+      prints:     [{
+        cardId:     'card-a',
+        version:    '',
+        set:        'SET',
+        number:     '1',
+        lang:       'en',
+        source:     '',
+        legalities: 'unavailable',
+        facts:      { set: 'SET', rarity: 'common' },
+      }],
+    }];
+
+    const result = computeLegalityBatch({
+      game:        'magic',
+      config,
+      availableFormats,
+      formatNames,
+      formatFacts: {},
+      printRules,
+      cards,
+    });
+
+    expect(result.cardChanges).toEqual([]);
+    expect(result.printChanges).toEqual([]);
+    expect(result.fallbackWarnings).toEqual([]);
+  });
+
+  test('computes overall print restrictions separately from card fallbacks', () => {
+    const printRules: PrintRule[] = [{
+      id:      second,
+      mode:    'overall',
+      payload: { condition: { kind: 'compare', field: 'print.rarity', operator: 'eq', value: 'promo' } },
+    }];
+    const result = computeLegalityBatch({
+      game:        'magic',
+      config:      { formats: ['standard'], overallRules: [], rules: [] },
+      availableFormats,
+      formatNames,
+      formatFacts: {},
+      printRules,
+      cards:       [{
+        cardId:     'card-c',
+        version:    '',
+        name:       'Card C',
+        legalities: {},
+        facts:      {},
+        prints:     [{
+          cardId:     'card-c',
+          version:    '',
+          set:        'PROMO',
+          number:     '1',
+          lang:       'en',
+          source:     '',
+          legalities: {},
+          facts:      { set: 'PROMO', rarity: 'promo' },
+        }],
+      }],
+    });
+
+    expect(result.cardChanges).toEqual([{ cardId: 'card-c', version: '', legalities: { standard: 'legal' } }]);
+    expect(result.printChanges).toEqual([{
+      cardId:     'card-c',
+      version:    '',
+      set:        'PROMO',
+      number:     '1',
+      lang:       'en',
+      source:     '',
+      legalities: 'unavailable',
+    }]);
+    expect(result.fallbackWarnings).toEqual([{
+      cardId:     'card-c',
+      cardName:   'Card C',
+      formatId:   'standard',
+      formatName: 'Standard',
+    }]);
+  });
+});

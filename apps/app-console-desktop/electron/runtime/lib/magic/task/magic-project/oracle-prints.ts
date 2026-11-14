@@ -55,10 +55,16 @@ export function withResolvedCardId(assembled: AssembledCard, unitToCard: Map<str
 }
 
 /** Upsert one result section into its fact table; returns affected row count. */
-export async function writeSection(database: ProjectDb, table: any, rows: unknown[] | undefined, pk: string[]): Promise<number> {
+export async function writeSection(
+  database: ProjectDb,
+  table: any,
+  rows: unknown[] | undefined,
+  pk: string[],
+  options: { preserveOnUpdate?: string[] } = {},
+): Promise<number> {
   if (rows == null || rows.length === 0) return 0;
   const target = pk.map(name => (table as any)[name]);
-  const r = await upsertBatch(database, table, rows as never, target, pk);
+  const r = await upsertBatch(database, table, rows as never, target, pk, options);
   return r.inserted + r.updated + r.unchanged;
 }
 
@@ -309,7 +315,7 @@ export async function projectOraclePrints(
   carryOverPrintImages(carries, oraclePrints);
   const ledger = await loadPrintLedgerEntries(database, oraclePrints);
   fillPrintImagesFromLedger(ledger, oraclePrints);
-  const prints = await writeSection(database, Print, oraclePrints, [...PRINT_PK]);
+  const prints = await writeSection(database, Print, oraclePrints, [...PRINT_PK], { preserveOnUpdate: ['legalities'] });
   const printParts = await writeSection(database, PrintPart, oraclePrintParts, [...PRINT_PK, 'partIndex']);
   const manualKeys: string[] = [];
   const sourceKeys: string[] = [];

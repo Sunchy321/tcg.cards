@@ -13,11 +13,20 @@ import {
 } from '@tcg-cards/db/schema/shared/magic/search';
 import { SearchPublicationMetadata } from '@tcg-cards/db/schema/remote';
 import { fingerprintSearchProjection } from '@tcg-cards/db/search-fingerprint';
-import { locale } from '@tcg-cards/model/magic/schema/basic';
+import { formats, locale } from '@tcg-cards/model/magic/schema/basic';
 import type { MagicSearchCandidatePrint } from '@tcg-cards/model/magic/search/manifest';
 import { LOCAL_SEARCH_SCHEMA_VERSIONS } from '@tcg-cards/model/search/publication';
 
 type LocaleCode = (typeof locale.options)[number];
+
+/** Produces the format-indexed values used by local Magic format searches. */
+export function magicLegalityValues(legalities: string | Record<string, string>): string[] {
+  if (typeof legalities === 'string') {
+    return formats.map(format => `${format}=${legalities}`);
+  }
+
+  return Object.entries(legalities).map(([format, status]) => `${format}=${status}`);
+}
 
 /** Holds one repeatable-read source snapshot for a base or locale package. */
 export type SnapshotInput = {
@@ -77,7 +86,7 @@ function populateSnapshot(database: Database, input: SnapshotInput): void {
         colorIdentity: [...card.colorIdentity],
         tags:          card.tags,
         rarity:        card.rarities,
-        legality:      Object.entries(card.legalities).map(([format, status]) => `${format}=${status}`),
+        legality:      magicLegalityValues(card.legalities),
       })) {
         for (const value of values) {
           insertCardValue.run(card.cardId, card.version, field, value);

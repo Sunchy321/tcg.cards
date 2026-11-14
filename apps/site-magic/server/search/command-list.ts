@@ -597,19 +597,25 @@ export const date = cs
 export const format = cs
   .commands.format
   .handler(({ value, qualifier }, { table }) => {
+    /** Reads the overall value for every format and otherwise selects its map entry. */
+    const stored = (format: string) => sql`CASE
+      WHEN jsonb_typeof(${table.card.legalities}) = 'string' THEN ${table.card.legalities} #>> '{}'
+      ELSE ${table.card.legalities} ->> ${format}
+    END`;
+
     if (value.includes('=')) {
       const [format, status] = value.split('=');
 
       if (!qualifier.includes('!')) {
-        return eq(sql`${table.card.legalities} ->> ${format}`, status);
+        return eq(stored(format!), status);
       } else {
-        return ne(sql`${table.card.legalities} ->> ${format}`, status);
+        return ne(stored(format!), status);
       }
     } else {
       if (!qualifier.includes('!')) {
-        return inArray(sql`${table.card.legalities} ->> ${value}`, ['legal', 'restricted']);
+        return inArray(stored(value), ['legal', 'restricted']);
       } else {
-        return notInArray(sql`${table.card.legalities} ->> ${value}`, ['legal', 'restricted']);
+        return notInArray(stored(value), ['legal', 'restricted']);
       }
     }
   });

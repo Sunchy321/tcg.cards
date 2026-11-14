@@ -1,6 +1,6 @@
 import { BaseSQLiteDatabase, SQLiteSyncDialect } from 'drizzle-orm/sqlite-core';
 import type { SQLiteSession } from 'drizzle-orm/sqlite-core';
-import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
+import { formats, locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import {
   SearchCard,
   SearchCardLegality,
@@ -232,7 +232,10 @@ function buildHearthstoneSnapshot(
           }
         }
       }
-      for (const [format, status] of Object.entries(legalities)) {
+      const legalityEntries = typeof legalities === 'string'
+        ? formats.map(format => [format, legalities] as const)
+        : Object.entries(legalities);
+      for (const [format, status] of legalityEntries) {
         if (target.kind !== 'locale') {
           push(
             'hearthstone_search_card_legalities',

@@ -11,7 +11,36 @@ export type Result = {
 /** A print's overall state or selected-format states. */
 export type PrintLegalities = string | Record<string, string>;
 
-/** Evaluates card-wide rules with original facts and format rules with eligibility facts. */
+/** Reuses validated rules for single-card and batch calculations. */
+export interface LegalityCalculator {
+  computeCard(cardId: string, facts?: Facts): Result;
+  computeCardWithPrintRules(cardId: string, facts: Facts): Result & { printLegalities: PrintLegalities[] };
+}
+
+/** Parses a game's rules once and returns reusable single-card evaluators. */
+export function createLegalityCalculator(
+  game: Game,
+  config: Config,
+  availableFormats: string[],
+  printRules: PrintRule[] = [],
+): LegalityCalculator {
+  const validated = parseConfig(config, game, availableFormats);
+  const validatedPrintRules = game === 'magic' ? parsePrintRules(printRules, game, availableFormats) : [];
+
+  return {
+    computeCard(cardId, facts = { card: {}, prints: [] }) {
+      return computeCardValidated(game, cardId, validated, facts);
+    },
+    computeCardWithPrintRules(cardId, facts) {
+      if (game !== 'magic') {
+        throw new Error('Print rules are only available for Magic');
+      }
+      return computeCardWithValidatedPrintRules(game, cardId, validated, facts, validatedPrintRules);
+    },
+  };
+}
+
+/** Evaluates one card after validating the supplied configuration. */
 export function computeCard(
   game: Game,
   cardId: string,
@@ -21,6 +50,17 @@ export function computeCard(
   formatFactsForFormat?: (format: string) => Facts,
 ): Result {
   const validated = parseConfig(config, game, availableFormats);
+  return computeCardValidated(game, cardId, validated, facts, formatFactsForFormat);
+}
+
+/** Evaluates card-wide rules with original facts and format rules with eligibility facts. */
+function computeCardValidated(
+  game: Game,
+  cardId: string,
+  validated: Config,
+  facts: Facts,
+  formatFactsForFormat?: (format: string) => Facts,
+): Result {
   const cardFacts = { ...facts, card: { ...facts.card, id: cardId } };
   const legalities: Record<string, string> = {};
   const fallbackFormats: string[] = [];
@@ -64,6 +104,15 @@ export function computePrintLegalities(
   availableFormats: string[] = formats,
 ): PrintLegalities[] {
   const validated = parsePrintRules(rules, game, availableFormats);
+  return computePrintLegalitiesValidated(validated, prints, formats);
+}
+
+/** Evaluates print rules that were already validated for this run. */
+function computePrintLegalitiesValidated(
+  validated: PrintRule[],
+  prints: Facts['prints'],
+  formats: string[],
+): PrintLegalities[] {
   const emptyFacts: Facts = { card: {}, prints: [] };
 
   return prints.map(print => {
@@ -100,7 +149,19 @@ export function computeCardWithPrintRules(
   printRules: PrintRule[],
 ): Result & { printLegalities: PrintLegalities[] } {
   const validatedConfig = parseConfig(config, game, availableFormats);
-  const printLegalities = computePrintLegalities(game, printRules, facts.prints, validatedConfig.formats, availableFormats);
+  const validatedPrintRules = parsePrintRules(printRules, game, availableFormats);
+  return computeCardWithValidatedPrintRules(game, cardId, validatedConfig, facts, validatedPrintRules);
+}
+
+/** Computes print restrictions before evaluating card rules against eligible prints. */
+function computeCardWithValidatedPrintRules(
+  game: Game,
+  cardId: string,
+  validatedConfig: Config,
+  facts: Facts,
+  validatedPrintRules: PrintRule[],
+): Result & { printLegalities: PrintLegalities[] } {
+  const printLegalities = computePrintLegalitiesValidated(validatedPrintRules, facts.prints, validatedConfig.formats);
   const formatFacts = (format: string): Facts => ({
     ...facts,
     prints: facts.prints.filter((_, index) => {
@@ -112,7 +173,7 @@ export function computeCardWithPrintRules(
   });
 
   return {
-    ...computeCard(game, cardId, validatedConfig, availableFormats, facts, formatFacts),
+    ...computeCardValidated(game, cardId, validatedConfig, facts, formatFacts),
     printLegalities,
   };
 }

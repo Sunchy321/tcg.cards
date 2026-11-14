@@ -1,10 +1,15 @@
 import { isNotNull, isNull, sql, type Column, type SQL } from 'drizzle-orm';
 
 /** Builds the on-conflict update set from a row, excluding the PK, via EXCLUDED. */
-export function buildExcludedSet(table: any, row: Record<string, unknown>, pkNames: string[]): Record<string, unknown> {
+export function buildExcludedSet(
+  table: any,
+  row: Record<string, unknown>,
+  pkNames: string[],
+  preserveOnUpdate: string[] = [],
+): Record<string, unknown> {
   const set: Record<string, unknown> = {};
   for (const key of Object.keys(row)) {
-    if (pkNames.includes(key)) continue;
+    if (pkNames.includes(key) || preserveOnUpdate.includes(key)) continue;
     const col = (table as any)[key];
     if (col && col.name) {
       set[key] = sql`excluded.${sql.raw(col.name)}`;
@@ -20,10 +25,15 @@ export function buildExcludedSet(table: any, row: Record<string, unknown>, pkNam
 }
 
 /** WHERE clause that only matches when a stored data column actually differs. */
-function buildChangeWhere(table: any, row: Record<string, unknown>, pkNames: string[]): SQL {
+function buildChangeWhere(
+  table: any,
+  row: Record<string, unknown>,
+  pkNames: string[],
+  preserveOnUpdate: string[] = [],
+): SQL {
   const conditions: SQL[] = [];
   for (const key of Object.keys(row)) {
-    if (pkNames.includes(key)) continue;
+    if (pkNames.includes(key) || preserveOnUpdate.includes(key)) continue;
     const col = (table as any)[key];
     if (col && col.name) {
       conditions.push(sql`${table[key]} IS DISTINCT FROM EXCLUDED.${sql.raw(col.name)}`);
@@ -62,11 +72,13 @@ export async function upsertBatch<T>(
   batch: T[],
   target: any,
   pkNames: string[],
+  options: { preserveOnUpdate?: string[] } = {},
 ): Promise<UpsertCounts> {
   if (batch.length === 0) return { inserted: 0, updated: 0, unchanged: 0 };
   const first = batch[0] as unknown as Record<string, unknown>;
-  const set = buildExcludedSet(table, first, pkNames);
-  const where = buildChangeWhere(table, first, pkNames);
+  const preserveOnUpdate = options.preserveOnUpdate ?? [];
+  const set = buildExcludedSet(table, first, pkNames, preserveOnUpdate);
+  const where = buildChangeWhere(table, first, pkNames, preserveOnUpdate);
   const chunkSize = Math.max(1, Math.floor(60_000 / Object.keys(first).length));
 
   const counts: UpsertCounts = { inserted: 0, updated: 0, unchanged: 0 };

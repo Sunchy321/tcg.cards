@@ -199,3 +199,11 @@ registerTask({
     return { default: (await import('../runtime/lib/search-publication/export-task')).createSearchExportTask('hearthstone', false) };
   },
 });
+
+registerLegacyTask({
+  taskType:       'hearthstone_legality_compute',
+  label:          '炉石传说可用性计算',
+  version:        '2026-11-14:v1',
+  supportsResume: false,
+  scope:          () => ({ type: 'legality_compute', key: 'hearthstone', snapshot: { game: 'hearthstone' } }),
+}, async () => (await import('../runtime/lib/legality/task/definition')).hearthstoneLegalityTaskDefinition);

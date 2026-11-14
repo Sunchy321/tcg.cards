@@ -206,7 +206,7 @@
               :key="fmt"
               class="flex items-center justify-between gap-2"
             >
-              <span class="text-gray-500 dark:text-gray-400 truncate min-w-0">{{ $te(`magic.format.${fmt}`) ? $t(`magic.format.${fmt}`) : fmt }}</span>
+              <span class="text-gray-500 dark:text-gray-400 truncate min-w-0">{{ legalityLabel(fmt) }}</span>
               <BanlistStatus :status="status" align="right" />
             </div>
           </div>
@@ -565,10 +565,22 @@ const relationIcon = (relation: string): string => ({
 } as Record<string, string>)[relation] ?? 'lucide:copy';
 
 const legalityEntries = computed(() =>
-  Object.entries(data.value?.card.legalities ?? {}).sort(
-    (a, b) => formats.indexOf(a[0]) - formats.indexOf(b[0]),
-  ),
+  typeof data.value?.print.legalities === 'string'
+    ? [['current-print', data.value.print.legalities] as const]
+    : typeof data.value?.card.legalities === 'string'
+      ? [['all-formats', data.value.card.legalities] as const]
+      : Object.entries(data.value?.card.legalities ?? {}).sort(
+        (a, b) => formats.indexOf(a[0]) - formats.indexOf(b[0]),
+      ),
 );
+
+const { t: translate, te } = useI18n();
+/** Labels aggregate and print-specific states alongside the named formats. */
+const legalityLabel = (format: string) => {
+  if (format === 'current-print') return translate('magic.legalityDisplay.currentPrint');
+  if (format === 'all-formats') return translate('magic.legalityDisplay.allFormats');
+  return te(`magic.format.${format}`) ? translate(`magic.format.${format}`) : format;
+};
 
 const SETS_LIMIT = 10;
 const showAllSets = ref(false);

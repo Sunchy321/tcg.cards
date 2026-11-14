@@ -32,10 +32,83 @@
           :disabled="loading"
           @click="openFormats"
         />
+        <UButton
+          :label="bulkButtonLabel"
+          icon="i-lucide-calculator"
+          color="primary"
+          :loading="bulkStarting"
+          :disabled="loading || bulkStarting"
+          @click="onBulkButtonClick"
+        />
         <UButton label="单卡试算" icon="i-lucide-flask-conical" color="neutral" variant="soft" :disabled="loading" @click="trialOpen = true" />
         <UButton label="保存" icon="i-lucide-save" :loading="saving" :disabled="loading || !dirty" @click="save" />
       </div>
     </header>
+
+    <div v-if="bulkPanelVisible" class="space-y-4">
+      <TaskController
+        ref="bulkController"
+        title="全量可用性计算"
+        :operations="[]"
+        @completed="onBulkCompleted"
+        @status-change="onBulkStatusChange"
+        @snapshot="onBulkSnapshot"
+      >
+        <p class="text-sm text-muted">按已保存的规则重新计算全部卡牌。</p>
+      </TaskController>
+
+      <UCard v-if="bulkReport" class="space-y-4">
+        <template #header>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-semibold">最近一次计算</h2>
+            <span class="text-sm text-muted">耗时 {{ elapsedLabel(bulkReport.elapsedMs) }}</span>
+          </div>
+        </template>
+
+        <div class="grid gap-3 text-sm sm:grid-cols-2">
+          <div class="rounded-lg border border-default px-3 py-2">
+            <div class="text-muted">已计算卡牌</div>
+            <div class="mt-1 text-lg font-semibold">{{ bulkReport.cardsComputed.toLocaleString() }}</div>
+          </div>
+          <div v-if="game === 'magic'" class="rounded-lg border border-default px-3 py-2">
+            <div class="text-muted">已检查印张</div>
+            <div class="mt-1 text-lg font-semibold">{{ bulkReport.printsComputed.toLocaleString() }}</div>
+          </div>
+          <div class="rounded-lg border border-default px-3 py-2">
+            <div class="text-muted">状态有变化的卡牌</div>
+            <div class="mt-1 text-lg font-semibold">{{ bulkReport.cardsChanged.toLocaleString() }}</div>
+          </div>
+          <div v-if="game === 'magic'" class="rounded-lg border border-default px-3 py-2">
+            <div class="text-muted">状态有变化的印张</div>
+            <div class="mt-1 text-lg font-semibold">{{ bulkReport.printsChanged.toLocaleString() }}</div>
+          </div>
+        </div>
+
+        <UAlert
+          v-if="bulkReport.fallbackWarnings.length > 0"
+          color="warning"
+          variant="soft"
+          title="部分卡牌采用了默认状态"
+          :description="`以下 ${bulkReport.fallbackWarnings.length.toLocaleString()} 项没有命中已配置规则，结果按合法处理。`"
+        />
+        <p v-else class="text-sm text-muted">所有已计算赛制都命中了已配置规则。</p>
+
+        <div v-if="bulkReport.fallbackWarnings.length > 0" class="max-h-80 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+          <div
+            v-for="warning in bulkReport.fallbackWarnings"
+            :key="`${warning.cardId}:${warning.formatId}`"
+            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+          >
+            <span class="font-medium">{{ warning.cardName }}</span>
+            <span class="text-muted">{{ warning.formatName }}</span>
+          </div>
+        </div>
+
+        <div class="flex justify-end border-t border-default pt-3">
+          <UButton label="重新计算" icon="i-lucide-calculator" @click="startBulkCalculation" />
+        </div>
+      </UCard>
+    </div>
 
     <UAlert v-if="error" color="error" variant="soft" title="操作未完成" :description="error" />
     <div v-if="loading" class="flex justify-center py-12">
@@ -329,15 +402,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { VueDraggable, type MoveEvent } from 'vue-draggable-plus';
 
 import type { AnnouncementRule, Config, Game, OverallRule, Rule } from '@tcg-cards/model/legality/config';
 import type { Condition, Field } from '@tcg-cards/model/legality/condition';
+import type { TaskPageSnapshot, TaskRunStatus } from '@tcg-cards/model/task';
 
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import ConditionEditor from '~/components/legality/ConditionEditor.vue';
-import { orpc } from '~/lib/orpc';
+import type { TaskOperation } from '~/components/task/TaskController.vue';
+import { getDesktopTaskSnapshot, orpc, startDesktopTask } from '~/lib/orpc';
 
 /** One card returned by the existing local search. */
 type CardSearchResult = {
@@ -353,6 +428,20 @@ type ResolvedCardName = Pick<CardSearchResult, 'cardId' | 'nameEn' | 'nameZh'>;
 
 /** One printing's state returned by the single-card trial. */
 type PreviewPrint = { set: string, number: string, lang: string, source: string, legalities: string | Record<string, string> };
+
+/** One card and format that used the configured default result. */
+type BulkFallbackWarning = { cardId: string, cardName: string, formatId: string, formatName: string };
+
+/** Summary and warnings saved when a complete calculation finishes. */
+type BulkReport = {
+  cardsComputed:    number;
+  printsComputed:   number;
+  cardsChanged:     number;
+  printsChanged:    number;
+  elapsedMs:        number;
+  databaseCalls:    number;
+  fallbackWarnings: BulkFallbackWarning[];
+};
 
 type OrderedRule
   = | { kind: 'overall', rule: OverallRule }
@@ -408,6 +497,16 @@ const cardId = ref('');
 const previewing = ref(false);
 const previewError = ref('');
 const result = ref<{ legalities: string | Record<string, string>, fallbackFormats: string[], prints: PreviewPrint[] } | null>(null);
+const bulkReport = ref<BulkReport | null>(null);
+const bulkPanelVisible = ref(false);
+const bulkStarting = ref(false);
+const bulkTaskActive = ref(false);
+const bulkController = ref<{
+  attach(snapshot: TaskPageSnapshot): void;
+  execute(operation: TaskOperation): Promise<void>;
+  currentTaskRunId: string | null;
+  reset(): void;
+} | null>(null);
 let previewVersion = 0;
 
 const labels: Record<string, string> = {
@@ -417,6 +516,18 @@ const labels: Record<string, string> = {
 };
 
 const dirty = computed(() => JSON.stringify(form) !== saved.value);
+const bulkButtonLabel = computed(() => {
+  if (bulkPanelVisible.value) {
+    return '收起计算面板';
+  }
+  if (bulkTaskActive.value) {
+    return '查看进度';
+  }
+  if (bulkReport.value) {
+    return '查看报告';
+  }
+  return '全量计算';
+});
 const formatSelectionDirty = computed(() => JSON.stringify(form.formats) !== JSON.stringify(savedFormats.value));
 const formatKeywordsDirty = computed(() => JSON.stringify(form.formatKeywords ?? []) !== JSON.stringify(savedFormatKeywords.value));
 const statusOptions = computed(() => statuses.value.map(status => ({ label: statusName(status), value: status })));
@@ -427,6 +538,17 @@ const comparisonLabels: Record<Extract<Condition, { kind: 'compare' }>['operator
   lt:              '早于', lte:             '不晚于', gt:              '晚于', gte:             '不早于',
   lteToday:        '已发行', gtToday:         '尚未发行', inFormatSets:    '属于当前赛制', notInFormatSets: '不属于当前赛制',
 };
+
+const bulkTaskType = computed(() => props.game === 'magic' ? 'magic_legality_compute' : 'hearthstone_legality_compute');
+const bulkOperation = computed<TaskOperation>(() => ({
+  key:      'compute',
+  label:    '全量计算',
+  icon:     'i-lucide-calculator',
+  taskType: bulkTaskType.value,
+  create:   async () => {
+    return startDesktopTask(bulkTaskType.value, {});
+  },
+}));
 
 const valueLabels: Record<string, string> = {
   common: '普通', uncommon: '非普通', rare: '稀有', mythic: '秘稀', epic: '史诗', legendary: '传说',
@@ -508,6 +630,114 @@ function statusColor(status: string) {
     return 'neutral';
   }
   return 'warning';
+}
+
+/** Formats a task duration in seconds or minutes for the report. */
+function elapsedLabel(milliseconds: number): string {
+  const seconds = milliseconds / 1000;
+  if (seconds < 60) {
+    return `${seconds.toFixed(1)} 秒`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = Math.floor(seconds % 60);
+  return `${minutes} 分 ${remainingSeconds} 秒`;
+}
+
+/** Stores the completed report emitted by the desktop task controller. */
+function onBulkCompleted(snapshot: TaskPageSnapshot) {
+  bulkTaskActive.value = false;
+  if (snapshot.result) {
+    bulkReport.value = snapshot.result as unknown as BulkReport;
+  }
+}
+
+/** Keeps the top action in sync with the attached calculation task. */
+function onBulkStatusChange(status: TaskRunStatus) {
+  bulkTaskActive.value = !['completed', 'failed', 'canceled', 'abandoned'].includes(status);
+}
+
+/** Tracks the latest task so its progress and report restore when the page reopens. */
+function onBulkSnapshot(snapshot: TaskPageSnapshot) {
+  if (snapshot.pageTask.kind !== 'attached' || snapshot.pageTask.taskType !== bulkTaskType.value) {
+    return;
+  }
+  window.localStorage.setItem(`console-desktop-legality:${props.game}`, snapshot.pageTask.taskRunId);
+  bulkTaskActive.value = !['completed', 'failed', 'canceled', 'abandoned'].includes(snapshot.pageTask.status);
+  if (snapshot.result) {
+    bulkReport.value = snapshot.result as unknown as BulkReport;
+  }
+}
+
+/** Starts a calculation or shows the current progress or report. */
+async function onBulkButtonClick() {
+  if (bulkStarting.value) {
+    return;
+  }
+  if (bulkPanelVisible.value) {
+    bulkPanelVisible.value = false;
+    return;
+  }
+  if (bulkTaskActive.value) {
+    bulkPanelVisible.value = true;
+    await restoreBulkTask(true);
+    return;
+  }
+  if (bulkReport.value) {
+    bulkPanelVisible.value = true;
+    await restoreBulkTask(true);
+    return;
+  }
+
+  await startBulkCalculation();
+}
+
+/** Starts a fresh calculation and shows its controller above the rules. */
+async function startBulkCalculation() {
+  if (bulkStarting.value) {
+    return;
+  }
+  bulkReport.value = null;
+  window.localStorage.removeItem(`console-desktop-legality:${props.game}`);
+  bulkStarting.value = true;
+  bulkPanelVisible.value = true;
+  try {
+    await nextTick();
+    const controller = bulkController.value;
+    if (controller == null) {
+      bulkPanelVisible.value = false;
+      error.value = '无法打开计算进度，请重试。';
+      return;
+    }
+    controller.reset();
+    await controller.execute(bulkOperation.value);
+    if (!controller.currentTaskRunId) {
+      bulkPanelVisible.value = false;
+    }
+  } finally {
+    bulkStarting.value = false;
+  }
+}
+
+/** Reattaches the latest game-specific calculation after navigation or a reopen. */
+async function restoreBulkTask(openController = false) {
+  const taskRunId = window.localStorage.getItem(`console-desktop-legality:${props.game}`);
+  if (!taskRunId) {
+    return;
+  }
+  try {
+    const snapshot = await getDesktopTaskSnapshot(taskRunId);
+    if (snapshot?.pageTask.kind !== 'attached' || snapshot.pageTask.taskType !== bulkTaskType.value) {
+      return;
+    }
+    onBulkSnapshot(snapshot);
+    if (openController) {
+      bulkPanelVisible.value = true;
+      await nextTick();
+      bulkController.value?.attach(snapshot);
+    }
+  } catch {
+    // A missing task snapshot must not prevent editing saved rules.
+  }
 }
 
 /** Returns the localized name of one format. */
@@ -819,5 +1049,6 @@ watch(form, async () => {
 }, { deep: true });
 onMounted(() => {
   void load();
+  void restoreBulkTask();
 });
 </script>

@@ -79,6 +79,9 @@ const printRuleContent = z.union([
 const formatScopeId = 'format-scope';
 const formatKeywordsId = 'format-keywords';
 
+/** Counts local database statements performed while preparing one calculation. */
+export type QueryTracking = { onQuery?: () => void };
+
 /** Loads the same registered facts a future bulk run will pass to the calculator. */
 async function readFacts(game: Game, cardId: string): Promise<Facts> {
   const db = getLocalDb();
@@ -159,9 +162,10 @@ export async function readMagicFormatKeywords(): Promise<FormatKeyword[]> {
 }
 
 /** Reads the available formats for a game's rules. */
-async function listFormats(game: Game) {
+export async function listFormats(game: Game, tracking?: QueryTracking) {
   const db = getLocalDb();
   if (game === 'magic') {
+    tracking?.onQuery?.();
     const rows = await db.select({ formatId: MagicFormat.formatId, localization: MagicFormat.localization }).from(MagicFormat);
     const names = new Map(rows.map(row => [
       row.formatId,
@@ -172,6 +176,7 @@ async function listFormats(game: Game) {
     return magicFormatIds.map(formatId => ({ formatId, name: names.get(formatId) ?? formatId }));
   }
 
+  tracking?.onQuery?.();
   const rows = await db.select({ formatId: HearthstoneFormat.formatId, localization: HearthstoneFormat.localization }).from(HearthstoneFormat);
   const names = new Map(rows.map(row => [
     row.formatId,
@@ -212,10 +217,13 @@ function toConfig(scope: { content: Record<string, unknown> } | undefined, rows:
   return { formats, overallRules, rules, formatKeywords };
 }
 
-/** Loads one scope row and ordered rules, filtering directly by kind. */
-async function readConfig(game: Game): Promise<Config> {
+/** Loads one game's saved scope and ordered card rules. */
+export async function readConfig(game: Game, tracking?: QueryTracking): Promise<Config> {
   const db = getLocalDb();
   if (game === 'magic') {
+    tracking?.onQuery?.();
+    tracking?.onQuery?.();
+    tracking?.onQuery?.();
     const [scope, rows, keywordRows] = await Promise.all([
       db.select({ content: MagicConfig.content })
         .from(MagicConfig)
@@ -236,6 +244,8 @@ async function readConfig(game: Game): Promise<Config> {
     })), keywords);
   }
 
+  tracking?.onQuery?.();
+  tracking?.onQuery?.();
   const [scope, rows] = await Promise.all([
     db.select({ content: HearthstoneConfig.content })
       .from(HearthstoneConfig)
@@ -251,15 +261,13 @@ async function readConfig(game: Game): Promise<Config> {
   })), []);
 }
 
-/** Reads Magic print-level rules in their independent order. */
-async function readPrintRules() {
+/** Reads Magic print rules without validating the complete rule list. */
+export async function readStoredPrintRules(tracking?: QueryTracking) {
   const db = getLocalDb();
-  const [rows, formats] = await Promise.all([
-    db.select({ id: MagicConfig.id, content: MagicConfig.content })
-      .from(MagicConfig)
-      .where(inArray(MagicConfig.kind, ['print_overall', 'print'])),
-    listFormats('magic'),
-  ]);
+  tracking?.onQuery?.();
+  const rows = await db.select({ id: MagicConfig.id, content: MagicConfig.content })
+    .from(MagicConfig)
+    .where(inArray(MagicConfig.kind, ['print_overall', 'print']));
   const rules = rows
     .map(row => ({ id: row.id, value: printRuleContent.parse(row.content) }))
     .sort((left, right) => left.value.position - right.value.position)
@@ -269,6 +277,15 @@ async function readPrintRules() {
         : { id, mode: value.mode, format: value.format, payload: value.payload }
       : { id, mode: 'overall' as const, payload: value.payload });
 
+  return rules;
+}
+
+/** Reads and validates Magic print rules for single-card trials. */
+async function readPrintRules() {
+  const [rules, formats] = await Promise.all([
+    readStoredPrintRules(),
+    listFormats('magic'),
+  ]);
   return parsePrintRules(rules, 'magic', formats.map(format => format.formatId));
 }
 

@@ -100,6 +100,15 @@ describe('hearthstone search semantics', () => {
     compileThrows('rarity~:common');
   });
 
+  test('format filters accept an overall card legality as well as format maps', () => {
+    const query = compile('format:standard');
+
+    expect(query.sql).toContain('jsonb_typeof("latest_card_entity_view"."legalities") = \'string\'');
+    expect(query.sql).toContain('#>>');
+    expect(query.sql).toContain('->>');
+    expect(query.params).toContain('standard');
+  });
+
   test('bare | in a value means or', () => {
     expect(compile('class:mage|class:warlock').sql).toBe(compile('(class:mage | class:warlock)').sql);
     expect(compile('c:4|5').sql).toBe(compile('(c:4 | c:5)').sql);

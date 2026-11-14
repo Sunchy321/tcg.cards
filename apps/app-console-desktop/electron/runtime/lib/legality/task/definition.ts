@@ -1,0 +1,83 @@
+import { z } from 'zod';
+
+import { createDefinition } from '#task/definition';
+import type { Game } from '@tcg-cards/model/legality/config';
+
+import {
+  finishLegalityRun,
+  prepareLegalityRun,
+  processLegalityPage,
+  type LegalityCursor,
+  type LegalityRun,
+} from '../database';
+
+/** Identifies the Magic full availability calculation task. */
+export const magicLegalityTaskType = 'magic_legality_compute';
+
+/** Identifies the Hearthstone full availability calculation task. */
+export const hearthstoneLegalityTaskType = 'hearthstone_legality_compute';
+
+const scope = z.strictObject({ game: z.enum(['magic', 'hearthstone']) });
+const input = z.strictObject({});
+const fallbackWarning = z.strictObject({
+  cardId:     z.string(),
+  cardName:   z.string(),
+  formatId:   z.string(),
+  formatName: z.string(),
+});
+const output = z.strictObject({
+  cardsComputed:    z.number().int().nonnegative(),
+  printsComputed:   z.number().int().nonnegative(),
+  cardsChanged:     z.number().int().nonnegative(),
+  printsChanged:    z.number().int().nonnegative(),
+  elapsedMs:        z.number().int().nonnegative(),
+  databaseCalls:    z.number().int().nonnegative(),
+  fallbackWarnings: z.array(fallbackWarning),
+});
+
+/** State shared by the pages within one in-memory task run. */
+type TaskContext = { run: LegalityRun | null };
+
+/** One scan cursor carried between bounded progress updates. */
+type BlockInput = { cursor: LegalityCursor };
+
+/** Builds one game-specific task around the shared batch runner. */
+function createLegalityTask(game: Game, taskType: string) {
+  return createDefinition(taskType, { version: '2026-11-14:v1' })
+    .scope(scope, {
+      type:    'legality_compute',
+      resolve: value => ({ key: value.game, snapshot: value }),
+    })
+    .input(input)
+    .output(output)
+    .context({ init: (): TaskContext => ({ run: null }) })
+    .stage('compute_legality', { label: '计算可用性', progressMode: 'bounded' })
+    .entry(async ({ ctx }): Promise<{ total: number, blockInput: BlockInput }> => {
+      const run = await prepareLegalityRun(game);
+      ctx.run = run;
+      return { total: run.totalCards, blockInput: { cursor: null } };
+    })
+    .block(async ({ ctx, blockInput, progress, done }) => {
+      if (!ctx.run) {
+        throw new Error('Availability task was not prepared');
+      }
+
+      const page = await processLegalityPage(ctx.run, blockInput.cursor);
+      progress({ done: ctx.run.cardsComputed, total: ctx.run.totalCards });
+      const next: BlockInput = { cursor: page.cursor };
+      return page.done ? done(next) : next;
+    })
+    .exit(({ ctx }) => {
+      if (!ctx.run) {
+        throw new Error('Availability task has no result');
+      }
+      return finishLegalityRun(ctx.run);
+    })
+    .build();
+}
+
+/** Runs the shared batch calculator against Magic facts. */
+export const magicLegalityTaskDefinition = createLegalityTask('magic', magicLegalityTaskType);
+
+/** Runs the shared batch calculator against Hearthstone facts. */
+export const hearthstoneLegalityTaskDefinition = createLegalityTask('hearthstone', hearthstoneLegalityTaskType);

@@ -863,6 +863,10 @@ export default {
       unavailable:         'Unavailable',
     },
 
+    legalityDisplay: {
+      allFormats: 'All formats',
+    },
+
     set: {
       $self:    'Sets',
       CORE:     'Core',

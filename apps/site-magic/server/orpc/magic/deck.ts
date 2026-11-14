@@ -9,6 +9,7 @@ import { Deck, DeckLike, DeckFavorite } from '#schema/remote/magic/deck';
 import { Card, CardPart } from '#schema/shared/magic/card';
 import { Format } from '#schema/shared/magic/format';
 import { users } from '#schema/remote/auth';
+import { cardLegalityForFormat } from './legality';
 
 import type { DeckView } from '#model/magic/schema/deck';
 import { deckCard, deckVisibility, deckView } from '#model/magic/schema/deck';
@@ -647,9 +648,7 @@ const checkLegality = os
       const card = cardMap.get((deckCard as any).cardId);
       if (!card) continue;
 
-      const legality = typeof card.legalities === 'string'
-        ? card.legalities
-        : card.legalities[format];
+      const legality = cardLegalityForFormat(card.legalities, format);
 
       // Count cards (excluding basic lands and cards that allow any number)
       const cardName = card.name;
