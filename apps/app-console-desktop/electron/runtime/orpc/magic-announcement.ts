@@ -12,6 +12,7 @@ import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import { groupCardLists } from '../lib/magic/announcement/data/card-groups';
 import { runApply, type ApplyCardMeta } from '../lib/magic/announcement/apply';
 import { cloneSourceFormats, isSentinelCardId } from '../lib/magic/announcement/projection';
+import { readMagicFormatKeywords } from './legality';
 import { compareOfficialBanlist } from '../lib/magic/banlist-check/compare';
 import { sourceCoverage } from '../lib/magic/banlist-check/sources';
 
@@ -223,10 +224,11 @@ const apply = os
   .output(z.object({ warnings: z.string().array(), formatCount: z.number().int(), dryRun: z.boolean() }))
   .handler(async ({ input }) => {
     const db = getLocalDb();
-    const [formats, sets, announcements] = await Promise.all([
+    const [formats, sets, announcements, formatKeywords] = await Promise.all([
       db.select().from(Format),
       db.select({ setId: SetTable.setId, type: SetTable.type, releaseDate: SetTable.releaseDate }).from(SetTable),
       db.select().from(Announcement).orderBy(asc(Announcement.date)),
+      readMagicFormatKeywords(),
     ]);
     const items = announcements.length > 0
       ? await db.select().from(AnnouncementItem)
@@ -303,9 +305,10 @@ const apply = os
     }
 
     const result = runApply({
-      formats:       formats.map(f => ({ formatId: f.formatId, birthday: f.birthday, deathdate: f.deathdate })),
+      formats:        formats.map(f => ({ formatId: f.formatId, birthday: f.birthday, deathdate: f.deathdate })),
+      formatKeywords: Object.fromEntries(formatKeywords.map(item => [item.keyword, item.formats])),
       sets,
-      announcements: announcements.map(a => ({
+      announcements:  announcements.map(a => ({
         date:          a.date,
         effectiveDate: a.effectiveDate,
         items:         items

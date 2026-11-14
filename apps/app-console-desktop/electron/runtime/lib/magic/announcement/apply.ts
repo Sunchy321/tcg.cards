@@ -1,7 +1,7 @@
 import { changeStatusByType } from '@tcg-cards/model/magic/schema/announcement';
 
 import { banlistSourceOrder, banlistStatusOrder } from './data/banlist-order';
-import { magicEternalFormats, magicRotatingFormats } from './data/format-keywords';
+import { magicEternalFormats, magicFormatKeywordMap, magicRotatingFormats } from './data/format-keywords';
 import { magicSeedingSetTypes } from './data/set-seeding';
 import { cloneSourceFormats, isSentinelCardId, resolveFormats } from './projection';
 
@@ -51,14 +51,15 @@ export interface ApplyCardMeta {
 
 /** Everything the replay derives from: plain rows plus the resolved sentinel groups and the replay cutoff. */
 export interface ApplyInput {
-  formats:       ApplyFormatInput[];
-  sets:          ApplySetInput[];
-  announcements: ApplyAnnouncementInput[];
-  cardMeta:      Record<string, ApplyCardMeta>;
-  groupCards:    Record<string, string[]>;
+  formats:         ApplyFormatInput[];
+  formatKeywords?: Record<string, string[]>;
+  sets:            ApplySetInput[];
+  announcements:   ApplyAnnouncementInput[];
+  cardMeta:        Record<string, ApplyCardMeta>;
+  groupCards:      Record<string, string[]>;
   /** set -> cardIds, for the set_change projection fan-out. */
-  setCards:      Record<string, string[]>;
-  today:         string;
+  setCards:        Record<string, string[]>;
+  today:           string;
 }
 
 /** One banlist entry of a format's derived state. */
@@ -152,6 +153,15 @@ export function pauperEligible(meta: ApplyCardMeta | undefined, formatId: string
  */
 export function runApply(input: ApplyInput): ApplyResult {
   const warnings: string[] = [];
+  const formatKeywords = input.formatKeywords ?? magicFormatKeywordMap;
+  const expandFormats = (format: string | null) => resolveFormats(format, formatKeywords);
+  for (const announcement of input.announcements) {
+    for (const item of announcement.items) {
+      if (item.format?.startsWith('#') && !Object.prototype.hasOwnProperty.call(formatKeywords, item.format)) {
+        warnings.push(`公告「${announcement.date}」仍使用未配置的赛制词“${item.format}”，对应条目未重放。`);
+      }
+    }
+  }
   const releaseBySet = new Map<string, string>();
   for (const set of input.sets) {
     if (set.releaseDate != null) {
@@ -200,7 +210,7 @@ export function runApply(input: ApplyInput): ApplyResult {
         continue;
       }
       const effective = item.effectiveDate ?? announcement.effectiveDate ?? announcement.date;
-      for (const formatId of resolveFormats(item.format).filter(id => effective <= input.today && itemApplies(item, id, effective))) {
+      for (const formatId of expandFormats(item.format).filter(id => effective <= input.today && itemApplies(item, id, effective))) {
         const cards = explicit.get(formatId) ?? new Set<string>();
         cards.add(item.cardId);
         explicit.set(formatId, cards);
@@ -217,7 +227,7 @@ export function runApply(input: ApplyInput): ApplyResult {
       || item.status == null || !changeStatusByType.card_change.statuses.includes(item.status as never)) {
       continue;
     }
-    for (const formatId of resolveFormats(item.format).filter(id => itemApplies(item, id, effective))) {
+    for (const formatId of expandFormats(item.format).filter(id => itemApplies(item, id, effective))) {
       if (isSentinelCardId(item.cardId)) {
         const group = item.cardId.slice(1);
         const windows = groupWindows.get(formatId) ?? new Map<string, GroupWindow>();
@@ -311,7 +321,7 @@ export function runApply(input: ApplyInput): ApplyResult {
       if (effective > input.today) {
         continue;
       }
-      for (const formatId of resolveFormats(item.format)) {
+      for (const formatId of expandFormats(item.format)) {
         const fs = state.get(formatId);
         if (fs == null) {
           warnings.push(`unknown format ${formatId} for item of ${announcement.date}`);
@@ -425,7 +435,7 @@ export function runApply(input: ApplyInput): ApplyResult {
       projections.push({
         id:         item.id,
         projection: {
-          formats: resolveFormats(item.format).filter(formatId => itemApplies(item, formatId, effective)),
+          formats: expandFormats(item.format).filter(formatId => itemApplies(item, formatId, effective)),
           cards:   [...cards.values()],
           ...(derivedCards.has(item.id) ? { derivedCards: derivedCards.get(item.id)! } : {}),
         },

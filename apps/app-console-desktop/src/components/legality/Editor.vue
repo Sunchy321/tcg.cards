@@ -7,6 +7,15 @@
       </div>
       <div class="flex flex-wrap gap-2">
         <UButton
+          v-if="game === 'magic'"
+          label="赛制词配置"
+          icon="i-lucide-tags"
+          color="neutral"
+          variant="soft"
+          :disabled="loading"
+          @click="openFormatKeywords"
+        />
+        <UButton
           label="赛制配置"
           icon="i-lucide-list-filter"
           color="neutral"
@@ -49,12 +58,22 @@
                 :class="item.kind === 'overall' ? 'border-warning/40 bg-warning/5' : 'border-info/30 bg-info/5'"
               >
                 <div class="flex shrink-0 items-center">
-                  <button type="button" class="drag-handle cursor-grab text-muted" :aria-label="item.kind === 'overall' ? '拖动整体规则' : '拖动赛制规则'">
+                  <button
+                    type="button"
+                    class="drag-handle cursor-grab text-muted"
+                    :aria-label="item.kind === 'overall' ? '拖动整体规则' : item.kind === 'announcement' ? '拖动禁限规则' : '拖动赛制规则'"
+                  >
                     <UIcon name="i-lucide-grip-vertical" class="size-4" />
                   </button>
                 </div>
 
-                <UBadge class="mt-0.5 shrink-0" :label="item.kind === 'overall' ? '整体' : '赛制'" :color="item.kind === 'overall' ? 'warning' : 'info'" variant="soft" size="sm" />
+                <UBadge
+                  class="mt-0.5 shrink-0"
+                  :label="item.kind === 'overall' ? '整体' : item.kind === 'announcement' ? '禁限' : '赛制'"
+                  :color="item.kind === 'overall' ? 'warning' : 'info'"
+                  variant="soft"
+                  size="sm"
+                />
 
                 <div class="min-w-0 flex-1 space-y-3">
                   <div class="flex flex-wrap items-center gap-3">
@@ -70,7 +89,8 @@
                       class="w-48 shrink-0"
                     />
 
-                    <div class="flex min-w-48 flex-1 items-center gap-2">
+                    <p v-if="item.kind === 'announcement'" class="min-w-48 flex-1 text-sm leading-6 text-highlighted">读取当前赛制的公告禁限状态。</p>
+                    <div v-else class="flex min-w-48 flex-1 items-center gap-2">
                       <p class="min-w-0 flex-1 text-sm leading-6 text-highlighted">{{ conditionDescription(item.rule.payload.condition) }}</p>
                       <UButton
                         :label="editingConditions.has(item.rule.id) ? '折叠编辑' : '编辑条件'"
@@ -84,6 +104,7 @@
                     </div>
 
                     <USelect
+                      v-if="item.kind !== 'announcement'"
                       v-model="item.rule.status"
                       :items="statusOptions"
                       value-key="value"
@@ -93,7 +114,7 @@
                     />
                   </div>
 
-                  <div v-if="editingConditions.has(item.rule.id)" class="space-y-2 border-t border-default/70 pt-3">
+                  <div v-if="item.kind !== 'announcement' && editingConditions.has(item.rule.id)" class="space-y-2 border-t border-default/70 pt-3">
                     <div class="flex justify-end">
                       <UButton
                         v-if="!item.rule.payload.condition"
@@ -118,6 +139,7 @@
                   </div>
                 </div>
                 <UButton
+                  v-if="item.kind !== 'announcement'"
                   icon="i-lucide-trash-2"
                   :aria-label="item.kind === 'overall' ? '删除整体规则' : '删除赛制规则'"
                   color="error"
@@ -152,6 +174,58 @@
         <div class="flex w-full justify-end gap-2">
           <UButton label="取消" color="neutral" variant="ghost" @click="cancelDelete" />
           <UButton label="删除" color="error" @click="confirmDelete" />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      :open="formatKeywordsOpen"
+      title="公告赛制词"
+      class="sm:max-w-2xl"
+      :dismissible="!formatKeywordsSaving"
+      @update:open="handleFormatKeywordsOpenUpdate"
+    >
+      <template #body>
+        <div class="space-y-4">
+          <p class="text-sm text-muted">设置公告中使用的词名和适用赛制。保存后，可在公告管理中应用公告以更新赛制状态。</p>
+          <UAlert v-if="formatKeywordsError" color="error" variant="soft" title="赛制词未能保存" :description="formatKeywordsError" />
+          <div class="space-y-2">
+            <div
+              v-for="(item, index) in form.formatKeywords ?? []"
+              :key="`${item.keyword}:${index}`"
+              class="flex flex-wrap items-end gap-3 rounded-lg border border-default p-3"
+            >
+              <UFormField label="词名" class="w-48 shrink-0">
+                <UInput v-model="item.keyword" placeholder="#standard" class="w-full" />
+              </UFormField>
+              <UFormField label="适用赛制" class="min-w-64 flex-1">
+                <USelectMenu
+                  v-model="item.formats"
+                  :items="formatOptions"
+                  value-key="value"
+                  multiple
+                  placeholder="选择赛制"
+                  class="w-full"
+                />
+              </UFormField>
+              <UButton
+                icon="i-lucide-trash-2"
+                :aria-label="`删除赛制词 ${item.keyword}`"
+                color="error"
+                variant="ghost"
+                size="xs"
+                @click="removeFormatKeyword(index)"
+              />
+            </div>
+            <p v-if="(form.formatKeywords ?? []).length === 0" class="py-3 text-center text-sm text-muted">还没有添加赛制词。</p>
+            <p class="text-xs text-muted">目标赛制留空时，该词不会展开到任何赛制。</p>
+          </div>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-between gap-2">
+          <UButton label="添加赛制词" icon="i-lucide-plus" color="neutral" variant="soft" :disabled="formatKeywordsSaving" @click="addFormatKeyword" />
+          <UButton label="保存并关闭" :loading="formatKeywordsSaving" :disabled="formatKeywordsSaving" @click="closeFormatKeywords" />
         </div>
       </template>
     </UModal>
@@ -226,7 +300,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { VueDraggable, type MoveEvent } from 'vue-draggable-plus';
 
-import type { Config, Game, OverallRule, Rule } from '@tcg-cards/model/legality/config';
+import type { AnnouncementRule, Config, Game, OverallRule, Rule } from '@tcg-cards/model/legality/config';
 import type { Condition, Field } from '@tcg-cards/model/legality/condition';
 
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
@@ -247,7 +321,8 @@ type ResolvedCardName = Pick<CardSearchResult, 'cardId' | 'nameEn' | 'nameZh'>;
 
 type OrderedRule
   = | { kind: 'overall', rule: OverallRule }
-    | { kind: 'format', rule: Rule };
+    | { kind: 'format', rule: Rule }
+    | { kind: 'announcement', rule: AnnouncementRule };
 type DeleteTarget = { kind: 'overall', id: string } | { kind: 'format', id: string };
 
 const props = defineProps<{
@@ -258,15 +333,19 @@ const props = defineProps<{
 }>();
 
 const api = computed(() => props.game === 'magic' ? orpc.magic.legality : orpc.hearthstone.legality);
-const form = reactive<Config>({ formats: [], overallRules: [], rules: [] });
+const form = reactive<Config>({ formats: [], overallRules: [], rules: [], formatKeywords: [] });
 const orderedRules = computed<OrderedRule[]>({
   get: () => [
     ...form.overallRules.map(rule => ({ kind: 'overall' as const, rule })),
-    ...form.rules.map(rule => ({ kind: 'format' as const, rule })),
+    ...form.rules.map(rule => 'kind' in rule
+      ? { kind: 'announcement' as const, rule }
+      : { kind: 'format' as const, rule }),
   ],
   set: items => {
     form.overallRules = items.filter((item): item is Extract<OrderedRule, { kind: 'overall' }> => item.kind === 'overall').map(item => item.rule);
-    form.rules = items.filter((item): item is Extract<OrderedRule, { kind: 'format' }> => item.kind === 'format').map(item => item.rule);
+    form.rules = items
+      .filter((item): item is Exclude<OrderedRule, { kind: 'overall' }> => item.kind !== 'overall')
+      .map(item => item.rule);
   },
 });
 const formats = ref<{ formatId: string, name: string }[]>([]);
@@ -277,15 +356,19 @@ const cardNames = ref<Record<string, string>>({});
 const pendingCardNames = new Set<string>();
 const saved = ref('');
 const savedFormats = ref<string[]>([]);
+const savedFormatKeywords = ref<Config['formatKeywords']>([]);
 const loading = ref(true);
 const saving = ref(false);
 const formatsSaving = ref(false);
+const formatKeywordsSaving = ref(false);
 const formatsOpen = ref(false);
+const formatKeywordsOpen = ref(false);
 const trialOpen = ref(false);
 const deleteConfirmOpen = ref(false);
 const deleteTarget = ref<DeleteTarget | null>(null);
 const error = ref('');
 const formatsError = ref('');
+const formatKeywordsError = ref('');
 const cardId = ref('');
 const previewing = ref(false);
 const previewError = ref('');
@@ -300,6 +383,7 @@ const labels: Record<string, string> = {
 
 const dirty = computed(() => JSON.stringify(form) !== saved.value);
 const formatSelectionDirty = computed(() => JSON.stringify(form.formats) !== JSON.stringify(savedFormats.value));
+const formatKeywordsDirty = computed(() => JSON.stringify(form.formatKeywords ?? []) !== JSON.stringify(savedFormatKeywords.value));
 const statusOptions = computed(() => statuses.value.map(status => ({ label: statusName(status), value: status })));
 const formatOptions = computed(() => formats.value.map(format => ({ label: format.name, value: format.formatId })));
 
@@ -411,6 +495,72 @@ function clearFormats() {
   form.formats = [];
 }
 
+/** Adds a uniquely named keyword with no target formats selected. */
+function addFormatKeyword() {
+  const keywords = form.formatKeywords ??= [];
+  const existing = new Set(keywords.map(item => item.keyword));
+  let suffix = 1;
+  while (existing.has(`#custom-${suffix}`)) {
+    suffix += 1;
+  }
+  keywords.push({ keyword: `#custom-${suffix}`, formats: [] });
+}
+
+/** Removes one keyword definition from the unsaved configuration. */
+function removeFormatKeyword(index: number) {
+  form.formatKeywords?.splice(index, 1);
+}
+
+/** Copies keyword data out of Vue's reactive proxies as plain values. */
+function copyFormatKeywords(keywords: Config['formatKeywords']): NonNullable<Config['formatKeywords']> {
+  return (keywords ?? []).map(item => ({ keyword: item.keyword, formats: [...item.formats] }));
+}
+
+/** Opens the keyword editor and clears any previous save error. */
+function openFormatKeywords() {
+  formatKeywordsError.value = '';
+  formatKeywordsOpen.value = true;
+}
+
+/** Intercepts every dialog close path so keyword changes are saved first. */
+function handleFormatKeywordsOpenUpdate(open: boolean) {
+  if (open) {
+    formatKeywordsOpen.value = true;
+    return;
+  }
+
+  void closeFormatKeywords();
+}
+
+/** Saves only the keyword list, then closes the dialog on success. */
+async function closeFormatKeywords() {
+  if (formatKeywordsSaving.value) {
+    return;
+  }
+
+  formatKeywordsError.value = '';
+  if (!formatKeywordsDirty.value) {
+    formatKeywordsOpen.value = false;
+    return;
+  }
+
+  formatKeywordsSaving.value = true;
+  try {
+    const value = await api.value.saveFormatKeywords({ formatKeywords: form.formatKeywords ?? [] });
+    form.formatKeywords = value.formatKeywords;
+    savedFormatKeywords.value = copyFormatKeywords(value.formatKeywords);
+
+    const savedConfig = JSON.parse(saved.value) as Config;
+    savedConfig.formatKeywords = value.formatKeywords;
+    saved.value = JSON.stringify(savedConfig);
+    formatKeywordsOpen.value = false;
+  } catch {
+    formatKeywordsError.value = '请检查词名和适用赛制后重试。';
+  } finally {
+    formatKeywordsSaving.value = false;
+  }
+}
+
 /** Opens the format dialog and clears any previous save error. */
 function openFormats() {
   formatsError.value = '';
@@ -458,23 +608,27 @@ async function closeFormats() {
 /** Keeps overall rules above format rules while allowing each group to reorder internally. */
 function canMoveRule(event: MoveEvent) {
   const draggedKind = event.dragged.dataset.ruleKind;
-  if (draggedKind !== 'overall' && draggedKind !== 'format') {
+  const draggedIsOverall = draggedKind === 'overall';
+  const draggedIsFormat = draggedKind === 'format' || draggedKind === 'announcement';
+  if (!draggedIsOverall && !draggedIsFormat) {
     return false;
   }
 
   const related = event.related.closest<HTMLElement>('[data-rule-kind]');
   const relatedKind = related?.dataset.ruleKind;
-  if (relatedKind === draggedKind) {
+  const relatedIsOverall = relatedKind === 'overall';
+  const relatedIsFormat = relatedKind === 'format' || relatedKind === 'announcement';
+  if ((draggedIsOverall && relatedIsOverall) || (draggedIsFormat && relatedIsFormat)) {
     return true;
   }
-  if (draggedKind === 'overall' && relatedKind === 'format') {
+  if (draggedIsOverall && relatedIsFormat) {
     return event.willInsertAfter === false;
   }
-  if (draggedKind === 'format' && relatedKind === 'overall') {
+  if (draggedIsFormat && relatedIsOverall) {
     return event.willInsertAfter === true;
   }
   if (!related && event.related === event.to) {
-    return draggedKind === 'format' || form.rules.length === 0;
+    return draggedIsFormat || form.rules.length === 0;
   }
 
   return false;
@@ -492,7 +646,7 @@ function addOverallRule() {
 
 /** Removes one rule without affecting the fixed fallback. */
 function removeRule(id: string) {
-  form.rules = form.rules.filter(rule => rule.id !== id);
+  form.rules = form.rules.filter(rule => 'kind' in rule || rule.id !== id);
 }
 
 /** Removes one overall state rule. */
@@ -502,6 +656,9 @@ function removeOverallRule(id: string) {
 
 /** Opens a confirmation dialog for one rule. */
 function requestDelete(item: OrderedRule) {
+  if (item.kind === 'announcement') {
+    return;
+  }
   deleteTarget.value = { kind: item.kind, id: item.rule.id };
   deleteConfirmOpen.value = true;
 }
@@ -536,6 +693,8 @@ async function load() {
     savedFormats.value = [...data.config.formats];
     form.overallRules = data.config.overallRules;
     form.rules = data.config.rules;
+    form.formatKeywords = data.config.formatKeywords ?? [];
+    savedFormatKeywords.value = copyFormatKeywords(form.formatKeywords);
     saved.value = JSON.stringify(form);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '无法读取配置';
@@ -549,7 +708,14 @@ async function save() {
   saving.value = true;
   error.value = '';
   try {
-    const value = await api.value.save({ formats: form.formats, overallRules: form.overallRules, rules: form.rules });
+    const value = await api.value.save({
+      formats:        form.formats,
+      overallRules:   form.overallRules,
+      rules:          form.rules,
+      formatKeywords: form.formatKeywords,
+    });
+    form.formatKeywords = value.formatKeywords ?? [];
+    savedFormatKeywords.value = copyFormatKeywords(form.formatKeywords);
     saved.value = JSON.stringify(value);
     savedFormats.value = [...value.formats];
   } catch (cause) {
@@ -570,7 +736,15 @@ async function preview() {
   }
   previewing.value = true;
   try {
-    const value = await api.value.preview({ cardId: cardId.value, config: { formats: form.formats, overallRules: form.overallRules, rules: form.rules } });
+    const value = await api.value.preview({
+      cardId: cardId.value,
+      config: {
+        formats:        form.formats,
+        overallRules:   form.overallRules,
+        rules:          form.rules,
+        formatKeywords: form.formatKeywords,
+      },
+    });
     if (version === previewVersion) {
       result.value = value;
     }
@@ -589,7 +763,8 @@ watch([form, cardId], () => {
   void preview();
 }, { deep: true });
 watch(form, async () => {
-  const ids = [...new Set([...form.overallRules, ...form.rules].flatMap(rule => conditionCardIds(rule.payload.condition)))];
+  const formatRules = form.rules.filter((rule): rule is Rule => !('kind' in rule));
+  const ids = [...new Set([...form.overallRules, ...formatRules].flatMap(rule => conditionCardIds(rule.payload.condition)))];
   const missing = ids.filter(id => !cardNames.value[id] && !pendingCardNames.has(id));
   if (missing.length === 0) {
     return;

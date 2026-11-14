@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { Announcement, AnnouncementItem } from '@tcg-cards/db/schema/local/magic';
 import { getLocalDb } from '../../hearthstone/hsdata-local-db';
-import { resolveFormats } from '../announcement/projection';
 import { compareBanlists } from './compare';
 import { loadComparisonData } from './data';
 import { createPageReader, fetchOfficialBanlist, fetchOfficialPage } from './fetch';
@@ -79,8 +78,8 @@ export async function buildBanlistReport(overrides: Partial<ReportDependencies> 
         })),
       }));
       const relatedAnnouncements = history.filter(record => {
-        const targetsFormat = resolveFormats(record.item.format).includes(format.formatId)
-          || record.item.projection.formats.includes(format.formatId);
+        const targetsFormat = record.item.projection.formats.includes(format.formatId)
+          || (record.item.format != null && !record.item.format.startsWith('#') && record.item.format === format.formatId);
         const direct = record.item.cardId != null && ids.has(record.item.cardId);
         const collective = record.item.cardId?.startsWith('#');
         const projected = record.item.projection.cards.some(card => ids.has(card.cardId))

@@ -55,10 +55,11 @@ export const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion
 
 /** A card's registered facts and the print facts evaluated with it. */
 export type Facts = {
-  card:        Record<string, string | string[] | null>;
-  prints:      Array<Record<string, string | string[] | null>>;
-  today?:      string;
-  formatSets?: Record<string, string[] | null>;
+  card:           Record<string, string | string[] | null>;
+  prints:         Array<Record<string, string | string[] | null>>;
+  today?:         string;
+  formatSets?:    Record<string, string[] | null>;
+  formatBanlist?: Record<string, Record<string, string>>;
 };
 
 /** Rejects fields and operators that cannot be evaluated in a node's scope. */

@@ -27,12 +27,17 @@ export function computeCard(game: Game, cardId: string, config: Config, availabl
   }
 
   for (const format of validated.formats) {
-    const match = validated.rules.find(rule =>
-      (rule.formats.length === 0 || rule.formats.includes(format))
-      && (rule.cardIds.length === 0 || rule.cardIds.includes(cardId))
-      && (!rule.payload.condition || evaluateCondition(rule.payload.condition, cardFacts, undefined, format)));
+    const match = validated.rules.find(rule => {
+      if ('kind' in rule) {
+        return facts.formatBanlist?.[format]?.[cardId] != null;
+      }
+
+      return (rule.formats.length === 0 || rule.formats.includes(format))
+        && (rule.cardIds.length === 0 || rule.cardIds.includes(cardId))
+        && (!rule.payload.condition || evaluateCondition(rule.payload.condition, cardFacts, undefined, format));
+    });
     if (match) {
-      legalities[format] = match.status;
+      legalities[format] = 'kind' in match ? facts.formatBanlist![format]![cardId]! : match.status;
     } else {
       legalities[format] = 'legal';
       fallbackFormats.push(format);

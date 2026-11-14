@@ -1,11 +1,17 @@
 import { magicFormatKeywordMap } from './data/format-keywords';
 
+/** Maps configured announcement keywords to their target format ids. */
+export type FormatKeywordMap = Readonly<Record<string, readonly string[]>>;
+
 /** Expand a format keyword to its target formats; literal format ids pass through unchanged. */
-export function resolveFormats(format: string | null): string[] {
+export function resolveFormats(format: string | null, keywords: FormatKeywordMap = magicFormatKeywordMap): string[] {
   if (format == null) {
     return [];
   }
-  return magicFormatKeywordMap[format] ?? [format];
+  if (format.startsWith('#')) {
+    return [...(keywords[format] ?? [])];
+  }
+  return [format];
 }
 
 /** Parse an authored banlist copy reference without treating malformed references as groups. */

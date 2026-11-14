@@ -13,6 +13,15 @@ export const baseStatus = z.enum(['legal', 'banned', 'unavailable']);
 /** A rule's optional condition stored in its JSONB payload. */
 export const payload = z.looseObject({ condition: condition.optional() }).default({});
 
+/** One configurable announcement keyword and the formats it expands to. */
+export const formatKeyword = z.strictObject({
+  keyword: z.string().min(2).regex(/^#[^\s#]+$/),
+  formats: z.array(z.string().min(1)),
+});
+
+/** A complete set of announcement keyword definitions. */
+export const formatKeywordList = z.array(formatKeyword);
+
 /** Game-specific states augment the shared states. */
 export const statuses = {
   magic:       magicLegality.options,
@@ -36,34 +45,78 @@ export const rule = z.strictObject({
   payload,
 });
 
+/** A fixed rule that reads a card's current announcement-derived format status. */
+export const announcementRule = z.strictObject({
+  id:   z.uuid(),
+  kind: z.literal('announcement'),
+});
+
+/** Stable identity for the single announcement rule in each Magic configuration. */
+export const announcementRuleId = '00000000-0000-4000-8000-000000000003';
+
+/** A format-level rule is either authored by a maintainer or reads replayed announcements. */
+export const formatRule = z.union([rule, announcementRule]);
+
 /** One game's selected formats and ordered rules. */
 export const config = z.strictObject({
-  formats:      z.array(z.string().min(1)),
-  overallRules: z.array(overallRule),
-  rules:        z.array(rule),
+  formats:        z.array(z.string().min(1)),
+  overallRules:   z.array(overallRule),
+  rules:          z.array(formatRule),
+  formatKeywords: formatKeywordList.optional(),
 });
 
 export type Game = z.infer<typeof game>;
 export type OverallRule = z.infer<typeof overallRule>;
 export type Rule = z.infer<typeof rule>;
+export type AnnouncementRule = z.infer<typeof announcementRule>;
+export type FormatRule = z.infer<typeof formatRule>;
+export type FormatKeyword = z.infer<typeof formatKeyword>;
 export type Config = z.infer<typeof config>;
 
 /** Validates a complete configuration against available formats and game statuses. */
 export function parseConfig(value: unknown, selectedGame: Game, availableFormats: string[]): Config {
   const parsed = config.parse(value);
+  const announcementRules = parsed.rules.filter((item): item is AnnouncementRule => 'kind' in item && item.kind === 'announcement');
+  const normalized = selectedGame === 'magic' && announcementRules.length === 0
+    ? { ...parsed, rules: [...parsed.rules, { id: announcementRuleId, kind: 'announcement' as const }] }
+    : parsed;
   const allowedFormats = new Set(availableFormats);
   const allowedStatuses: ReadonlySet<string> = new Set(statuses[selectedGame]);
 
-  if (new Set(parsed.formats).size !== parsed.formats.length || parsed.formats.some(format => !allowedFormats.has(format))) {
+  if (new Set(normalized.formats).size !== normalized.formats.length || normalized.formats.some(format => !allowedFormats.has(format))) {
     throw new Error('Selected formats contain an unknown or duplicate format');
   }
 
+  if (announcementRules.length > 1
+    || (announcementRules.length === 1 && announcementRules[0]!.id !== announcementRuleId)
+    || (selectedGame !== 'magic' && announcementRules.length > 0)) {
+    throw new Error('The announcement rule must be the single fixed rule for Magic');
+  }
+
+  const keywords = normalized.formatKeywords ?? [];
+  if (selectedGame !== 'magic' && keywords.length > 0) {
+    throw new Error('Special format keywords are available only for Magic');
+  }
+  const keywordNames = new Set<string>();
+  for (const item of keywords) {
+    if (keywordNames.has(item.keyword)) {
+      throw new Error('Format keywords must be unique');
+    }
+    keywordNames.add(item.keyword);
+    if (new Set(item.formats).size !== item.formats.length || item.formats.some(format => !allowedFormats.has(format))) {
+      throw new Error(`Format keyword contains an unknown or duplicate format: ${item.keyword}`);
+    }
+  }
+
   const ruleIds = new Set<string>();
-  for (const item of [...parsed.overallRules, ...parsed.rules]) {
+  for (const item of [...normalized.overallRules, ...normalized.rules]) {
     if (ruleIds.has(item.id)) {
       throw new Error('Rule IDs must be unique');
     }
     ruleIds.add(item.id);
+    if ('kind' in item) {
+      continue;
+    }
     if (!allowedStatuses.has(item.status)) {
       throw new Error(`Status is not available for ${selectedGame}: ${item.status}`);
     }
@@ -75,11 +128,14 @@ export function parseConfig(value: unknown, selectedGame: Game, availableFormats
     }
   }
 
-  for (const item of parsed.rules) {
+  for (const item of normalized.rules) {
+    if ('kind' in item) {
+      continue;
+    }
     if (new Set(item.formats).size !== item.formats.length || item.formats.some(format => !allowedFormats.has(format))) {
       throw new Error('Rule formats contain an unknown or duplicate format');
     }
   }
 
-  return parsed;
+  return normalized;
 }

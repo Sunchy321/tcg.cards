@@ -5,12 +5,22 @@ import { z } from 'zod';
 import { Card as MagicCard, CardPart as MagicCardPart, Print as MagicPrint, Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
 import { Card as HearthstoneCard, Entity as HearthstoneEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityConfig as HearthstoneConfig } from '@tcg-cards/db/schema/local/hearthstone';
 import { formats as hearthstoneFormatIds } from '@tcg-cards/model/hearthstone/schema/basic';
-import { config, parseConfig, payload, statuses, type Config, type Game } from '@tcg-cards/model/legality/config';
+import {
+  config,
+  formatKeywordList,
+  parseConfig,
+  payload,
+  statuses,
+  type Config,
+  type FormatKeyword,
+  type Game,
+} from '@tcg-cards/model/legality/config';
 import { formats as magicFormatIds } from '@tcg-cards/model/magic/schema/basic';
 import { computeCard } from '@tcg-cards/model/legality/compute';
 import { fields, type Facts } from '@tcg-cards/model/legality/condition';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { magicFormatKeywordMap } from '../lib/magic/announcement/data/format-keywords';
 
 const formatItem = z.strictObject({
   formatId: z.string(),
@@ -37,7 +47,18 @@ const formatRuleContent = z.strictObject({
   payload,
 });
 
+const storedFormatRuleContent = z.union([
+  formatRuleContent,
+  z.strictObject({
+    position: z.number().int().nonnegative(),
+    source:   z.literal('announcement'),
+  }),
+]);
+
+const formatKeywordContent = z.strictObject({ keywords: formatKeywordList });
+
 const formatScopeId = 'format-scope';
+const formatKeywordsId = 'format-keywords';
 
 /** Loads the same registered facts a future bulk run will pass to the calculator. */
 async function readFacts(game: Game, cardId: string): Promise<Facts> {
@@ -88,6 +109,26 @@ type RuleRow = {
   content: Record<string, unknown>;
 };
 
+/** Returns the built-in keyword definitions used before any custom list is saved. */
+function defaultFormatKeywords(): FormatKeyword[] {
+  return Object.entries(magicFormatKeywordMap).map(([keyword, formats]) => ({ keyword, formats: [...formats] }));
+}
+
+/** Reads the saved Magic keyword list, falling back to the built-in definitions for old databases. */
+export async function readMagicFormatKeywords(): Promise<FormatKeyword[]> {
+  const db = getLocalDb();
+  const [rows, availableFormats] = await Promise.all([
+    db.select({ content: MagicConfig.content })
+      .from(MagicConfig)
+      .where(eq(MagicConfig.kind, 'format_keywords'))
+      .limit(1),
+    listFormats('magic'),
+  ]);
+  const row = rows[0];
+  const keywords = row ? formatKeywordContent.parse(row.content).keywords : defaultFormatKeywords();
+  return parseConfig({ formats: [], overallRules: [], rules: [], formatKeywords: keywords }, 'magic', availableFormats.map(format => format.formatId)).formatKeywords ?? [];
+}
+
 /** Reads the available formats for a game's rules. */
 async function listFormats(game: Game) {
   const db = getLocalDb();
@@ -113,7 +154,7 @@ async function listFormats(game: Game) {
 }
 
 /** Reassembles ordered rules and the selected scope from their JSONB content. */
-function toConfig(scope: { content: Record<string, unknown> } | undefined, rows: RuleRow[]): Config {
+function toConfig(scope: { content: Record<string, unknown> } | undefined, rows: RuleRow[], formatKeywords: FormatKeyword[] = []): Config {
   const formats = scope ? formatScopeContent.parse(scope.content).formats : [];
   const overallRules = rows
     .filter(row => row.kind === 'overall')
@@ -127,24 +168,26 @@ function toConfig(scope: { content: Record<string, unknown> } | undefined, rows:
     }));
   const rules = rows
     .filter(row => row.kind === 'format')
-    .map(row => ({ id: row.id, value: formatRuleContent.parse(row.content) }))
+    .map(row => ({ id: row.id, value: storedFormatRuleContent.parse(row.content) }))
     .sort((left, right) => left.value.position - right.value.position)
-    .map(({ id, value }) => ({
-      id,
-      formats: value.formats,
-      cardIds: value.cardIds,
-      status:  value.status,
-      payload: value.payload,
-    }));
+    .map(({ id, value }) => 'source' in value
+      ? { id, kind: 'announcement' as const }
+      : {
+        id,
+        formats: value.formats,
+        cardIds: value.cardIds,
+        status:  value.status,
+        payload: value.payload,
+      });
 
-  return { formats, overallRules, rules };
+  return { formats, overallRules, rules, formatKeywords };
 }
 
 /** Loads one scope row and ordered rules, filtering directly by kind. */
 async function readConfig(game: Game): Promise<Config> {
   const db = getLocalDb();
   if (game === 'magic') {
-    const [scope, rows] = await Promise.all([
+    const [scope, rows, keywordRows] = await Promise.all([
       db.select({ content: MagicConfig.content })
         .from(MagicConfig)
         .where(eq(MagicConfig.kind, 'format_scope'))
@@ -152,11 +195,16 @@ async function readConfig(game: Game): Promise<Config> {
       db.select({ id: MagicConfig.id, kind: MagicConfig.kind, content: MagicConfig.content })
         .from(MagicConfig)
         .where(inArray(MagicConfig.kind, ['overall', 'format'])),
+      db.select({ content: MagicConfig.content })
+        .from(MagicConfig)
+        .where(eq(MagicConfig.kind, 'format_keywords'))
+        .limit(1),
     ]);
+    const keywords = keywordRows[0] ? formatKeywordContent.parse(keywordRows[0].content).keywords : defaultFormatKeywords();
     return toConfig(scope[0], rows.map(row => ({
       ...row,
       kind: row.kind as RuleRow['kind'],
-    })));
+    })), keywords);
   }
 
   const [scope, rows] = await Promise.all([
@@ -171,7 +219,7 @@ async function readConfig(game: Game): Promise<Config> {
   return toConfig(scope[0], rows.map(row => ({
     ...row,
     kind: row.kind as RuleRow['kind'],
-  })));
+  })), []);
 }
 
 /** Stores rule order and rule data inside the content JSONB value. */
@@ -187,17 +235,23 @@ function toRuleRows(value: Config): RuleRow[] {
         payload: rule.payload,
       },
     })),
-    ...value.rules.map((rule, position) => ({
-      id:      rule.id,
-      kind:    'format' as const,
-      content: {
-        position,
-        formats: rule.formats,
-        cardIds: rule.cardIds,
-        status:  rule.status,
-        payload: rule.payload,
-      },
-    })),
+    ...value.rules.map((rule, position) => 'kind' in rule
+      ? {
+        id:      rule.id,
+        kind:    'format' as const,
+        content: { position, source: 'announcement' },
+      }
+      : {
+        id:      rule.id,
+        kind:    'format' as const,
+        content: {
+          position,
+          formats: rule.formats,
+          cardIds: rule.cardIds,
+          status:  rule.status,
+          payload: rule.payload,
+        },
+      }),
   ];
 }
 
@@ -207,6 +261,14 @@ async function writeConfig(game: Game, value: Config) {
   const ruleRows = toRuleRows(value);
 
   if (game === 'magic') {
+    const rows = [
+      ...ruleRows,
+      {
+        id:      formatKeywordsId,
+        kind:    'format_keywords' as const,
+        content: { keywords: value.formatKeywords ?? defaultFormatKeywords() },
+      },
+    ];
     await db.transaction(async tx => {
       await tx.insert(MagicConfig).values({
         id:      formatScopeId,
@@ -215,10 +277,10 @@ async function writeConfig(game: Game, value: Config) {
       }).onConflictDoUpdate({ target: MagicConfig.id, set: { content: { formats: value.formats } } });
 
       const existing = await tx.select({ id: MagicConfig.id }).from(MagicConfig)
-        .where(inArray(MagicConfig.kind, ['overall', 'format']));
-      const incomingIds = new Set(ruleRows.map(rule => rule.id));
+        .where(inArray(MagicConfig.kind, ['overall', 'format', 'format_keywords']));
+      const incomingIds = new Set(rows.map(rule => rule.id));
       const removedIds = existing.filter(row => !incomingIds.has(row.id)).map(row => row.id);
-      for (const rule of ruleRows) {
+      for (const rule of rows) {
         await tx.insert(MagicConfig).values(rule)
           .onConflictDoUpdate({ target: MagicConfig.id, set: { kind: rule.kind, content: rule.content } });
       }
@@ -267,6 +329,14 @@ async function writeFormatScope(game: Game, formats: string[]) {
     .onConflictDoUpdate({ target: HearthstoneConfig.id, set: { content } });
 }
 
+/** Saves only Magic's announcement keyword list without touching rule edits. */
+async function writeFormatKeywords(keywords: FormatKeyword[]) {
+  const db = getLocalDb();
+  const content = { keywords };
+  await db.insert(MagicConfig).values({ id: formatKeywordsId, kind: 'format_keywords', content })
+    .onConflictDoUpdate({ target: MagicConfig.id, set: { content } });
+}
+
 /** Exposes configuration editing and unsaved single-card trial for one game. */
 export function createLegalityRouter(game: Game) {
   return {
@@ -301,6 +371,22 @@ export function createLegalityRouter(game: Game) {
       await writeFormatScope(game, parsed.formats);
       return { formats: parsed.formats };
     }),
+    saveFormatKeywords: os.input(z.strictObject({ formatKeywords: formatKeywordList }))
+      .output(z.strictObject({ formatKeywords: formatKeywordList }))
+      .handler(async ({ input }) => {
+        if (game !== 'magic') {
+          throw new Error('Announcement format keywords are available only for Magic');
+        }
+        const availableFormats = await listFormats('magic');
+        const parsed = parseConfig(
+          { formats: [], overallRules: [], rules: [], formatKeywords: input.formatKeywords },
+          'magic',
+          availableFormats.map(format => format.formatId),
+        );
+        const formatKeywords = parsed.formatKeywords ?? [];
+        await writeFormatKeywords(formatKeywords);
+        return { formatKeywords };
+      }),
     preview: os.input(z.strictObject({
       cardId: z.string().min(1),
       config,
@@ -312,10 +398,21 @@ export function createLegalityRouter(game: Game) {
       const formats = await listFormats(game);
       const facts = await readFacts(game, input.cardId);
       const db = getLocalDb();
-      const formatRows = game === 'magic'
-        ? await db.select({ formatId: MagicFormat.formatId, sets: MagicFormat.sets }).from(MagicFormat).where(inArray(MagicFormat.formatId, input.config.formats))
-        : await db.select({ formatId: HearthstoneFormat.formatId, sets: HearthstoneFormat.sets }).from(HearthstoneFormat).where(inArray(HearthstoneFormat.formatId, input.config.formats));
-      facts.formatSets = Object.fromEntries(formatRows.map(row => [row.formatId, row.sets]));
+      if (game === 'magic') {
+        const formatRows = await db.select({ formatId: MagicFormat.formatId, sets: MagicFormat.sets, banlist: MagicFormat.banlist })
+          .from(MagicFormat)
+          .where(inArray(MagicFormat.formatId, input.config.formats));
+        facts.formatSets = Object.fromEntries(formatRows.map(row => [row.formatId, row.sets]));
+        facts.formatBanlist = Object.fromEntries(formatRows.map(row => [
+          row.formatId,
+          Object.fromEntries(row.banlist.map(item => [item.cardId, item.status])),
+        ]));
+      } else {
+        const formatRows = await db.select({ formatId: HearthstoneFormat.formatId, sets: HearthstoneFormat.sets })
+          .from(HearthstoneFormat)
+          .where(inArray(HearthstoneFormat.formatId, input.config.formats));
+        facts.formatSets = Object.fromEntries(formatRows.map(row => [row.formatId, row.sets]));
+      }
       return computeCard(game, input.cardId, input.config, formats.map(format => format.formatId), facts);
     }),
   };

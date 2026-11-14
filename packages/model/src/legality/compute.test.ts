@@ -1,10 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { Config, Game } from './config';
+import { announcementRuleId, parseConfig, type Config, type Game, type Rule } from './config';
 import { computeCard } from './compute';
 
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
+
+/** Narrows a format rule from an ordered rule list. */
+function asRule(value: Config['rules'][number]): Rule {
+  if ('kind' in value) {
+    throw new Error('Expected a manual format rule');
+  }
+  return value;
+}
 
 /** Exercises the same observable behavior for both games. */
 function cases(game: Game, extension: string) {
@@ -70,9 +78,10 @@ function cases(game: Game, extension: string) {
     });
 
     test('rejects a status belonging to another game', () => {
+      const firstRule = asRule(config.rules[0]!);
       expect(() => computeCard(game, 'card-a', {
         ...config,
-        rules: [{ ...config.rules[0]!, status: game === 'magic' ? 'minor' : 'restricted' }],
+        rules: [{ ...firstRule, status: game === 'magic' ? 'minor' : 'restricted' }],
       }, formats)).toThrow();
     });
   });
@@ -80,6 +89,58 @@ function cases(game: Game, extension: string) {
 
 cases('magic', 'restricted');
 cases('hearthstone', 'minor');
+
+describe('announcement format rule', () => {
+  const formats = ['standard'];
+  const announcement = { id: announcementRuleId, kind: 'announcement' as const };
+  const manual: Rule = { id: first, formats, cardIds: ['card-a'], status: 'legal', payload: {} };
+  const config: Config = { formats, overallRules: [], rules: [announcement, manual] };
+  const facts = { card: {}, prints: [], formatBanlist: { standard: { 'card-a': 'banned' } } };
+
+  test('returns the replayed status when the announcement rule comes first', () => {
+    expect(computeCard('magic', 'card-a', config, formats, facts).legalities).toEqual({ standard: 'banned' });
+  });
+
+  test('a manual rule wins when it comes first', () => {
+    expect(computeCard('magic', 'card-a', { ...config, rules: [manual, announcement] }, formats, facts).legalities).toEqual({ standard: 'legal' });
+  });
+
+  test('a missing announcement entry falls through to the next rule', () => {
+    expect(computeCard('magic', 'card-a', config, formats, { card: {}, prints: [], formatBanlist: {} }).legalities).toEqual({ standard: 'legal' });
+  });
+
+  test('does not expand announcement groups during availability evaluation', () => {
+    const grouped = { ...config, rules: [announcement] };
+    const groupedFacts = { card: {}, prints: [], formatBanlist: { standard: { '#group': 'banned' } } };
+    expect(computeCard('magic', 'card-a', grouped, formats, groupedFacts)).toEqual({
+      overallStatus:   null,
+      legalities:      { standard: 'legal' },
+      fallbackFormats: ['standard'],
+    });
+  });
+});
+
+describe('format keyword configuration', () => {
+  const base: Config = { formats: ['standard'], overallRules: [], rules: [] };
+
+  test('accepts editable keywords with empty targets', () => {
+    const value = parseConfig({ ...base, formatKeywords: [{ keyword: '#custom', formats: [] }] }, 'magic', ['standard']);
+    expect(value.formatKeywords).toEqual([{ keyword: '#custom', formats: [] }]);
+  });
+
+  test('rejects duplicate names, duplicate targets, and unknown targets', () => {
+    const duplicateNames = { ...base, formatKeywords: [{ keyword: '#custom', formats: [] }, { keyword: '#custom', formats: [] }] };
+    const duplicateTargets = { ...base, formatKeywords: [{ keyword: '#custom', formats: ['standard', 'standard'] }] };
+    const unknownTarget = { ...base, formatKeywords: [{ keyword: '#custom', formats: ['missing'] }] };
+    expect(() => parseConfig(duplicateNames, 'magic', ['standard'])).toThrow();
+    expect(() => parseConfig(duplicateTargets, 'magic', ['standard'])).toThrow();
+    expect(() => parseConfig(unknownTarget, 'magic', ['standard'])).toThrow();
+  });
+
+  test('inserts the fixed announcement rule for existing Magic configurations', () => {
+    expect(parseConfig(base, 'magic', ['standard']).rules).toContainEqual({ id: announcementRuleId, kind: 'announcement' });
+  });
+});
 
 describe('composite print conditions', () => {
   const formats = ['pauper'];
@@ -107,7 +168,7 @@ describe('composite print conditions', () => {
 
   test('one eligible print wins even when another print is rare', () => {
     const anyCommon = { ...condition, child: { ...condition.child, children: condition.child.children.slice(0, 1) } };
-    const value = { ...config, rules: [{ ...config.rules[0]!, payload: { condition: anyCommon } }, config.rules[1]!] };
+    const value = { ...config, rules: [{ ...asRule(config.rules[0]!), payload: { condition: anyCommon } }, asRule(config.rules[1]!)] };
     expect(computeCard('magic', 'card-a', value, formats, { card: { id: 'card-a' }, prints: [common, rare] }).legalities).toEqual({ pauper: 'legal' });
   });
 
@@ -118,14 +179,14 @@ describe('composite print conditions', () => {
   test('an empty print collection cannot satisfy either print quantifier', () => {
     const facts = { card: { id: 'card-a' }, prints: [] };
     expect(computeCard('magic', 'card-a', config, formats, facts).legalities).toEqual({ pauper: 'banned' });
-    const all = { ...config, rules: [{ ...config.rules[0]!, payload: { condition: { kind: 'allPrint' as const, child: condition.child } } }] };
+    const all = { ...config, rules: [{ ...asRule(config.rules[0]!), payload: { condition: { kind: 'allPrint' as const, child: condition.child } } }] };
     expect(computeCard('magic', 'card-a', all, formats, facts).fallbackFormats).toEqual(['pauper']);
   });
 
   test('rejects unregistered fields and incompatible comparisons', () => {
     const invalid = (field: string, operator: 'eq' | 'contains') => ({
       ...config,
-      rules: [{ ...config.rules[0]!, payload: { condition: { kind: 'compare' as const, field, operator, value: 'common' } } }],
+      rules: [{ ...asRule(config.rules[0]!), payload: { condition: { kind: 'compare' as const, field, operator, value: 'common' } } }],
     });
     expect(() => computeCard('magic', 'card-a', invalid('card.unknown', 'eq'), formats)).toThrow();
     expect(() => computeCard('magic', 'card-a', invalid('card.id', 'contains'), formats)).toThrow();
