@@ -14,10 +14,3 @@ export type HearthstoneSearchManifest = z.infer<typeof hearthstoneSearchManifest
 export type SimpleTags = Record<string, boolean | number>;
 
 export const SIMPLE_TAG_IDS = ['12', '1665', '1855', '1676', '4503', '1932', '2589', '1965', '2355'] as const;
-
-/** Copies only approved search and image tags without converting their original values. */
-export function pickSimpleTags(mechanics: SimpleTags): SimpleTags {
-  return Object.fromEntries(SIMPLE_TAG_IDS
-    .filter(id => Object.hasOwn(mechanics, id))
-    .map(id => [id, mechanics[id]!]));
-}

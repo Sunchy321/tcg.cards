@@ -16,7 +16,7 @@ import { ambitCeiling, searchWithAmbitCeiling } from '#search/server/ambit';
 
 import { order } from './command-list';
 import { essentialCardSearchItem } from '#model/hearthstone/schema/search';
-import { pickSimpleTags } from '#model/hearthstone/search/manifest';
+import { pickSimpleTags } from '@tcg-cards/shared/hearthstone/search/manifest';
 import { HearthstonePgEssentialSearchAdapter } from './accelerated-adapter';
 import { HearthstoneD1EssentialSearchAdapter } from './d1/adapter';
 import type { HearthstoneSearchD1Database } from './d1/types';

@@ -1,14 +1,6 @@
 import { os } from '../../orpc';
 
-import {
-  classes,
-  format,
-  locale,
-  rarity,
-  race,
-  spellSchool,
-  types,
-} from '@tcg-cards/model/hearthstone/schema/basic';
+import { classes, format, locale, rarity, race, spellSchool, types } from '@tcg-cards/model/hearthstone/schema/basic';
 import { faction, questType, rune } from '@tcg-cards/model/hearthstone/schema/entity';
 
 const values = {

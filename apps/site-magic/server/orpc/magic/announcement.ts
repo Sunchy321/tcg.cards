@@ -4,7 +4,7 @@ import z from 'zod';
 import { omit } from 'lodash-es';
 import { asc, eq } from 'drizzle-orm';
 
-import { announcementProfile } from '#model/magic/schema/announcement';
+import { announcementProfile } from '@tcg-cards/model/magic/schema/announcement';
 
 import { db } from '#db/db';
 import { Announcement, AnnouncementItem } from '#schema/shared/magic/announcement';

@@ -139,7 +139,7 @@
 import type {
   DocumentDiffPage,
   DocumentDiffRow,
-} from '#model/magic/schema/document-page';
+} from '@tcg-cards/model/magic/schema/document-page';
 
 definePageMeta({
   layout:   false,

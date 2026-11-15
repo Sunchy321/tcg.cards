@@ -1,6 +1,11 @@
 import z from 'zod';
 
-import { defineChangeStatusByType } from '../../game-change';
+import type { ChangeStatusByTypeMap } from '../../game-change';
+import { legality } from './legality';
+import type { Legality } from './legality';
+
+export { legality } from './legality';
+export type { Legality } from './legality';
 
 export const announcementSource = z.enum([
   'wotc',
@@ -30,19 +35,6 @@ export const gameChangeType = z.enum([
   'card_merge',
 ]);
 
-export const legality = z.enum([
-  'banned_as_commander',
-  'banned_as_companion',
-  'banned_in_bo1',
-  'banned',
-  'game_changer',
-  'legal',
-  'restricted',
-  'suspended',
-  'unavailable',
-  'score',
-]).describe('legality');
-
 export const changeStatus = z.enum([
   // card_update
   'buff',
@@ -70,12 +62,11 @@ export const changeStatus = z.enum([
 ]);
 
 export type GameChangeType = z.infer<typeof gameChangeType>;
-export type Legality = z.infer<typeof legality>;
 export type ChangeStatus = z.infer<typeof changeStatus>;
 export type Legalities = Record<string, Legality>;
 
 /** Allowed statuses and the fallback status per change type (see game-change). */
-export const changeStatusByType = defineChangeStatusByType(gameChangeType.options, {
+export const changeStatusByType: ChangeStatusByTypeMap<GameChangeType, ChangeStatus> = {
   card_update: {
     statuses: ['buff', 'nerf', 'tweak', 'revert', 'rework', 'text_fix', 'text_adjust', 'bugged', 'bugfix'],
     default:  'buff',
@@ -93,7 +84,7 @@ export const changeStatusByType = defineChangeStatusByType(gameChangeType.option
   format_death: { statuses: [], default: null },
   card_split:   { statuses: [], default: null },
   card_merge:   { statuses: [], default: null },
-});
+};
 
 export const linkEntry = z.strictObject({
   url:   z.string().url(),

@@ -1,12 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
 import { defineChangeStatusByType, type ChangeStatusByTypeMap } from './game-change';
-import { changeStatus, changeStatusByType, gameChangeType } from './hearthstone/schema/announcement';
-import {
-  changeStatus as magicChangeStatus,
-  changeStatusByType as magicChangeStatusByType,
-  gameChangeType as magicGameChangeType,
-} from './magic/schema/announcement';
+import { changeStatus, changeStatusByType, gameChangeType } from '@tcg-cards/model/hearthstone/schema/announcement';
+import { changeStatus as magicChangeStatus, changeStatusByType as magicChangeStatusByType, gameChangeType as magicGameChangeType } from '@tcg-cards/model/magic/schema/announcement';
 
 /** Every declared type has an entry, every status is in the game's enum, and every default is one of its statuses. */
 function expectConsistentDeclaration(

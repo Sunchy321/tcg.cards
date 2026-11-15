@@ -32,11 +32,6 @@ export const gameDataFieldPolicy = z.strictObject({
   requiresReview:     z.boolean(),
 });
 
-/** Builds one deterministic string key from a publish stream identity. */
-export function publishStreamKey(stream: PublishStream): string {
-  return `${stream.game}:${stream.target}:${stream.publishType}`;
-}
-
 /** Describes the shared track name used by one game-data field policy. */
 export type GameDataSyncTrack = z.infer<typeof gameDataSyncTrack>;
 

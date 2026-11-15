@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import type { DocumentReaderSection } from '#model/magic/schema/document-page';
+import type { DocumentReaderSection } from '@tcg-cards/model/magic/schema/document-page';
 
 const props = defineProps<{ section: DocumentReaderSection, slug: string, versionTag: string, historyEnabled?: boolean }>();
 const route = useRoute();

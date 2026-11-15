@@ -4,11 +4,12 @@ import z from 'zod';
 import { and, desc, eq } from 'drizzle-orm';
 
 import { locale } from '#model/magic/schema/basic';
-import { toolResultOf, evidenceBundle } from '#model/magic/schema/agent';
+import { evidenceBundle } from '@tcg-cards/model/magic/schema/agent';
+import { toolResultOf } from '@tcg-cards/shared/magic/agent';
 import { cardView } from '#model/magic/schema/card';
 import { ruleItem } from '#model/magic/schema/rule';
 
-import type { EvidenceItem } from '#model/magic/schema/agent';
+import type { EvidenceItem } from '@tcg-cards/model/magic/schema/agent';
 
 import { db } from '#db/db';
 import { Card, CardView } from '#schema/shared/magic/card';

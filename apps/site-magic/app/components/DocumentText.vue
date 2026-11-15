@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { h, type VNodeChild } from 'vue';
 import { NuxtLink } from '#components';
-import type { TextMarker } from '#model/magic/schema/document-content';
+import type { TextMarker } from '@tcg-cards/model/magic/schema/document-content';
 import { symbols } from '#model/magic/schema/basic';
 import MagicSymbol from './Symbol.vue';
 import MagicCardAvatar from './CardAvatar.vue';

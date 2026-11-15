@@ -3,14 +3,7 @@ import type { TextCondition } from '#search/regex';
 import { and, eq, exists, gt, gte, inArray, isNotNull, lt, lte, ne, not, or, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
-import {
-  classes,
-  locale,
-  race,
-  rarity,
-  spellSchool,
-  types,
-} from '@tcg-cards/model/hearthstone/schema/basic';
+import { classes, locale, race, rarity, spellSchool, types } from '@tcg-cards/model/hearthstone/schema/basic';
 import type { Locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { mercenaryFaction, mercenaryRole, rune } from '@tcg-cards/model/hearthstone/schema/entity';
 import { TAG_ID } from '@tcg-cards/model/hearthstone/constant/tag';

@@ -9,7 +9,7 @@ import { Announcement, AnnouncementItem, Entity } from '@tcg-cards/db/schema/loc
 
 import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
 import { sortGlow } from '@tcg-cards/shared/hearthstone/glow';
-import { changeStatus, gameChangeType, group } from '#model/hearthstone/schema/announcement';
+import { changeStatus, gameChangeType, group } from '@tcg-cards/model/hearthstone/schema/announcement';
 
 const FORMAT_KEYWORD_MAP: Record<string, string[]> = {
   standard:    ['standard'],

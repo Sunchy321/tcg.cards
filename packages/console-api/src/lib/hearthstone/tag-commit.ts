@@ -10,7 +10,8 @@ import {
   FieldWinner,
   Tag,
 } from '@tcg-cards/db/schema/shared/hearthstone';
-import { getDefaultTagCopy, getTagProjectTargetType, tagProjectKind } from '@tcg-cards/model/hearthstone/schema/tag';
+import { getDefaultTagCopy, getTagProjectTargetType } from '@tcg-cards/shared/hearthstone/tag';
+import { tagProjectKind } from '@tcg-cards/model/hearthstone/schema/tag';
 
 /** Transaction type used by shared tag commit application helpers. */
 export type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];

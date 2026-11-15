@@ -26,7 +26,7 @@ import { getShadowverseLocalDb } from './shadowverse-local-db';
 
 import type { ShadowverseLocalDb } from './shadowverse-local-db';
 import type { ImageAssetKind } from '@tcg-cards/db/schema/local/shadowverse/image-import';
-import type { ShadowverseLang } from '#model/shadowverse/schema/data/card-list';
+import type { ShadowverseLang } from '@tcg-cards/model/shadowverse/schema/data/card-list';
 
 const langOrder: ShadowverseLang[] = ['ja', 'en', 'chs', 'cht', 'ko'];
 const kindOrder: ImageAssetKind[] = ['card', 'banner', 'card_evo', 'banner_evo', 'style_card', 'style_evo'];

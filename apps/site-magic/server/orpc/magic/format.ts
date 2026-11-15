@@ -3,8 +3,8 @@ import { ORPCError, os } from '@orpc/server';
 import { z } from 'zod';
 import { and, asc, eq, isNotNull, or, sql } from 'drizzle-orm';
 
-import { format as formatSchema } from '#model/magic/schema/format';
-import { announcementItem, linkEntry } from '#model/magic/schema/announcement';
+import { format as formatSchema } from '@tcg-cards/model/magic/schema/format';
+import { announcementItem, linkEntry } from '@tcg-cards/model/magic/schema/announcement';
 
 import { db } from '#db/db';
 import { Announcement, AnnouncementItem } from '#schema/shared/magic/announcement';

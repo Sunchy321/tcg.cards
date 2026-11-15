@@ -708,15 +708,7 @@
 </template>
 
 <script setup lang="ts">
-import type {
-  ImportCoverageState,
-  ImportDecisionMode,
-  ImportFieldCoverage,
-  ImportPolicySnapshot,
-  ImportRiskLevel,
-  ImportSourceId,
-  ImportStrategy,
-} from '#model/magic/schema/data/import';
+import type { ImportCoverageState, ImportDecisionMode, ImportFieldCoverage, ImportPolicySnapshot, ImportRiskLevel, ImportSourceId, ImportStrategy } from '@tcg-cards/model/magic/schema/data/import';
 
 definePageMeta({
   layout: 'admin',

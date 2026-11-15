@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { legality } from './announcement';
+import { legality } from './legality';
 
 export const format = z.strictObject({
   formatId: z.string(),

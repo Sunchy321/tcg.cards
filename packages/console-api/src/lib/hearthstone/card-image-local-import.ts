@@ -5,11 +5,7 @@ import { dirname, join } from 'node:path';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
-import {
-  imageRequirementFile,
-  type ImageRequirementRequest,
-  type ImageVariant,
-} from '@tcg-cards/model/hearthstone/schema/data/image';
+import { imageRequirementFile, type ImageRequirementRequest, type ImageVariant } from '@tcg-cards/model/hearthstone/schema/data/image';
 
 import {
   buildCardImageR2Key,

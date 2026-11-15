@@ -7,7 +7,7 @@ import { isArtBackDoubleFacedToken, isSingleCardDoubleFacedToken, slugifyCard, t
 import { findCardMergeGroup } from '../merge-cards';
 import { synthesizePrintCommits, type LoadedPrintCommit } from './print-commits';
 
-import { stripNameRuby } from '@tcg-cards/model/magic/name-ruby';
+import { stripNameRuby } from '@tcg-cards/shared/magic/name-ruby';
 
 import type { AssembledCard, CardLocalizationSurface, LocalizedFaceDraft, OracleFaceDraft, PrintDraft, PrintFaceDraft } from './project-card';
 

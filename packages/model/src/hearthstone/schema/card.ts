@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { legality } from './announcement';
-import { locale } from './basic';
+import { legality } from './legality';
+import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
 
 export const card = z.strictObject({
   cardId: z.string(),

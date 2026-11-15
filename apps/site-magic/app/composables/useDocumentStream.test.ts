@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import { describe, expect, test } from 'bun:test';
-import type { DocumentReaderChapter, DocumentReaderSection } from '#model/magic/schema/document-page';
+import type { DocumentReaderChapter, DocumentReaderSection } from '@tcg-cards/model/magic/schema/document-page';
 import { useDocumentStream } from './useDocumentStream';
 
 /** Creates a chapter large enough to expose accidental whole-chapter rendering. */

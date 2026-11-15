@@ -1,6 +1,6 @@
 import { normalizeCost } from '@tcg-cards/shared/magic/cost';
 import { slugifyName } from '@tcg-cards/shared/magic/slug';
-import { resolveNameRuby, type NameRubyLookup } from '@tcg-cards/model/magic/name-ruby';
+import { resolveNameRuby, type NameRubyLookup } from '@tcg-cards/shared/magic/name-ruby';
 import type { Ambit } from '@tcg-cards/model/ambit';
 
 import type { Card, CardLocalization, CardPart, CardPartLocalization } from '@tcg-cards/db/schema/shared/magic/card';

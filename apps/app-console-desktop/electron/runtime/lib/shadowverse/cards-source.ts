@@ -1,7 +1,4 @@
-import {
-  cardListResponse,
-  shadowverseLangs,
-} from '#model/shadowverse/schema/data/card-list';
+import { cardListResponse, shadowverseLangs } from '@tcg-cards/model/shadowverse/schema/data/card-list';
 
 import type {
   CardCommon,
@@ -9,7 +6,7 @@ import type {
   CardRelations,
   CardStyle as CardStylePayload,
   ShadowverseLang,
-} from '#model/shadowverse/schema/data/card-list';
+} from '@tcg-cards/model/shadowverse/schema/data/card-list';
 
 export const shadowverseCardsSource = 'shadowverse-wb';
 export const shadowverseCardsOrigin = 'https://shadowverse-wb.com';

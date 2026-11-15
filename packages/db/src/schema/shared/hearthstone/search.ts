@@ -1,9 +1,9 @@
 import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
-import type { Entity } from '#model/hearthstone/schema/entity';
-import type { Card as ICard } from '#model/hearthstone/schema/card';
-import type { SimpleTags } from '#model/hearthstone/search/manifest';
+import type { Entity } from '@tcg-cards/model/hearthstone/schema/entity';
+import type { Card as ICard } from '@tcg-cards/model/hearthstone/schema/card';
+import type { SimpleTags } from '@tcg-cards/model/hearthstone/search/manifest';
 
 import { ambit } from '../ambit';
 import { locale } from './entity';

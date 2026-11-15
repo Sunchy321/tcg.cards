@@ -15,7 +15,7 @@ import { omit } from 'lodash-es';
 import { and, eq, getColumns, sql } from 'drizzle-orm';
 
 import * as basicModel from '#model/hearthstone/schema/basic';
-import * as entityModel from '#model/hearthstone/schema/entity';
+import * as entityModel from '@tcg-cards/model/hearthstone/schema/entity';
 
 import { BaseCard } from './card';
 import { Patch } from './patch';

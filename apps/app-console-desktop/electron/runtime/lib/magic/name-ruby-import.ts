@@ -12,7 +12,7 @@ import {
   normalizeRubyParens,
   stripNameRuby,
   validateNameRuby,
-} from '@tcg-cards/model/magic/name-ruby';
+} from '@tcg-cards/shared/magic/name-ruby';
 
 /** Database client shape used by the import (created by the caller). */
 export type NameRubyImportDb = ReturnType<typeof createDb>;

@@ -1,6 +1,6 @@
 import { documentMeta } from '@tcg-cards/model/magic/schema/document-content';
 import { ruleFile } from '@tcg-cards/model/magic/schema/rule-api';
-import { sourceFileUrl } from '@tcg-cards/model/magic/source-file';
+import { sourceFileUrl } from '@tcg-cards/shared/magic/source-file';
 import type { RuleContent, RuleIdentity, RuleMetadata, RuleVersion } from '@tcg-cards/model/magic/schema/rule-api';
 
 import { orderedNodes } from './nodes';

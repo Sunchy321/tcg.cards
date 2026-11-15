@@ -8,7 +8,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { schema } from './schema';
-import type { TagLocalization, TagSemanticValueKind } from '#model/hearthstone/schema/tag';
+import type { TagLocalization, TagSemanticValueKind } from '@tcg-cards/model/hearthstone/schema/tag';
 
 type JsonMap = Record<string, unknown>;
 

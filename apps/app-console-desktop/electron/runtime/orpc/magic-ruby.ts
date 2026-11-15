@@ -9,7 +9,7 @@ import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import { loadNameRubyLookup } from '../lib/magic/name-ruby';
 import { applyNameRuby, type NameRubyLocale } from '../lib/magic/name-ruby-write';
 import { storedFacePreview } from '../lib/magic/preview';
-import { normalizeRubyParens, validateNameRuby } from '@tcg-cards/model/magic/name-ruby';
+import { normalizeRubyParens, validateNameRuby } from '@tcg-cards/shared/magic/name-ruby';
 
 const rubyKind = z.enum(['name', 'flavor_name']);
 const rubyStatus = z.enum(['draft', 'reviewed']);

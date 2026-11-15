@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import { announcementSource, changeStatusByType, gameChangeType } from '#model/magic/schema/announcement';
+import { announcementSource, changeStatusByType, gameChangeType } from '@tcg-cards/model/magic/schema/announcement';
 import { announcementSourceLabels } from '@tcg-cards/ui/i18n/announcement-sources';
 
 import { useDesktopRuntimeClient } from '~/composables/useDesktopRuntimeClient';

@@ -359,7 +359,7 @@
 import { last } from 'lodash-es';
 
 import type { Locale } from '#model/hearthstone/schema/basic';
-import type { CardProfile } from '#model/hearthstone/schema/card';
+import type { CardProfile } from '@tcg-cards/model/hearthstone/schema/card';
 import type { Patch } from '#model/hearthstone/schema/patch';
 import { TAG_ID } from '#model/hearthstone/constant/tag';
 import type { ImageVariant } from '#model/hearthstone/schema/data/image';

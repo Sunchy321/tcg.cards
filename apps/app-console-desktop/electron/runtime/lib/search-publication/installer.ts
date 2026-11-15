@@ -7,7 +7,8 @@ import { pipeline } from 'node:stream/promises';
 
 import { z } from 'zod';
 import type { SearchPublicationGame, SearchPublicationManifest, SearchPublicationPackage } from '@tcg-cards/model/search/publication';
-import { LOCAL_SEARCH_SCHEMA_VERSIONS, searchPublicationManifest, validateSearchPublicationLocales } from '@tcg-cards/model/search/publication';
+import { LOCAL_SEARCH_SCHEMA_VERSIONS, searchPublicationManifest } from '@tcg-cards/model/search/publication';
+import { validateSearchPublicationLocales } from '@tcg-cards/shared/search/publication';
 
 import { inspectLocalSearchPackage } from '../local-search-sqlite';
 import type { LocalSearchPackageMetadata } from '../local-search-sqlite';

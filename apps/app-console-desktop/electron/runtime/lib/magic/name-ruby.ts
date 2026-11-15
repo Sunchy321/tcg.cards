@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 
 import type { createDb } from '@tcg-cards/db';
 import { NameRuby } from '@tcg-cards/db/schema/local/magic';
-import { nameRubyKey, type NameRubyLookup } from '@tcg-cards/model/magic/name-ruby';
+import { nameRubyKey, type NameRubyLookup } from '@tcg-cards/shared/magic/name-ruby';
 
 export type { NameRubyLookup };
 

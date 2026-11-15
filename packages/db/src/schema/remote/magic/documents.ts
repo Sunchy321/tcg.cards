@@ -2,7 +2,7 @@ import { documentRelationTables } from '../../document-relations';
 import { sql } from 'drizzle-orm';
 import { check, text, unique } from 'drizzle-orm/pg-core';
 
-import type { DocumentOrigin, DocumentVisibility } from '#model/magic/schema/document-content';
+import type { DocumentOrigin, DocumentVisibility } from '@tcg-cards/model/magic/schema/document-content';
 
 import { documentColumns, documentTables } from '../../document-content';
 import { appSchema } from '../../shared/magic/schema';

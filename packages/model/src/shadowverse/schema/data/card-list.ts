@@ -97,25 +97,14 @@ export const cardDetail = z.looseObject({
 
 export type CardDetail = z.infer<typeof cardDetail>;
 
-/**
- * Card-keyed map from the official API. The server serializes empty results as
- * arrays (e.g. soft rate-limit responses), so both shapes are accepted and an
- * array is normalized to an empty map; non-empty results are always objects.
- */
-const cardKeyed = <T extends z.ZodType>(valueSchema: T) =>
-  z.union([
-    z.record(z.string(), valueSchema),
-    z.array(z.unknown()).transform(() => ({}) as Record<string, z.output<T>>),
-  ]);
-
 /** Full `/web/CardList/cardList` response for one page of one language. */
 export const cardListResponse = z.looseObject({
   data_headers: z.looseObject({
     result_code: z.number(),
   }),
   data: z.looseObject({
-    cards:                    cardKeyed(cardRelations),
-    card_details:             cardKeyed(cardDetail),
+    cards:                    z.union([z.record(z.string(), cardRelations), z.array(z.unknown()).transform(() => ({} as Record<string, z.output<typeof cardRelations>>))]),
+    card_details:             z.union([z.record(z.string(), cardDetail), z.array(z.unknown()).transform(() => ({} as Record<string, z.output<typeof cardDetail>>))]),
     count:                    z.number(),
     card_set_names:           z.record(z.string(), z.string()),
     tribe_names:              z.record(z.string(), z.string()).optional(),

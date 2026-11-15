@@ -34,7 +34,7 @@
 <script setup lang="ts">
 import { NuxtLink } from '#components';
 import type { Locale } from '#model/hearthstone/schema/basic';
-import type { CardProfile } from '#model/hearthstone/schema/card';
+import type { CardProfile } from '@tcg-cards/model/hearthstone/schema/card';
 
 const props = withDefaults(defineProps<{
   cardId:      string;

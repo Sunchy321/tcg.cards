@@ -92,11 +92,11 @@ Electron 桌面界面经受控 preload 桥复用共享 Nuxt 管理端壳。主�
 - `eslint-config-custom`
   工作区共享的 lint 配置。
 - `model`
-  共享领域模型、校验 schema，以及游戏数据和管理 API 的类型契约。
+  声明式领域模型、全部 Zod 校验 schema（包括带回调的定义），以及游戏数据和管理 API 的类型契约；不定义独立的运行时函数。
 - `search`
   共享 DSL 解析与由游戏模块声明的命令语义，并将查询解析为数据库无关的逻辑树供静态覆盖规划使用。存储 adapter 负责执行；PostgreSQL adapter 保留现有游戏命令 handler 作为精确兼容路径。
 - `shared`
-  工作区级的小型共享常量和通用定义。
+  工作区共享的独立运行时函数，以及通用常量与工具定义。所有 Zod schema 定义都保留在 `model`，包括带回调的定义。
 - `tsconfig`
   工作区共享的 TypeScript 配置预设。
 - `ui`

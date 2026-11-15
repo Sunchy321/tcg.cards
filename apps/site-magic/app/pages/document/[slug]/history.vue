@@ -123,7 +123,7 @@
 </template>
 
 <script setup lang="ts">
-import type { DocumentItemHistoryCell, DocumentItemHistoryDiffSpan, DocumentItemHistoryEvent, DocumentItemHistoryPage } from '#model/magic/schema/document-page';
+import type { DocumentItemHistoryCell, DocumentItemHistoryDiffSpan, DocumentItemHistoryEvent, DocumentItemHistoryPage } from '@tcg-cards/model/magic/schema/document-page';
 import { documentHistoryErrorKey } from '~/composables/documentHistoryError';
 
 definePageMeta({

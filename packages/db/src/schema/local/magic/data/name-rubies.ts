@@ -3,7 +3,7 @@ import { jsonb, text, timestamp, unique } from 'drizzle-orm/pg-core';
 import { dataSchema } from '../../../shared/magic/schema';
 import { locale } from '../../../shared/magic/card';
 
-import type { NameRubyKind, NameRubyStatus } from '#model/magic/name-ruby';
+import type { NameRubyKind, NameRubyStatus } from '@tcg-cards/shared/magic/name-ruby';
 
 /**
  * Name ruby authority — the phonetic annotations of record, one row per

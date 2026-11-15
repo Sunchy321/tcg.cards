@@ -1,4 +1,4 @@
-import type { SourceFile } from './schema/document-content';
+import type { SourceFile } from '@tcg-cards/model/magic/schema/document-content';
 
 /** Resolves an R2 key against the consuming application's asset origin. */
 export function sourceFileUrl(file: SourceFile, assetBaseUrl?: string): string | null {

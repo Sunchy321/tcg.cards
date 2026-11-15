@@ -65,7 +65,7 @@
 </template>
 
 <script setup lang="ts">
-import type { DocumentOutlineItem } from '#model/magic/schema/document-page';
+import type { DocumentOutlineItem } from '@tcg-cards/model/magic/schema/document-page';
 
 /** Carries only the navigation text and stable node key required by the tree. */
 interface TreeItem {

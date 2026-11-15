@@ -68,11 +68,3 @@ export const toolResult = z.strictObject({
 });
 
 export type ToolResult = z.infer<typeof toolResult>;
-
-// Typed helper — use toolResultOf(cardView) to get a narrowed ToolResult
-export function toolResultOf<T extends z.ZodType>(dataSchema: T) {
-  return z.strictObject({
-    data:     dataSchema,
-    evidence: evidenceBundle,
-  });
-}

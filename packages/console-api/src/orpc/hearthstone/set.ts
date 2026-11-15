@@ -7,16 +7,7 @@ import {
   BaseEntity,
   Set as HearthstoneSet,
 } from '@tcg-cards/db/schema/shared/hearthstone';
-import {
-  setGetInput,
-  setListInput,
-  setListResult,
-  setProfile,
-  setUpdateInput,
-  type SetListInput,
-  type SetProfile,
-  type SetUpdateInput,
-} from '@tcg-cards/model/hearthstone/schema/set';
+import { setGetInput, setListInput, setListResult, setProfile, setUpdateInput, type SetListInput, type SetProfile, type SetUpdateInput } from '@tcg-cards/model/hearthstone/schema/set';
 
 /** Transaction type used by the set management helpers. */
 type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];

@@ -17,6 +17,7 @@
     "@tcg-cards/console-api": "workspace:*",
     "@tcg-cards/db": "workspace:*",
     "@tcg-cards/model": "workspace:*",
+    "@tcg-cards/shared": "workspace:*",
     "hono": "^4.10.5",
     "zod": "^4.3.6"
   },

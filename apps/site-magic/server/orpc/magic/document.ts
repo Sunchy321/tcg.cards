@@ -7,9 +7,7 @@ import { createItemHistoryOperations } from '@tcg-cards/console-api/lib/magic/do
 import { createDocumentStore } from '@tcg-cards/console-api/lib/magic/documents/database';
 import { db } from '#db/db';
 import { os } from '#server/orpc';
-import {
-  documentDiffPage, documentEntityHistoryPage, documentItemHistoryPage, documentReaderChapter, documentReaderPage, documentReaderSummary,
-} from '#model/magic/schema/document-page';
+import { documentDiffPage, documentEntityHistoryPage, documentItemHistoryPage, documentReaderChapter, documentReaderPage, documentReaderSummary } from '@tcg-cards/model/magic/schema/document-page';
 import { documentAuthoring } from './document-authoring';
 
 const readerInput = z.object({ slug: z.string(), versionTag: z.string().optional(), locale: z.string().default('en') });

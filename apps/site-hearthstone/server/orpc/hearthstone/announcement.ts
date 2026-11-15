@@ -2,8 +2,8 @@ import { os } from '@orpc/server';
 import z from 'zod';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import { announcementItem } from '#model/hearthstone/schema/announcement';
-import type { GlowEntry } from '#model/hearthstone/schema/announcement';
+import { announcementItem } from '@tcg-cards/model/hearthstone/schema/announcement';
+import type { GlowEntry } from '@tcg-cards/model/hearthstone/schema/announcement';
 import { locale, type Locale } from '#model/hearthstone/schema/basic';
 import type { SetLocalization } from '#model/hearthstone/schema/set';
 

@@ -1,6 +1,10 @@
 import z from 'zod';
 
-import { defineChangeStatusByType } from '../../game-change';
+import type { ChangeStatusByTypeMap } from '../../game-change';
+import { legality, glowEntry } from './legality';
+
+export { legality, glowEntry, glowPart, glowType } from '@tcg-cards/model/hearthstone/schema/legality';
+export type { Legality, Legalities, GlowEntry, GlowPart, GlowType } from '@tcg-cards/model/hearthstone/schema/legality';
 
 export const gameChangeType = z.enum([
   'card_change',
@@ -10,16 +14,6 @@ export const gameChangeType = z.enum([
   'format_birth',
   'format_death',
 ]);
-
-export const legality = z.enum([
-  'banned_in_card_pool',
-  'banned_in_deck',
-  'banned',
-  'legal',
-  'minor',
-  'unavailable',
-  'score',
-]).describe('legality');
 
 export const changeStatus = z.enum([
   // placeholder: overridden by glow computation
@@ -47,12 +41,10 @@ export const changeStatus = z.enum([
 ]);
 
 export type GameChangeType = z.infer<typeof gameChangeType>;
-export type Legality = z.infer<typeof legality>;
 export type ChangeStatus = z.infer<typeof changeStatus>;
-export type Legalities = Record<string, Legality>;
 
 /** Allowed statuses and the fallback status per change type (see game-change). */
-export const changeStatusByType = defineChangeStatusByType(gameChangeType.options, {
+export const changeStatusByType: ChangeStatusByTypeMap<GameChangeType, ChangeStatus> = {
   card_update: {
     statuses: ['unknown', 'buff', 'nerf', 'tweak', 'revert', 'rework', 'text_fix', 'text_adjust', 'bugged', 'bugfix'],
     default:  'buff',
@@ -68,34 +60,11 @@ export const changeStatusByType = defineChangeStatusByType(gameChangeType.option
   rule_change:  { statuses: [], default: null },
   format_birth: { statuses: [], default: null },
   format_death: { statuses: [], default: null },
-});
+};
 
 export const linkEntry = z.strictObject({
   url:   z.url(),
   label: z.string().optional(),
-});
-
-export const glowType = z.enum(['buff', 'nerf', 'rework', 'neutral']);
-export const glowPart = z.enum([
-  'cost',
-  'tech-level',
-  'trinket-size',
-  'rune',
-  'art',
-  'name',
-  'rarity',
-  'text',
-  'race',
-  'spell-school',
-  'attack',
-  'health',
-  'durability',
-  'armor',
-]);
-
-export const glowEntry = z.strictObject({
-  part: glowPart,
-  type: glowType,
 });
 
 export const group = z.enum([
@@ -179,9 +148,6 @@ export const announcementWithItems = announcement.extend({
 });
 
 export type LinkEntry = z.infer<typeof linkEntry>;
-export type GlowType = z.infer<typeof glowType>;
-export type GlowPart = z.infer<typeof glowPart>;
-export type GlowEntry = z.infer<typeof glowEntry>;
 export type Group = z.infer<typeof group>;
 export type AnnouncementItem = z.infer<typeof announcementItem>;
 export type Announcement = z.infer<typeof announcement>;

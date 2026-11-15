@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef } from 'vue';
-import type { DocumentReaderChapter, DocumentReaderSection } from '#model/magic/schema/document-page';
+import type { DocumentReaderChapter, DocumentReaderSection } from '@tcg-cards/model/magic/schema/document-page';
 
 /** Identifies the rendered interval within one fetched chapter. */
 interface Interval {

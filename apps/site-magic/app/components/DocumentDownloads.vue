@@ -48,8 +48,8 @@
 </template>
 
 <script setup lang="ts">
-import type { SourceFile } from '#model/magic/schema/document-content';
-import { sourceFileUrl } from '@tcg-cards/model/magic/source-file';
+import type { SourceFile } from '@tcg-cards/model/magic/schema/document-content';
+import { sourceFileUrl } from '@tcg-cards/shared/magic/source-file';
 
 const props = defineProps<{ files: SourceFile[] }>();
 const i18n = useI18n();

@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-import type { DocumentChangeTextBlock, DocumentChangeTextDiff, DocumentDiffSection } from '#model/magic/schema/document-page';
+import type { DocumentChangeTextBlock, DocumentChangeTextDiff, DocumentDiffSection } from '@tcg-cards/model/magic/schema/document-page';
 
 const props = defineProps<{ sections: DocumentDiffSection[], textDiff: DocumentChangeTextDiff | null, highlightNumber?: boolean, side: 'from' | 'to' }>();
 

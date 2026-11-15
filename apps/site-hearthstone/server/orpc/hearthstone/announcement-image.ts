@@ -3,8 +3,8 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { computeRenderHash } from '@tcg-cards/shared/hearthstone/render-hash';
 import { sortGlow } from '@tcg-cards/shared/hearthstone/glow';
 
-import type { RenderModel } from '#model/hearthstone/schema/entity';
-import type { GlowEntry } from '#model/hearthstone/schema/announcement';
+import type { RenderModel } from '@tcg-cards/model/hearthstone/schema/entity';
+import type { GlowEntry } from '@tcg-cards/model/hearthstone/schema/announcement';
 import type { Locale } from '#model/hearthstone/schema/basic';
 
 import { db } from '#db/db';

@@ -1,12 +1,4 @@
-import {
-  type ChangeStatus,
-  changeStatus,
-  changeStatusByType,
-  gameChangeType,
-  glowPart,
-  glowType,
-  group as groupEnum,
-} from '@tcg-cards/model/hearthstone/schema/announcement';
+import { type ChangeStatus, changeStatus, changeStatusByType, gameChangeType, glowPart, glowType, group as groupEnum } from '@tcg-cards/model/hearthstone/schema/announcement';
 import {
   isMap,
   isScalar,

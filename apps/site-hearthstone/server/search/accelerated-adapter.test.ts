@@ -9,7 +9,7 @@ import { resolveQueryRequest } from '#search/server/logical';
 import { compileQueryRequest } from '#search/server/translate';
 import { LatestCardEntityView } from '#schema/shared/hearthstone/entity';
 import { essentialCardSearchItem } from '#model/hearthstone/schema/search';
-import { pickSimpleTags } from '#model/hearthstone/search/manifest';
+import { pickSimpleTags } from '@tcg-cards/shared/hearthstone/search/manifest';
 
 import * as commands from './command-list';
 import { hasLanguageCommand } from './context';

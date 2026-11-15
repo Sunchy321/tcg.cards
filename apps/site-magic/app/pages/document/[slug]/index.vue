@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import type { DocumentOutlineItem, DocumentReaderSummary } from '#model/magic/schema/document-page';
+import type { DocumentOutlineItem, DocumentReaderSummary } from '@tcg-cards/model/magic/schema/document-page';
 
 definePageMeta({
   layout:   false,

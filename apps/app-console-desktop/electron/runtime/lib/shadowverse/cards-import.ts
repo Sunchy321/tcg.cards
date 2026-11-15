@@ -23,7 +23,7 @@ import { getShadowverseLocalDb } from './shadowverse-local-db';
 
 import type { ShadowverseLocalDb } from './shadowverse-local-db';
 import type { NormalizedCardData, NormalizedLangSnapshot } from './cards-source';
-import type { ShadowverseLang } from '#model/shadowverse/schema/data/card-list';
+import type { ShadowverseLang } from '@tcg-cards/model/shadowverse/schema/data/card-list';
 
 /** Optional progress update emitted during one desktop import. */
 export interface ShadowverseImportProgress {

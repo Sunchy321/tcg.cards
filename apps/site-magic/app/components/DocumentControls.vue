@@ -63,7 +63,7 @@
 </template>
 
 <script setup lang="ts">
-import type { VersionSummary } from '#model/magic/schema/document-page';
+import type { VersionSummary } from '@tcg-cards/model/magic/schema/document-page';
 
 defineProps<{ versions: VersionSummary[], versionTag: string, locale: string, compareTo?: { path: string, query: Record<string, string> } }>();
 const emit = defineEmits<{ version: [value: string], locale: [value: string] }>();

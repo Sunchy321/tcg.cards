@@ -5,7 +5,7 @@ import { ambit } from '../ambit';
 
 import { schema } from './schema';
 
-import type { Card as ICard } from '#model/hearthstone/schema/card';
+import type { Card as ICard } from '@tcg-cards/model/hearthstone/schema/card';
 
 export const BaseCard = schema.table('cards', {
   cardId: text('card_id').primaryKey(),

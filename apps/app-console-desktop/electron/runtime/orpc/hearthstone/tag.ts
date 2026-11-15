@@ -1,13 +1,7 @@
 import { listTags, getTag, saveTagEdit } from '@tcg-cards/console-api/lib/hearthstone/tag-commit';
 import { importGameTagMembers, previewGameTagImport } from '../../lib/hearthstone/game-tag-import';
 import { readGameTagSource } from '../../lib/hearthstone/game-tag-source';
-import {
-  tagGetInput,
-  tagListInput,
-  tagListResult,
-  tagProfile,
-  tagUpdateInput,
-} from '@tcg-cards/model/hearthstone/schema/tag';
+import { tagGetInput, tagListInput, tagListResult, tagProfile, tagUpdateInput } from '@tcg-cards/model/hearthstone/schema/tag';
 
 import { getLocalDb } from '../../lib/hearthstone/hsdata-local-db';
 import { getIncompletePushBatch, listPushBatches } from '../../lib/hearthstone/tag-push-progress';

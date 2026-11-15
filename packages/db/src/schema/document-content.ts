@@ -1,7 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { type AnyPgColumn, type PgSchema, check, foreignKey, index, integer, jsonb, primaryKey, text, timestamp, unique } from 'drizzle-orm/pg-core';
 
-import type { DocumentMeta, DocumentSettings, ReviewStatus, SourceFile, TextMarker, TranslationMethod } from '#model/magic/schema/document-content';
+import type { DocumentMeta, DocumentSettings, ReviewStatus, SourceFile, TextMarker, TranslationMethod } from '@tcg-cards/model/magic/schema/document-content';
 import type { NodeKind } from '#model/magic/schema/document';
 
 /** Share content columns without pulling remote users into local schemas. */

@@ -3,7 +3,7 @@ import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import type { createDb } from '@tcg-cards/db';
 import { CardLocalization, CardPartLocalization } from '@tcg-cards/db/schema/shared/magic/card';
 import { Print, PrintPart } from '@tcg-cards/db/schema/shared/magic/print';
-import { resolveNameRuby, type NameRubyKind, type NameRubyLookup } from '@tcg-cards/model/magic/name-ruby';
+import { resolveNameRuby, type NameRubyKind, type NameRubyLookup } from '@tcg-cards/shared/magic/name-ruby';
 
 import { upsertBatch } from './upsert';
 

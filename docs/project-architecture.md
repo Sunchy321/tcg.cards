@@ -92,11 +92,11 @@ The `packages/` workspace contains shared building blocks used across multiple a
 - `eslint-config-custom`
   Shared lint configuration used across the workspace.
 - `model`
-  Shared domain models, validation schemas, and typed contracts for game data and management APIs.
+  Declarative domain models, all Zod validation schemas (including schemas with callbacks), and typed contracts for game data and management APIs. It contains no standalone runtime function definitions.
 - `search`
   Shared DSL parsing and game-owned command semantics, resolved into a database-independent query tree with static target coverage planning. Storage adapters own execution; the PostgreSQL adapter retains the existing game command handlers as its exact compatibility path.
 - `shared`
-  Small cross-workspace shared constants and utility-level definitions.
+  Reusable standalone runtime functions shared across workspace packages, alongside common constants and utility definitions. Zod schema definitions remain in `model`, including definitions with callbacks.
 - `tsconfig`
   Shared TypeScript configuration presets for the workspace.
 - `ui`

@@ -9,7 +9,7 @@
 </template>
 
 <script setup lang="ts">
-import { parseNameRuby, type NameRubySegment } from '#model/magic/name-ruby';
+import { parseNameRuby, type NameRubySegment } from '@tcg-cards/shared/magic/name-ruby';
 
 /**
  * Renders a name that may carry a phonetic annotation (ADR 0013): the

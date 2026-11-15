@@ -11,8 +11,8 @@ import { EntityRelation, LatestEntityRelation } from '#schema/shared/hearthstone
 import { Tag } from '#schema/shared/hearthstone/tag';
 
 import { locale } from '#model/hearthstone/schema/basic';
-import { cardProfile } from '#model/hearthstone/schema/card';
-import { cardEntityView, cardFullView, type HeroPowerAttachment } from '#model/hearthstone/schema/entity';
+import { cardProfile } from '@tcg-cards/model/hearthstone/schema/card';
+import { cardEntityView, cardFullView, type HeroPowerAttachment } from '@tcg-cards/model/hearthstone/schema/entity';
 
 import { getRandomCardId } from '~~/server/utils/random-card';
 

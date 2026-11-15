@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 
 import { db } from '#db/db';
 import { Format } from '#schema/shared/hearthstone';
-import { format } from '#model/hearthstone/schema/format';
+import { format } from '@tcg-cards/model/hearthstone/schema/format';
 
 const get = os
   .route({

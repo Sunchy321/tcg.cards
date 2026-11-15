@@ -3,7 +3,8 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 
 import type { SearchPublicationGame, SearchPublicationManifest } from '@tcg-cards/model/search/publication';
-import { searchPublicationManifest, searchReleaseIdentityJson, validateSearchPublicationLocales } from '@tcg-cards/model/search/publication';
+import { searchPublicationManifest } from '@tcg-cards/model/search/publication';
+import { searchReleaseIdentityJson, validateSearchPublicationLocales } from '@tcg-cards/shared/search/publication';
 
 export type SearchPackageInput
   = | { role: 'base', path: string }

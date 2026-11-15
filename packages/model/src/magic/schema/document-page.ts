@@ -1,13 +1,7 @@
 import z from 'zod';
 import { documentOrigin, documentSettings, textMarker, sourceFile, translationMethod, reviewStatus } from './document-content';
 
-import {
-  nodeChangeReviewStateCache,
-  nodeChangeType,
-  nodeContentStatus,
-  type NodeKind,
-  nodeKind,
-} from './document';
+import { nodeChangeReviewStateCache, nodeChangeType, nodeContentStatus, type NodeKind, nodeKind } from '@tcg-cards/model/magic/schema/document';
 
 const versionSummary = z.strictObject({
   id:            z.string(),

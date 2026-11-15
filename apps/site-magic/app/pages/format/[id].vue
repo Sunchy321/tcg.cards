@@ -232,8 +232,8 @@
 <script setup lang="ts">
 import { last } from 'lodash-es';
 
-import type { Format } from '#model/magic/schema/format';
-import type { Legality } from '#model/magic/schema/announcement';
+import type { Format } from '@tcg-cards/model/magic/schema/format';
+import type { Legality } from '@tcg-cards/model/magic/schema/announcement';
 
 import { birthday as magicBirthday, formatGroups as magicFormatGroups } from '#model/magic/schema/basic';
 

@@ -4,7 +4,7 @@ import {
 } from './image-config';
 
 import type { ImageAssetKind } from '@tcg-cards/db/schema/local/shadowverse/image-import';
-import type { ShadowverseLang } from '#model/shadowverse/schema/data/card-list';
+import type { ShadowverseLang } from '@tcg-cards/model/shadowverse/schema/data/card-list';
 
 export { shadowverseImageSource };
 

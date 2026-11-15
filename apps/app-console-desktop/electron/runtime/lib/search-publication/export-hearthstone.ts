@@ -13,7 +13,7 @@ import { LatestCardEntityView } from '@tcg-cards/db/schema/shared/hearthstone/en
 import { Patch } from '@tcg-cards/db/schema/shared/hearthstone/patch';
 import { essentialCardSearchItem } from '@tcg-cards/model/hearthstone/schema/search';
 import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
-import { pickSimpleTags } from '@tcg-cards/model/hearthstone/search/manifest';
+import { pickSimpleTags } from '@tcg-cards/shared/hearthstone/search/manifest';
 import {
   createSnapshotStatements,
   projectedSearchQuery,

@@ -12,7 +12,7 @@
 
 <script setup lang="ts">
 import { useAnnouncementLabels } from '~/composables/useAnnouncementLabels';
-import { announcementSource } from '#model/magic/schema/announcement';
+import { announcementSource } from '@tcg-cards/model/magic/schema/announcement';
 
 /** One published announcement and its change count. */
 interface AnnouncementListRow {

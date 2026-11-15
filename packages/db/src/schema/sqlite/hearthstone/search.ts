@@ -1,8 +1,8 @@
 import { foreignKey, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-import type { Entity } from '#model/hearthstone/schema/entity';
+import type { Entity } from '@tcg-cards/model/hearthstone/schema/entity';
 import type { Locale } from '#model/hearthstone/schema/basic';
-import type { SimpleTags } from '#model/hearthstone/search/manifest';
+import type { SimpleTags } from '@tcg-cards/model/hearthstone/search/manifest';
 
 /** Stores version metadata for an exportable Hearthstone domain snapshot ({hearthstone}). */
 export const SearchMeta = sqliteTable(

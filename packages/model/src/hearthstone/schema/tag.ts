@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { nullableText } from '../../common';
-import { mainLocale } from './basic';
+import { nullableText } from '@tcg-cards/model/common';
+import { mainLocale } from '@tcg-cards/model/hearthstone/schema/basic';
 
 const jsonConfig = z.record(z.string(), z.unknown());
 
@@ -36,14 +36,6 @@ export const tagLocalization = z.partialRecord(mainLocale, z.strictObject({
   description: z.string().trim().min(1).optional(),
 }));
 
-/** Resolves copy for consumers of the language-neutral tag profile. */
-export function getDefaultTagCopy(localization: TagLocalization, rawName: string | null) {
-  return {
-    name:        localization.en?.name ?? rawName,
-    description: localization.en?.description ?? null,
-  };
-}
-
 export const tagNormalizeKind = z.enum([
   'identity',
   'identity_int',
@@ -71,23 +63,6 @@ export const tagProjectTargetType = z.enum([
   'entity_localization',
   'entity_relation',
 ]);
-
-/** Derives the target of a configured tag projection. */
-export function getTagProjectTargetType(kind: string | null): TagProjectTargetType | null {
-  if (kind === 'assign_localized_text') {
-    return 'entity_localization';
-  }
-
-  if (kind === 'emit_relation') {
-    return 'entity_relation';
-  }
-
-  if (kind == null || kind === 'none') {
-    return null;
-  }
-
-  return tagProjectKind.safeParse(kind).success ? 'entity' : null;
-}
 
 export const tagStatus = z.enum([
   'discovered',

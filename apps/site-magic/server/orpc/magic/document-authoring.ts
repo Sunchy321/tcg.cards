@@ -6,7 +6,7 @@ import { createDocumentStore } from '@tcg-cards/console-api/lib/magic/documents/
 import { db } from '#db/db';
 import { os } from '#server/orpc';
 import { nodeKind } from '#model/magic/schema/document';
-import { documentSettings, documentVisibility, sourceFile, textMarker, translationMethod, reviewStatus } from '#model/magic/schema/document-content';
+import { documentSettings, documentVisibility, sourceFile, textMarker, translationMethod, reviewStatus } from '@tcg-cards/model/magic/schema/document-content';
 
 const owner = os.use(async ({ context, next }) => {
   if (!context.user) throw new ORPCError('UNAUTHORIZED');

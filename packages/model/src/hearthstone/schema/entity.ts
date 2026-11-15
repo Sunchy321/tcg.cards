@@ -1,11 +1,11 @@
 import { z } from 'zod';
-import { classes, locale, race, rarity, spellSchool, types } from './basic';
+import { classes, locale, race, rarity, spellSchool, types } from '@tcg-cards/model/hearthstone/schema/basic';
 
-import { ambit } from '../../ambit';
+import { ambit } from '@tcg-cards/model/ambit';
 
-import { RENDER_MECHANIC_IDS } from '../constant/tag';
+import { RENDER_MECHANIC_IDS } from '@tcg-cards/model/hearthstone/constant/tag';
 import { card } from './card';
-import { glowEntry } from './announcement';
+import { glowEntry } from './legality';
 
 export const rune = z.enum(['blood', 'frost', 'unholy']).describe('rune');
 export const questType = z.enum(['normal', 'questline', 'side']).describe('questType');

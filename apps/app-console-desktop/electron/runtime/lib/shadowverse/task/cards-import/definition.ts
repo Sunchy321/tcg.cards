@@ -18,7 +18,7 @@ import {
 import { getShadowverseLocalDb } from '../../shadowverse-local-db';
 
 import type { NormalizedLangSnapshot } from '../../cards-source';
-import type { ShadowverseLang } from '#model/shadowverse/schema/data/card-list';
+import type { ShadowverseLang } from '@tcg-cards/model/shadowverse/schema/data/card-list';
 
 /** Per-run state shared across task stages. */
 interface CardsImportContext {
