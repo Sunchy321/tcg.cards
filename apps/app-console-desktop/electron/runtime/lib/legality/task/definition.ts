@@ -25,6 +25,25 @@ const fallbackWarning = z.strictObject({
   formatId:   z.string(),
   formatName: z.string(),
 });
+const comparisonDifference = z.strictObject({
+  cardId:         z.string(),
+  cardName:       z.string(),
+  formatId:       z.string(),
+  formatName:     z.string(),
+  computedStatus: z.string(),
+  scryfallStatus: z.string(),
+});
+const comparison = z.strictObject({
+  covered:    z.number().int().nonnegative(),
+  missing:    z.number().int().nonnegative(),
+  same:       z.number().int().nonnegative(),
+  explained:  z.array(comparisonDifference),
+  unresolved: z.array(comparisonDifference),
+});
+const pennyList = z.strictObject({
+  fileName:       z.string(),
+  unmatchedCount: z.number().int().nonnegative(),
+}).nullable().optional();
 const output = z.strictObject({
   cardsComputed:    z.number().int().nonnegative(),
   printsComputed:   z.number().int().nonnegative(),
@@ -33,6 +52,8 @@ const output = z.strictObject({
   elapsedMs:        z.number().int().nonnegative(),
   databaseCalls:    z.number().int().nonnegative(),
   fallbackWarnings: z.array(fallbackWarning),
+  comparison,
+  pennyList,
 });
 
 /** State shared by the pages within one in-memory task run. */
@@ -43,7 +64,7 @@ type BlockInput = { cursor: LegalityCursor };
 
 /** Builds one game-specific task around the shared batch runner. */
 function createLegalityTask(game: Game, taskType: string) {
-  return createDefinition(taskType, { version: '2026-11-14:v1' })
+  return createDefinition(taskType, { version: '2026-11-15:v1' })
     .scope(scope, {
       type:    'legality_compute',
       resolve: value => ({ key: value.game, snapshot: value }),

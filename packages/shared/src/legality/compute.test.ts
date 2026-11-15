@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import { announcementRuleId, parseConfig, parsePrintRules, type Config, type Game, type PrintRule, type Rule } from './config';
+import { announcementRuleId, type Config, type Game, type PrintRule, type Rule } from '@tcg-cards/model/legality/config';
+import { parseConfig, parsePrintRules } from './config';
 import { computeCard, computeCardWithPrintRules, createLegalityCalculator } from './compute';
 
 const first = '00000000-0000-4000-8000-000000000001';
@@ -22,8 +23,8 @@ function cases(game: Game, extension: string) {
       formats:      ['standard'],
       overallRules: [],
       rules:        [
-        { id: first, formats: ['standard'], cardIds: ['card-a'], status: 'legal', payload: {} },
-        { id: second, formats: ['standard'], cardIds: ['card-a'], status: extension, payload: {} },
+        { id: first, slug: 'first', formats: ['standard'], cardIds: ['card-a'], status: 'legal', payload: {} },
+        { id: second, slug: 'second', formats: ['standard'], cardIds: ['card-a'], status: extension, payload: {} },
       ],
     };
 
@@ -35,8 +36,8 @@ function cases(game: Game, extension: string) {
     test('overall rule returns a single state before format rules', () => {
       const result = computeCard(game, 'card-a', {
         formats:      ['standard', 'wild'],
-        overallRules: [{ id: first, cardIds: ['card-a'], status: extension, payload: {} }],
-        rules:        [{ id: second, formats: [], cardIds: [], status: 'banned', payload: {} }],
+        overallRules: [{ id: first, slug: 'first', cardIds: ['card-a'], status: extension, payload: {} }],
+        rules:        [{ id: second, slug: 'second', formats: [], cardIds: [], status: 'banned', payload: {} }],
       }, formats);
 
       expect(result).toEqual({
@@ -56,7 +57,7 @@ function cases(game: Game, extension: string) {
       const result = computeCard(game, 'card-b', {
         formats:      ['standard', 'wild'],
         overallRules: [],
-        rules:        [{ id: first, formats: [], cardIds: [], status: extension, payload: {} }],
+        rules:        [{ id: first, slug: 'first', formats: [], cardIds: [], status: extension, payload: {} }],
       }, formats);
       expect(result).toEqual({
         legalities:      { standard: extension, wild: extension },
@@ -88,8 +89,8 @@ cases('hearthstone', 'minor');
 
 describe('announcement format rule', () => {
   const formats = ['standard'];
-  const announcement = { id: announcementRuleId, kind: 'announcement' as const };
-  const manual: Rule = { id: first, formats, cardIds: ['card-a'], status: 'legal', payload: {} };
+  const announcement = { id: announcementRuleId, slug: 'announcement', kind: 'announcement' as const };
+  const manual: Rule = { id: first, slug: 'first', formats, cardIds: ['card-a'], status: 'legal', payload: {} };
   const config: Config = { formats, overallRules: [], rules: [announcement, manual] };
   const facts = { card: {}, prints: [], formatBanlist: { standard: { 'card-a': 'banned' } } };
 
@@ -133,7 +134,7 @@ describe('format keyword configuration', () => {
   });
 
   test('inserts the fixed announcement rule for existing Magic configurations', () => {
-    expect(parseConfig(base, 'magic', ['standard']).rules).toContainEqual({ id: announcementRuleId, kind: 'announcement' });
+    expect(parseConfig(base, 'magic', ['standard']).rules).toContainEqual({ id: announcementRuleId, slug: 'announcement', kind: 'announcement' });
   });
 });
 
@@ -156,8 +157,8 @@ describe('composite print conditions', () => {
     formats,
     overallRules: [],
     rules:        [
-      { id: first, formats: [], cardIds: [], status: 'legal', payload: { condition } },
-      { id: second, formats: [], cardIds: [], status: 'banned', payload: {} },
+      { id: first, slug: 'first', formats: [], cardIds: [], status: 'legal', payload: { condition } },
+      { id: second, slug: 'second', formats: [], cardIds: [], status: 'banned', payload: {} },
     ],
   };
 
@@ -194,6 +195,7 @@ describe('composite print conditions', () => {
       overallRules: [],
       rules:        [{
         id:      first,
+        slug:    'first',
         formats: [],
         cardIds: [],
         status:  'legal',
@@ -213,6 +215,7 @@ describe('composite print conditions', () => {
       overallRules: [],
       rules:        [{
         id:      first,
+        slug:    'first',
         formats: [],
         cardIds: [],
         status:  'legal',
@@ -234,16 +237,17 @@ describe('Magic print availability', () => {
     formats:      ['pauper', 'commander'],
     overallRules: [],
     rules:        [
-      { id:      first, formats: [], cardIds: [], status:  'legal', payload: {
+      { id:      first, slug:    'first', formats: [], cardIds: [], status:  'legal', payload: {
         condition: { kind: 'anyPrint', child: { kind: 'compare', field: 'print.rarity', operator: 'eq', value: 'common' } },
       } },
-      { id: '00000000-0000-4000-8000-000000000004', formats: ['pauper'], cardIds: [], status: 'banned', payload: {} },
+      { id: '00000000-0000-4000-8000-000000000004', slug: 'second', formats: ['pauper'], cardIds: [], status: 'banned', payload: {} },
     ],
   };
   const special = { set: 'PROMO', number: '1', lang: 'en', source: '', rarity: 'rare' };
   const normal = { set: 'SET', number: '2', lang: 'en', source: '', rarity: 'common' };
   const unavailablePromo: PrintRule = {
     id:      second,
+    slug:    'second',
     mode:    'overall',
     payload: { condition: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'PROMO' } },
   };
@@ -262,7 +266,7 @@ describe('Magic print availability', () => {
     const result = computeCardWithPrintRules('magic', 'card-a', { ...config, rules: config.rules.slice(0, 1) }, formats, {
       card:   {},
       prints: [special, normal],
-    }, [{ id: second, mode: 'overall', payload: {} }]);
+    }, [{ id: second, slug: 'second', mode: 'overall', payload: {} }]);
 
     expect(result.printLegalities).toEqual(['unavailable', 'unavailable']);
     expect(result.legalities).toEqual({ pauper: 'legal', commander: 'legal' });
@@ -275,6 +279,7 @@ describe('Magic print availability', () => {
       prints: [special, normal],
     }, [{
       id:      second,
+      slug:    'second',
       mode:    'format',
       format:  'pauper',
       payload: { condition: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'SET' } },
@@ -292,7 +297,7 @@ describe('Magic print availability', () => {
       formats:      ['pauper'],
       overallRules: [],
       rules:        [],
-    }, formats, { card: {}, prints: [] }, [{ id: second, mode: 'overall', payload: {} }]);
+    }, formats, { card: {}, prints: [] }, [{ id: second, slug: 'second', mode: 'overall', payload: {} }]);
 
     expect(result.printLegalities).toEqual([]);
     expect(result.legalities).toEqual({ pauper: 'legal' });
@@ -304,12 +309,13 @@ describe('Magic print availability', () => {
       formats:      ['pauper'],
       overallRules: [{
         id:      first,
+        slug:    'first',
         cardIds: [],
         status:  'banned',
         payload: { condition: { kind: 'anyPrint', child: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'PROMO' } } },
       }],
       rules: [],
-    }, formats, { card: {}, prints: [special, normal] }, [{ id: second, mode: 'overall', payload: {} }]);
+    }, formats, { card: {}, prints: [special, normal] }, [{ id: second, slug: 'second', mode: 'overall', payload: {} }]);
 
     expect(result.legalities).toBe('banned');
     expect(result.printLegalities).toEqual(['unavailable', 'unavailable']);
@@ -320,6 +326,7 @@ describe('Magic print availability', () => {
       formats:      ['pauper'],
       overallRules: [{
         id:      first,
+        slug:    'first',
         cardIds: [],
         status:  'banned',
         payload: { condition: { kind: 'anyPrint', child: { kind: 'compare', field: 'print.set', operator: 'eq', value: 'PROMO' } } },
@@ -358,14 +365,14 @@ describe('Magic print availability', () => {
 
   test('print rule identities are unique within the independent list', () => {
     expect(() => parsePrintRules([
-      { id: first, mode: 'overall', payload: {} },
-      { id: first, mode: 'format', format: 'pauper', payload: {} },
+      { id: first, slug: 'first', mode: 'overall', payload: {} },
+      { id: first, slug: 'first', mode: 'format', format: 'pauper', payload: {} },
     ], 'magic', formats)).toThrow();
   });
 
   test('legacy print rules retain their overall mode when loaded', () => {
     expect(parsePrintRules([{ id: first, payload: {} }], 'magic', formats)).toEqual([
-      { id: first, mode: 'overall', payload: {} },
+      { id: first, slug: 'rule-00000000000040008000000000000001', mode: 'overall', payload: {} },
     ]);
   });
 });
@@ -375,11 +382,11 @@ describe('prepared legality calculator', () => {
   const config: Config = {
     formats:      ['standard'],
     overallRules: [],
-    rules:        [{ id: first, formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} }],
+    rules:        [{ id: first, slug: 'first', formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} }],
   };
 
   test('reuses validated card and print rules with the same results as single-card entry points', () => {
-    const printRules: PrintRule[] = [{ id: second, mode: 'overall', payload: {} }];
+    const printRules: PrintRule[] = [{ id: second, slug: 'second', mode: 'overall', payload: {} }];
     const calculator = createLegalityCalculator('magic', config, formats, printRules);
     const facts = { card: {}, prints: [{ set: 'SET', rarity: 'common' }] };
 

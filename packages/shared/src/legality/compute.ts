@@ -1,6 +1,7 @@
-import type { Config, Game, PrintRule } from './config';
+import type { Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
 import { parseConfig, parsePrintRules } from './config';
-import { evaluateCondition, type Facts } from './condition';
+import { evaluateCondition, formatStatusReferences } from './condition';
+import type { Facts } from '@tcg-cards/model/legality/condition';
 
 /** The result for one card, including formats that reached the fixed fallback. */
 export type Result = {
@@ -17,25 +18,31 @@ export interface LegalityCalculator {
   computeCardWithPrintRules(cardId: string, facts: Facts): Result & { printLegalities: PrintLegalities[] };
 }
 
+/** Runtime-only values supplied by data sources that remain outside the rules database. */
+export type LegalityCalculatorOptions = {
+  pennyCardIds?: ReadonlySet<string>;
+};
+
 /** Parses a game's rules once and returns reusable single-card evaluators. */
 export function createLegalityCalculator(
   game: Game,
   config: Config,
   availableFormats: string[],
   printRules: PrintRule[] = [],
+  options: LegalityCalculatorOptions = {},
 ): LegalityCalculator {
   const validated = parseConfig(config, game, availableFormats);
   const validatedPrintRules = game === 'magic' ? parsePrintRules(printRules, game, availableFormats) : [];
 
   return {
     computeCard(cardId, facts = { card: {}, prints: [] }) {
-      return computeCardValidated(game, cardId, validated, facts);
+      return computeCardValidated(game, cardId, validated, facts, undefined, options);
     },
     computeCardWithPrintRules(cardId, facts) {
       if (game !== 'magic') {
         throw new Error('Print rules are only available for Magic');
       }
-      return computeCardWithValidatedPrintRules(game, cardId, validated, facts, validatedPrintRules);
+      return computeCardWithValidatedPrintRules(game, cardId, validated, facts, validatedPrintRules, options);
     },
   };
 }
@@ -48,9 +55,10 @@ export function computeCard(
   availableFormats: string[],
   facts: Facts = { card: {}, prints: [] },
   formatFactsForFormat?: (format: string) => Facts,
+  options: LegalityCalculatorOptions = {},
 ): Result {
   const validated = parseConfig(config, game, availableFormats);
-  return computeCardValidated(game, cardId, validated, facts, formatFactsForFormat);
+  return computeCardValidated(game, cardId, validated, facts, formatFactsForFormat, options);
 }
 
 /** Evaluates card-wide rules with original facts and format rules with eligibility facts. */
@@ -60,6 +68,7 @@ function computeCardValidated(
   validated: Config,
   facts: Facts,
   formatFactsForFormat?: (format: string) => Facts,
+  options: LegalityCalculatorOptions = {},
 ): Result {
   const cardFacts = { ...facts, card: { ...facts.card, id: cardId } };
   const legalities: Record<string, string> = {};
@@ -72,9 +81,33 @@ function computeCardValidated(
     return { legalities: overallRule.status, fallbackFormats };
   }
 
-  for (const format of validated.formats) {
+  const formatStatuses: Record<string, string> = {};
+  const calculating = new Set<string>();
+  const calculateFormat = (format: string): string => {
+    if (formatStatuses[format] != null) {
+      return formatStatuses[format]!;
+    }
+    if (calculating.has(format)) {
+      throw new Error(`Cross-format conditions contain a cycle at ${format}`);
+    }
+    calculating.add(format);
+
+    for (const rule of validated.rules) {
+      if ('kind' in rule || (rule.formats.length > 0 && !rule.formats.includes(format)) || !rule.payload.condition) {
+        continue;
+      }
+      for (const dependency of formatStatusReferences(rule.payload.condition)) {
+        calculateFormat(dependency);
+      }
+    }
+
     const formatInput = formatFactsForFormat?.(format) ?? facts;
-    const formatCardFacts = { ...formatInput, card: { ...formatInput.card, id: cardId } };
+    const formatCardFacts: Facts = {
+      ...formatInput,
+      card:           { ...formatInput.card, id: cardId },
+      formatStatuses: { ...formatStatuses },
+      pennyCardIds:   options.pennyCardIds ?? formatInput.pennyCardIds,
+    };
     const match = validated.rules.find(rule => {
       if ('kind' in rule) {
         return facts.formatBanlist?.[format]?.[cardId] != null;
@@ -84,12 +117,23 @@ function computeCardValidated(
         && (rule.cardIds.length === 0 || rule.cardIds.includes(cardId))
         && (!rule.payload.condition || evaluateCondition(rule.payload.condition, formatCardFacts, undefined, format));
     });
-    if (match) {
-      legalities[format] = 'kind' in match ? facts.formatBanlist![format]![cardId]! : match.status;
-    } else {
-      legalities[format] = 'legal';
+
+    if (!match) {
+      formatStatuses[format] = 'legal';
       fallbackFormats.push(format);
+    } else if ('kind' in match) {
+      formatStatuses[format] = facts.formatBanlist![format]![cardId]!;
+    } else {
+      formatStatuses[format] = match.status;
     }
+
+    calculating.delete(format);
+    legalities[format] = formatStatuses[format]!;
+    return formatStatuses[format]!;
+  };
+
+  for (const format of validated.formats) {
+    calculateFormat(format);
   }
 
   return { legalities, fallbackFormats };
@@ -147,10 +191,11 @@ export function computeCardWithPrintRules(
   availableFormats: string[],
   facts: Facts,
   printRules: PrintRule[],
+  options: LegalityCalculatorOptions = {},
 ): Result & { printLegalities: PrintLegalities[] } {
   const validatedConfig = parseConfig(config, game, availableFormats);
   const validatedPrintRules = parsePrintRules(printRules, game, availableFormats);
-  return computeCardWithValidatedPrintRules(game, cardId, validatedConfig, facts, validatedPrintRules);
+  return computeCardWithValidatedPrintRules(game, cardId, validatedConfig, facts, validatedPrintRules, options);
 }
 
 /** Computes print restrictions before evaluating card rules against eligible prints. */
@@ -160,6 +205,7 @@ function computeCardWithValidatedPrintRules(
   validatedConfig: Config,
   facts: Facts,
   validatedPrintRules: PrintRule[],
+  options: LegalityCalculatorOptions = {},
 ): Result & { printLegalities: PrintLegalities[] } {
   const printLegalities = computePrintLegalitiesValidated(validatedPrintRules, facts.prints, validatedConfig.formats);
   const formatFacts = (format: string): Facts => ({
@@ -173,7 +219,7 @@ function computeCardWithValidatedPrintRules(
   });
 
   return {
-    ...computeCardValidated(game, cardId, validatedConfig, facts, formatFacts),
+    ...computeCardValidated(game, cardId, validatedConfig, facts, formatFacts, options),
     printLegalities,
   };
 }

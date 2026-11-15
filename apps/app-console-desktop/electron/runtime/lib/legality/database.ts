@@ -5,6 +5,7 @@ import {
   CardPart as MagicCardPart,
   Format as MagicFormat,
   Print as MagicPrint,
+  ScryfallCard,
 } from '@tcg-cards/db/schema/local/magic';
 import {
   BaseCard as HearthstoneBaseCard,
@@ -16,16 +17,21 @@ import {
 } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Game, PrintRule } from '@tcg-cards/model/legality/config';
 import type { Facts } from '@tcg-cards/model/legality/condition';
+import { conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
+import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
+import { emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
 
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
 import { getLocalDb } from '../hearthstone/hsdata-local-db';
-import { listFormats, readConfig, readStoredPrintRules } from '../../orpc/legality';
+import { convertLegalities } from '../magic/project/project-card';
+import { listFormats, readConfig, readStoredComparisonExceptions, readStoredPrintRules } from '../../orpc/legality';
 import {
   createLegalityBatchCalculator,
   type BatchCalculation,
   type BatchCard,
   type FallbackWarning,
 } from './bulk';
+import { loadPennySnapshot } from './penny';
 
 const CARD_BATCH_SIZE = 200;
 const WRITE_BATCH_SIZE = 800;
@@ -35,19 +41,22 @@ export type LegalityCursor = { cardId: string, version: string } | null;
 
 /** Snapshot and counters retained for one complete legality task. */
 export type LegalityRun = {
-  game:             Game;
-  totalCards:       number;
-  calculator:       ReturnType<typeof createLegalityBatchCalculator>;
-  formatFacts:      Pick<Facts, 'formatSets' | 'formatBanlist'>;
-  formats:          { formatId: string, name: string }[];
-  cursor:           LegalityCursor;
-  cardsComputed:    number;
-  printsComputed:   number;
-  cardsChanged:     number;
-  printsChanged:    number;
-  fallbackWarnings: FallbackWarning[];
-  databaseCalls:    number;
-  startedAt:        number;
+  game:                 Game;
+  totalCards:           number;
+  calculator:           ReturnType<typeof createLegalityBatchCalculator>;
+  formatFacts:          Pick<Facts, 'formatSets' | 'formatBanlist'>;
+  comparisonExceptions: ComparisonException[];
+  formats:              { formatId: string, name: string }[];
+  cursor:               LegalityCursor;
+  cardsComputed:        number;
+  printsComputed:       number;
+  cardsChanged:         number;
+  printsChanged:        number;
+  fallbackWarnings:     FallbackWarning[];
+  comparison:           ComparisonReport;
+  pennyList:            { fileName: string, unmatchedCount: number } | null;
+  databaseCalls:        number;
+  startedAt:            number;
 };
 
 /** One completed database page and its next cursor. */
@@ -67,6 +76,8 @@ export type LegalityReport = {
   elapsedMs:        number;
   databaseCalls:    number;
   fallbackWarnings: FallbackWarning[];
+  comparison:       ComparisonReport;
+  pennyList?:       { fileName: string, unmatchedCount: number } | null;
 };
 
 /** Identifies one card row across a Magic card batch. */
@@ -92,18 +103,21 @@ function trackQuery(run: LegalityRun): void {
 export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   const run: LegalityRun = {
     game,
-    totalCards:       0,
-    calculator:       null as unknown as ReturnType<typeof createLegalityBatchCalculator>,
-    formatFacts:      {} as Pick<Facts, 'formatSets' | 'formatBanlist'>,
-    formats:          [] as { formatId: string, name: string }[],
-    cursor:           null,
-    cardsComputed:    0,
-    printsComputed:   0,
-    cardsChanged:     0,
-    printsChanged:    0,
-    fallbackWarnings: [] as FallbackWarning[],
-    databaseCalls:    0,
-    startedAt:        performance.now(),
+    totalCards:           0,
+    calculator:           null as unknown as ReturnType<typeof createLegalityBatchCalculator>,
+    formatFacts:          {} as Pick<Facts, 'formatSets' | 'formatBanlist'>,
+    comparisonExceptions: [],
+    formats:              [] as { formatId: string, name: string }[],
+    cursor:               null,
+    cardsComputed:        0,
+    printsComputed:       0,
+    cardsChanged:         0,
+    printsChanged:        0,
+    fallbackWarnings:     [] as FallbackWarning[],
+    comparison:           emptyComparisonReport(),
+    pennyList:            null,
+    databaseCalls:        0,
+    startedAt:            performance.now(),
   };
   const tracking = { onQuery: () => trackQuery(run) };
   const database = getLocalDb();
@@ -113,10 +127,22 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     listFormats(game, tracking),
   ]);
   run.formats = formats;
+  const usesPennyList = config.rules.some(rule => !('kind' in rule) && conditionReferencesPennyList(rule.payload.condition));
+  const pennySnapshot = game === 'magic' && usesPennyList && config.formats.includes('penny')
+    ? await loadPennySnapshot(database, () => trackQuery(run))
+    : null;
+  run.pennyList = pennySnapshot
+    ? { fileName: pennySnapshot.fileName, unmatchedCount: pennySnapshot.unmatchedCount }
+    : null;
 
   let printRules: PrintRule[] = [];
   if (game === 'magic') {
-    printRules = await readStoredPrintRules(tracking);
+    const [storedPrintRules, comparisonExceptions] = await Promise.all([
+      readStoredPrintRules(tracking),
+      readStoredComparisonExceptions(tracking),
+    ]);
+    printRules = storedPrintRules;
+    run.comparisonExceptions = comparisonExceptions;
   }
 
   const selectedFormats = config.formats;
@@ -157,10 +183,12 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   run.calculator = createLegalityBatchCalculator({
     game,
     config,
-    availableFormats: formats.map(format => format.formatId),
-    formatNames:      Object.fromEntries(formats.map(format => [format.formatId, format.name])),
+    availableFormats:     formats.map(format => format.formatId),
+    formatNames:          Object.fromEntries(formats.map(format => [format.formatId, format.name])),
     formatFacts,
     printRules,
+    comparisonExceptions: run.comparisonExceptions,
+    pennyCardIds:         pennySnapshot?.cardIds,
   });
 
   return run;
@@ -189,6 +217,11 @@ export async function processLegalityPage(run: LegalityRun, cursor: LegalityCurs
   run.cardsChanged += changed.cards;
   run.printsChanged += changed.prints;
   run.fallbackWarnings.push(...calculation.fallbackWarnings);
+  run.comparison.covered += calculation.comparison.covered;
+  run.comparison.missing += calculation.comparison.missing;
+  run.comparison.same += calculation.comparison.same;
+  run.comparison.explained.push(...calculation.comparison.explained);
+  run.comparison.unresolved.push(...calculation.comparison.unresolved);
   run.cursor = nextCursor;
 
   return {
@@ -209,6 +242,8 @@ export function finishLegalityRun(run: LegalityRun): LegalityReport {
     elapsedMs:        Math.max(0, Math.round(performance.now() - run.startedAt)),
     databaseCalls:    run.databaseCalls,
     fallbackWarnings: run.fallbackWarnings,
+    comparison:       run.comparison,
+    pennyList:        run.pennyList,
   };
 }
 
@@ -222,11 +257,12 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
     : and(isNull(MagicCard.deletedAt), cursorFilter);
   trackQuery(run);
   const cards = await database.select({
-    cardId:     MagicCard.cardId,
-    version:    MagicCard.version,
-    name:       MagicCard.name,
-    category:   MagicCard.category,
-    legalities: MagicCard.legalities,
+    cardId:           MagicCard.cardId,
+    version:          MagicCard.version,
+    name:             MagicCard.name,
+    category:         MagicCard.category,
+    legalities:       MagicCard.legalities,
+    scryfallOracleId: MagicCard.scryfallOracleId,
   }).from(MagicCard)
     .where(where)
     .orderBy(asc(MagicCard.cardId), asc(MagicCard.version))
@@ -234,6 +270,32 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
   if (cards.length === 0) {
     return [];
   }
+
+  const sourceOracleByCard = new Map<string, string>();
+  for (const card of cards) {
+    const sourceOracleId = [...new Set(card.scryfallOracleId.filter(Boolean))].sort()[0];
+    if (sourceOracleId) {
+      sourceOracleByCard.set(cardKey(card.cardId, card.version), sourceOracleId);
+    }
+  }
+  const oracleIds = [...new Set(sourceOracleByCard.values())];
+  let scryfallRows: { oracleId: string | null, legalities: Record<string, string> }[] = [];
+  if (oracleIds.length > 0) {
+    trackQuery(run);
+    scryfallRows = await database.selectDistinctOn([ScryfallCard.oracleId], {
+      oracleId:   ScryfallCard.oracleId,
+      legalities: ScryfallCard.legalities,
+    }).from(ScryfallCard)
+      .where(and(
+        eq(ScryfallCard.lang, 'en'),
+        inArray(ScryfallCard.oracleId, oracleIds as never),
+        isNull(ScryfallCard.deletedAt),
+      ))
+      .orderBy(asc(ScryfallCard.oracleId), asc(ScryfallCard.cardId));
+  }
+  const scryfallByOracle = new Map(scryfallRows
+    .filter(row => row.oracleId != null)
+    .map(row => [String(row.oracleId), convertLegalities(row.legalities)]));
 
   const cardIds = cards.map(card => card.cardId);
   const versions = [...new Set(cards.map(card => card.version))];
@@ -272,11 +334,12 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
     const front = cardParts.find(part => part.partIndex === 0);
     const cardPrints = printsByCard.get(cardKey(card.cardId, card.version)) ?? [];
     return {
-      cardId:     card.cardId,
-      version:    card.version,
-      name:       card.name,
-      legalities: card.legalities,
-      facts:      {
+      cardId:             card.cardId,
+      version:            card.version,
+      name:               card.name,
+      legalities:         card.legalities,
+      scryfallLegalities: scryfallByOracle.get(sourceOracleByCard.get(cardKey(card.cardId, card.version)) ?? '') ?? null,
+      facts:              {
         category:      card.category,
         typeMain:      [...new Set(cardParts.flatMap(part => part.typeMain))],
         typeSub:       [...new Set(cardParts.flatMap(part => part.typeSub ?? []))],
@@ -469,5 +532,5 @@ async function writeHearthstoneChanges(database: LocalDb, run: LegalityRun, calc
 
 /** Represents an empty final page without allocating mutable shared arrays. */
 function emptyCalculation(): BatchCalculation {
-  return { processedCards: 0, cardChanges: [], printChanges: [], fallbackWarnings: [] };
+  return { processedCards: 0, cardChanges: [], printChanges: [], fallbackWarnings: [], comparison: emptyComparisonReport() };
 }

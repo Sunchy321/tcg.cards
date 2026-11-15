@@ -3,6 +3,7 @@
   "module": "src/index.ts",
   "type": "module",
   "exports": {
+    "./*": "./src/*.ts",
     "./magic/*": "./src/magic/*.ts",
     "./hearthstone/*": "./src/hearthstone/*.ts"
   },
@@ -25,6 +26,7 @@
   "dependencies": {
     "@tcg-cards/model": "workspace:*",
     "canonicalize": "^3.0.0",
-    "lodash-es": "^4.17.23"
+    "lodash-es": "^4.17.23",
+    "zod": "^4.3.6"
   }
 }

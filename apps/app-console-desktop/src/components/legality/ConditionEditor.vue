@@ -8,6 +8,8 @@
         <option value="not">排除</option>
         <option v-if="scope === 'card'" value="anyPrint">存在符合条件的印张</option>
         <option v-if="scope === 'card'" value="allPrint">每个印张都符合</option>
+        <option v-if="scope === 'card' && formatStatusAllowed && formats.length > 0" value="formatStatus">其他赛制状态</option>
+        <option v-if="scope === 'card' && pennyListAllowed" value="pennyList">Penny 名单</option>
       </select>
       <UButton v-if="removable" icon="i-lucide-x" aria-label="移除条件" color="neutral" variant="ghost" size="xs" @click="$emit('remove')" />
     </div>
@@ -41,6 +43,17 @@
         >
       </div>
     </template>
+    <template v-else-if="modelValue.kind === 'formatStatus'">
+      <div class="flex flex-wrap gap-2">
+        <select class="min-w-40 rounded border border-default bg-default px-2 py-1 text-xs" :value="modelValue.format" aria-label="其他赛制" @change="changeStatusFormat(($event.target as HTMLSelectElement).value)">
+          <option v-for="format in formats" :key="format.formatId" :value="format.formatId">{{ format.name }}</option>
+        </select>
+        <select class="min-w-36 rounded border border-default bg-default px-2 py-1 text-xs" :value="modelValue.status" aria-label="赛制状态" @change="changeStatusValue(($event.target as HTMLSelectElement).value)">
+          <option v-for="status in statuses" :key="status.value" :value="status.value">{{ status.label }}</option>
+        </select>
+      </div>
+    </template>
+    <p v-else-if="modelValue.kind === 'pennyList'" class="text-xs text-muted">卡牌名称出现在当前 Penny 名单中。</p>
     <template v-else-if="modelValue.kind === 'and' || modelValue.kind === 'or'">
       <ConditionEditor
         v-for="(child, index) in modelValue.children"
@@ -49,6 +62,10 @@
         :fields="fields"
         :scope="scope"
         :format-allowed="formatAllowed"
+        :format-status-allowed="formatStatusAllowed"
+        :penny-list-allowed="pennyListAllowed"
+        :formats="formats"
+        :statuses="statuses"
         :search="search"
         :resolve="resolve"
         removable
@@ -63,6 +80,10 @@
       :fields="fields"
       :scope="modelValue.kind === 'anyPrint' || modelValue.kind === 'allPrint' ? 'print' : scope"
       :format-allowed="formatAllowed"
+      :format-status-allowed="formatStatusAllowed"
+      :penny-list-allowed="pennyListAllowed"
+      :formats="formats"
+      :statuses="statuses"
       :search="search"
       :resolve="resolve"
       @update:model-value="$emit('update:modelValue', { ...modelValue, child: $event })"
@@ -89,14 +110,18 @@ type CardSearchResult = {
 type ResolvedCardName = Pick<CardSearchResult, 'cardId' | 'nameEn' | 'nameZh'>;
 
 const props = withDefaults(defineProps<{
-  modelValue:     Condition;
-  fields:         Field[];
-  scope?:         'card' | 'print';
-  formatAllowed?: boolean;
-  removable?:     boolean;
-  search:         (query: string, format: string) => Promise<CardSearchResult[]>;
-  resolve:        (ids: string[]) => Promise<ResolvedCardName[]>;
-}>(), { scope: 'card', formatAllowed: true, removable: false });
+  modelValue:           Condition;
+  fields:               Field[];
+  scope?:               'card' | 'print';
+  formatAllowed?:       boolean;
+  formatStatusAllowed?: boolean;
+  pennyListAllowed?:    boolean;
+  formats?:             { formatId: string, name: string }[];
+  statuses?:            { value: string, label: string }[];
+  removable?:           boolean;
+  search:               (query: string, format: string) => Promise<CardSearchResult[]>;
+  resolve:              (ids: string[]) => Promise<ResolvedCardName[]>;
+}>(), { scope: 'card', formatAllowed: true, formatStatusAllowed: false, pennyListAllowed: false, formats: () => [], statuses: () => [], removable: false });
 
 const emit = defineEmits<{
   'update:modelValue': [value: Condition];
@@ -134,6 +159,25 @@ function changeKind(kind: string) {
     emit('update:modelValue', { kind, child: starter() });
   } else if (kind === 'anyPrint' || kind === 'allPrint') {
     emit('update:modelValue', { kind, child: starter('print') });
+  } else if (kind === 'formatStatus' && props.formatStatusAllowed && props.formats.length > 0 && props.statuses.length > 0) {
+    const status = props.statuses.find(item => item.value === 'unavailable') ?? props.statuses[0]!;
+    emit('update:modelValue', { kind, format: props.formats[0]!.formatId, status: status.value });
+  } else if (kind === 'pennyList' && props.scope === 'card' && props.pennyListAllowed) {
+    emit('update:modelValue', { kind });
+  }
+}
+
+/** Changes the referenced format while keeping the selected status. */
+function changeStatusFormat(format: string) {
+  if (props.modelValue.kind === 'formatStatus' && props.formats.some(item => item.formatId === format)) {
+    emit('update:modelValue', { ...props.modelValue, format });
+  }
+}
+
+/** Changes the referenced state while keeping the selected format. */
+function changeStatusValue(status: string) {
+  if (props.modelValue.kind === 'formatStatus' && props.statuses.some(item => item.value === status)) {
+    emit('update:modelValue', { ...props.modelValue, status });
   }
 }
 

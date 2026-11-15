@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { Config, PrintRule } from '@tcg-cards/model/legality/config';
+import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
 import { computeLegalityBatch } from './bulk';
 
 const first = '00000000-0000-4000-8000-000000000001';
@@ -12,7 +13,7 @@ describe('batch legality calculation', () => {
   const config: Config = {
     formats:      ['standard'],
     overallRules: [],
-    rules:        [{ id: first, formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} }],
+    rules:        [{ id: first, slug: 'ban-card-a', formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} }],
   };
 
   test('matches single-card calculation and reports only fallback formats', () => {
@@ -38,6 +39,7 @@ describe('batch legality calculation', () => {
       cardChanges:      [{ cardId: 'card-a', version: '', legalities: { standard: 'banned' } }],
       printChanges:     [],
       fallbackWarnings: [],
+      comparison:       { covered: 0, missing: 1, same: 0, explained: [], unresolved: [] },
     });
   });
 
@@ -65,10 +67,11 @@ describe('batch legality calculation', () => {
       formatId:   'standard',
       formatName: 'Standard',
     }]);
+    expect(result.comparison).toEqual({ covered: 0, missing: 0, same: 0, explained: [], unresolved: [] });
   });
 
   test('does not return unchanged card or print values on a repeated run', () => {
-    const printRules: PrintRule[] = [{ id: second, mode: 'overall', payload: {} }];
+    const printRules: PrintRule[] = [{ id: second, slug: 'print-rule', mode: 'overall', payload: {} }];
     const cards = [{
       cardId:     'card-a',
       version:    '',
@@ -100,11 +103,13 @@ describe('batch legality calculation', () => {
     expect(result.cardChanges).toEqual([]);
     expect(result.printChanges).toEqual([]);
     expect(result.fallbackWarnings).toEqual([]);
+    expect(result.comparison.missing).toBe(1);
   });
 
   test('computes overall print restrictions separately from card fallbacks', () => {
     const printRules: PrintRule[] = [{
       id:      second,
+      slug:    'promo-print-rule',
       mode:    'overall',
       payload: { condition: { kind: 'compare', field: 'print.rarity', operator: 'eq', value: 'promo' } },
     }];
@@ -150,5 +155,85 @@ describe('batch legality calculation', () => {
       formatId:   'standard',
       formatName: 'Standard',
     }]);
+    expect(result.comparison.missing).toBe(1);
+  });
+
+  test('reports same, exactly excepted, and unexplained states in one batch', () => {
+    const exception: ComparisonException = {
+      id:             second,
+      slug:           'card-a-exception',
+      computedStatus: 'banned',
+      scryfallStatus: 'legal',
+      payload:        { condition: { kind: 'compare', field: 'card.id', operator: 'eq', value: 'card-a' } },
+    };
+    const result = computeLegalityBatch({
+      game:   'magic',
+      config: {
+        formats:      ['standard'],
+        overallRules: [],
+        rules:        [{ id: first, slug: 'ban-card-a', formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} }],
+      },
+      availableFormats,
+      formatNames,
+      formatFacts:          {},
+      printRules:           [],
+      comparisonExceptions: [exception],
+      cards:                [
+        {
+          cardId:             'card-a',
+          version:            '',
+          name:               'Card A',
+          legalities:         {},
+          scryfallLegalities: { standard: 'legal' },
+          facts:              {},
+          prints:             [],
+        },
+        {
+          cardId:             'card-b',
+          version:            '',
+          name:               'Card B',
+          legalities:         {},
+          scryfallLegalities: { standard: 'banned' },
+          facts:              {},
+          prints:             [],
+        },
+        {
+          cardId:             'card-c',
+          version:            '',
+          name:               'Card C',
+          legalities:         {},
+          scryfallLegalities: { standard: 'legal' },
+          facts:              {},
+          prints:             [],
+        },
+      ],
+    });
+
+    expect(result.cardChanges).toEqual([
+      { cardId: 'card-a', version: '', legalities: { standard: 'banned' } },
+      { cardId: 'card-b', version: '', legalities: { standard: 'legal' } },
+      { cardId: 'card-c', version: '', legalities: { standard: 'legal' } },
+    ]);
+    expect(result.comparison).toEqual({
+      covered:   3,
+      missing:   0,
+      same:      1,
+      explained: [{
+        cardId:         'card-a',
+        cardName:       'Card A',
+        formatId:       'standard',
+        formatName:     'Standard',
+        computedStatus: 'banned',
+        scryfallStatus: 'legal',
+      }],
+      unresolved: [{
+        cardId:         'card-b',
+        cardName:       'Card B',
+        formatId:       'standard',
+        formatName:     'Standard',
+        computedStatus: 'legal',
+        scryfallStatus: 'banned',
+      }],
+    });
   });
 });

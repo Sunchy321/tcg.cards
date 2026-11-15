@@ -1,6 +1,8 @@
 import type { Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
-import { createLegalityCalculator, type PrintLegalities } from '@tcg-cards/model/legality/compute';
+import { createLegalityCalculator, type LegalityCalculatorOptions, type PrintLegalities } from '@tcg-cards/shared/legality/compute';
 import type { Facts } from '@tcg-cards/model/legality/condition';
+import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
+import { compareCardLegalities, emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
 
 /** Stored overall state or per-format state for a card or print. */
 export type LegalitiesValue = string | Record<string, string>;
@@ -19,12 +21,13 @@ export type BatchPrint = {
 
 /** Card facts and its current state, with all print rows from one database batch. */
 export type BatchCard = {
-  cardId:     string;
-  version:    string;
-  name:       string;
-  legalities: LegalitiesValue;
-  facts:      Facts['card'];
-  prints:     BatchPrint[];
+  cardId:              string;
+  version:             string;
+  name:                string;
+  legalities:          LegalitiesValue;
+  scryfallLegalities?: Record<string, string> | null;
+  facts:               Facts['card'];
+  prints:              BatchPrint[];
 };
 
 /** One card state change ready for a batch update. */
@@ -51,16 +54,19 @@ export type BatchCalculation = {
   cardChanges:      CardLegalityChange[];
   printChanges:     PrintLegalityChange[];
   fallbackWarnings: FallbackWarning[];
+  comparison:       ComparisonReport;
 };
 
 /** Inputs used to prepare the shared card calculator for one complete task. */
 export type BatchCalculatorInput = {
-  game:             Game;
-  config:           Config;
-  availableFormats: string[];
-  formatNames:      Record<string, string>;
-  formatFacts:      Pick<Facts, 'formatSets' | 'formatBanlist'>;
-  printRules?:      PrintRule[];
+  game:                  Game;
+  config:                Config;
+  availableFormats:      string[];
+  formatNames:           Record<string, string>;
+  formatFacts:           Pick<Facts, 'formatSets' | 'formatBanlist'>;
+  printRules?:           PrintRule[];
+  comparisonExceptions?: ComparisonException[];
+  pennyCardIds?:         ReadonlySet<string>;
 };
 
 /** Reusable function that calculates one page of cards with prevalidated rules. */
@@ -84,7 +90,13 @@ export function sameLegalities(left: LegalitiesValue, right: LegalitiesValue): b
 
 /** Prepares configuration once and evaluates any number of database batches. */
 export function createLegalityBatchCalculator(input: BatchCalculatorInput): BatchCalculator {
-  const calculator = createLegalityCalculator(input.game, input.config, input.availableFormats, input.printRules ?? []);
+  const calculator = createLegalityCalculator(
+    input.game,
+    input.config,
+    input.availableFormats,
+    input.printRules ?? [],
+    { pennyCardIds: input.pennyCardIds } satisfies LegalityCalculatorOptions,
+  );
 
   return cards => {
     const result: BatchCalculation = {
@@ -92,6 +104,7 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
       cardChanges:      [],
       printChanges:     [],
       fallbackWarnings: [],
+      comparison:       emptyComparisonReport(),
     };
 
     for (const card of cards) {
@@ -112,6 +125,24 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         const computed = calculator.computeCard(card.cardId, facts);
         legalities = computed.legalities;
         fallbackFormats = computed.fallbackFormats;
+      }
+
+      if (input.game === 'magic') {
+        const comparison = compareCardLegalities({
+          cardId:   card.cardId,
+          cardName: card.name,
+          facts,
+          computed: legalities,
+          scryfall: card.scryfallLegalities ?? null,
+        }, input.config.formats.map(formatId => ({
+          formatId,
+          formatName: input.formatNames[formatId] ?? formatId,
+        })), input.comparisonExceptions ?? []);
+        result.comparison.covered += comparison.covered;
+        result.comparison.missing += comparison.missing;
+        result.comparison.same += comparison.same;
+        result.comparison.explained.push(...comparison.explained);
+        result.comparison.unresolved.push(...comparison.unresolved);
       }
 
       if (!sameLegalities(card.legalities, legalities)) {

@@ -41,6 +41,9 @@
               <UBadge :label="rule.mode === 'overall' ? '整体' : '赛制'" :color="rule.mode === 'overall' ? 'warning' : 'info'" variant="soft" size="sm" class="mt-0.5 shrink-0" />
               <div class="min-w-0 flex-1 space-y-3">
                 <div class="flex flex-wrap items-center gap-2">
+                  <UFormField class="w-52 shrink-0">
+                    <UInput v-model="rule.slug" aria-label="规则标识" placeholder="rule-name" size="sm" class="w-full" />
+                  </UFormField>
                   <USelect
                     v-if="rule.mode === 'format'"
                     v-model="rule.format"
@@ -50,7 +53,6 @@
                     size="sm"
                     class="w-48 shrink-0"
                   />
-                  <p class="min-w-0 flex-1 text-sm text-highlighted">{{ conditionDescription(rule.payload.condition) }}</p>
                   <UButton
                     :label="editing.has(rule.id) ? '折叠编辑' : '编辑条件'"
                     :icon="editing.has(rule.id) ? 'i-lucide-chevron-up' : 'i-lucide-pencil'"
@@ -61,6 +63,7 @@
                   />
                 </div>
                 <div v-if="editing.has(rule.id)" class="space-y-2 border-t border-default/70 pt-3">
+                  <p class="text-sm text-highlighted">{{ conditionDescription(rule.payload.condition) }}</p>
                   <div class="flex justify-end">
                     <UButton
                       v-if="!rule.payload.condition"
@@ -153,6 +156,7 @@ import { VueDraggable, type MoveEvent } from 'vue-draggable-plus';
 
 import type { Config, PrintRule } from '@tcg-cards/model/legality/config';
 import type { Condition, Field } from '@tcg-cards/model/legality/condition';
+import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
 
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import ConditionEditor from '~/components/legality/ConditionEditor.vue';
@@ -173,6 +177,7 @@ const saved = ref('');
 const fields = ref<Field[]>([]);
 const formats = ref<{ formatId: string, name: string }[]>([]);
 const savedCardConfig = ref<Config | null>(null);
+const otherRuleSlugs = ref<string[]>([]);
 const loading = ref(true);
 const saving = ref(false);
 const error = ref('');
@@ -231,6 +236,12 @@ function conditionDescription(node: Condition | undefined): string {
   if (node.kind === 'anyPrint' || node.kind === 'allPrint') {
     return conditionDescription(node.child);
   }
+  if (node.kind === 'formatStatus') {
+    return `${node.format} 状态为 ${node.status}`;
+  }
+  if (node.kind === 'pennyList') {
+    return 'Penny 名单内';
+  }
 
   const field = printFields.value.find(item => item.id === node.field)?.label ?? '印张';
   const comparison: Record<string, string> = {
@@ -248,7 +259,8 @@ function conditionDescription(node: Condition | undefined): string {
 
 /** Adds a rule that affects every format. */
 function addOverallRule() {
-  form.rules.push({ id: crypto.randomUUID(), mode: 'overall', payload: { condition: emptyCondition() } });
+  const id = crypto.randomUUID();
+  form.rules.push({ id, slug: uniqueRuleSlug(id, configuredRuleSlugs()), mode: 'overall', payload: { condition: emptyCondition() } });
 }
 
 /** Adds a rule that affects one available format. */
@@ -257,7 +269,8 @@ function addFormatRule() {
   if (!format) {
     return;
   }
-  form.rules.push({ id: crypto.randomUUID(), mode: 'format', format, payload: { condition: emptyCondition() } });
+  const id = crypto.randomUUID();
+  form.rules.push({ id, slug: uniqueRuleSlug(id, configuredRuleSlugs()), mode: 'format', format, payload: { condition: emptyCondition() } });
 }
 
 /** Keeps overall rules above format rules and reorders only within each scope. */
@@ -317,15 +330,31 @@ function formatName(id: string | number) {
   return formats.value.find(format => format.formatId === id)?.name ?? String(id);
 }
 
+/** Returns slugs already used by card and comparison rules. */
+function configuredRuleSlugs(): string[] {
+  const config = savedCardConfig.value;
+  return [
+    ...(config?.overallRules.map(rule => rule.slug) ?? []),
+    ...(config?.rules.map(rule => rule.slug) ?? []),
+    ...otherRuleSlugs.value,
+    ...form.rules.map(rule => rule.slug),
+  ];
+}
+
 /** Loads saved print rules and card rules used by the independent trial. */
 async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [data, rules] = await Promise.all([api.load(), api.loadPrintRules()]);
+    const [data, rules, exceptions] = await Promise.all([
+      api.load(),
+      api.loadPrintRules(),
+      api.loadComparisonExceptions(),
+    ]);
     fields.value = data.fields;
     formats.value = data.formats;
     savedCardConfig.value = data.config;
+    otherRuleSlugs.value = exceptions.map(exception => exception.slug);
     form.rules = rules;
     saved.value = JSON.stringify(rules);
   } catch {
@@ -340,6 +369,7 @@ async function save() {
   saving.value = true;
   error.value = '';
   try {
+    assertUniqueRuleSlugs(configuredRuleSlugs());
     const rules = await api.savePrintRules(form.rules);
     form.rules = rules;
     saved.value = JSON.stringify(rules);

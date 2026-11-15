@@ -25,6 +25,15 @@
           @click="openFormatKeywords"
         />
         <UButton
+          v-if="game === 'magic'"
+          label="对照例外"
+          icon="i-lucide-scale"
+          color="neutral"
+          variant="soft"
+          :disabled="loading"
+          @click="comparisonExceptionsOpen = true"
+        />
+        <UButton
           label="赛制配置"
           icon="i-lucide-list-filter"
           color="neutral"
@@ -83,6 +92,93 @@
             <div class="mt-1 text-lg font-semibold">{{ bulkReport.printsChanged.toLocaleString() }}</div>
           </div>
         </div>
+
+        <UAlert
+          v-if="bulkReport.pennyList"
+          color="neutral"
+          variant="soft"
+          title="Penny 名单"
+          :description="`本次使用 ${bulkReport.pennyList.fileName}，有 ${bulkReport.pennyList.unmatchedCount.toLocaleString()} 个名称未匹配。`"
+        />
+
+        <section v-if="game === 'magic' && bulkReport.comparison" class="space-y-3 border-t border-default pt-4">
+          <div>
+            <h3 class="font-semibold">本地 Scryfall 对照</h3>
+            <p class="mt-1 text-xs text-muted">只检查已选择赛制；没有来源状态的项目单独统计。</p>
+          </div>
+          <div class="grid gap-2 text-sm sm:grid-cols-2 xl:grid-cols-5">
+            <div class="rounded-lg border border-default px-3 py-2">
+              <div class="text-muted">有来源状态</div>
+              <div class="mt-1 text-lg font-semibold">{{ bulkReport.comparison.covered.toLocaleString() }}</div>
+            </div>
+            <div class="rounded-lg border border-default px-3 py-2">
+              <div class="text-muted">无对照</div>
+              <div class="mt-1 text-lg font-semibold">{{ bulkReport.comparison.missing.toLocaleString() }}</div>
+            </div>
+            <div class="rounded-lg border border-default px-3 py-2">
+              <div class="text-muted">状态相同</div>
+              <div class="mt-1 text-lg font-semibold">{{ bulkReport.comparison.same.toLocaleString() }}</div>
+            </div>
+            <div class="rounded-lg border border-default px-3 py-2">
+              <div class="text-muted">例外已说明</div>
+              <div class="mt-1 text-lg font-semibold">{{ bulkReport.comparison.explained.length.toLocaleString() }}</div>
+            </div>
+            <div class="rounded-lg border border-default px-3 py-2">
+              <div class="text-muted">待处理差异</div>
+              <div class="mt-1 text-lg font-semibold">{{ bulkReport.comparison.unresolved.length.toLocaleString() }}</div>
+            </div>
+          </div>
+
+          <UAlert
+            v-if="bulkReport.comparison.unresolved.length > 0"
+            color="error"
+            variant="soft"
+            title="仍有差异需要处理"
+            :description="`${bulkReport.comparison.unresolved.length.toLocaleString()} 项状态不一致且没有匹配的例外。本站仍保存计算结果。`"
+          />
+          <UAlert
+            v-else-if="bulkReport.comparison.covered + bulkReport.comparison.missing > 0"
+            color="success"
+            variant="soft"
+            title="对照通过"
+            description="已检查的项目没有待处理差异；无来源状态的项目已单独统计。"
+          />
+          <UAlert
+            v-else
+            color="neutral"
+            variant="soft"
+            title="没有可核对的项目"
+            description="先选择参与计算的赛制，再运行全量计算。"
+          />
+
+          <div v-if="bulkReport.comparison.unresolved.length > 0" class="max-h-80 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+            <div
+              v-for="difference in bulkReport.comparison.unresolved"
+              :key="`${difference.cardId}:${difference.formatId}`"
+              class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"
+            >
+              <div class="min-w-48 flex-1">
+                <div class="font-medium">{{ difference.cardName }}</div>
+                <div class="text-muted">{{ difference.formatName }} · 本站 {{ statusName(difference.computedStatus) }} · Scryfall {{ statusName(difference.scryfallStatus) }}</div>
+              </div>
+              <UButton label="添加例外" icon="i-lucide-plus" color="neutral" variant="soft" size="xs" @click="addExceptionForDifference(difference)" />
+            </div>
+          </div>
+
+          <div v-if="bulkReport.comparison.explained.length > 0" class="space-y-2">
+            <h4 class="text-sm font-medium">已说明的差异</h4>
+            <div class="max-h-64 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+              <div
+                v-for="difference in bulkReport.comparison.explained"
+                :key="`${difference.cardId}:${difference.formatId}`"
+                class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+              >
+                <span class="font-medium">{{ difference.cardName }}</span>
+                <span class="text-muted">{{ difference.formatName }} · 本站 {{ statusName(difference.computedStatus) }} · Scryfall {{ statusName(difference.scryfallStatus) }}</span>
+              </div>
+            </div>
+          </div>
+        </section>
 
         <UAlert
           v-if="bulkReport.fallbackWarnings.length > 0"
@@ -159,6 +255,9 @@
 
                 <div class="min-w-0 flex-1 space-y-3">
                   <div class="flex flex-wrap items-center gap-3">
+                    <UFormField class="w-52 shrink-0">
+                      <UInput v-model="item.rule.slug" aria-label="规则标识" placeholder="rule-name" size="sm" class="w-full" />
+                    </UFormField>
                     <USelectMenu
                       v-if="item.kind === 'format'"
                       v-model="item.rule.formats"
@@ -172,8 +271,7 @@
                     />
 
                     <p v-if="item.kind === 'announcement'" class="min-w-48 flex-1 text-sm leading-6 text-highlighted">读取当前赛制的公告禁限状态。</p>
-                    <div v-else class="flex min-w-48 flex-1 items-center gap-2">
-                      <p class="min-w-0 flex-1 text-sm leading-6 text-highlighted">{{ conditionDescription(item.rule.payload.condition) }}</p>
+                    <div v-else class="flex min-w-48 flex-1 items-center justify-end gap-2">
                       <UButton
                         :label="editingConditions.has(item.rule.id) ? '折叠编辑' : '编辑条件'"
                         :icon="editingConditions.has(item.rule.id) ? 'i-lucide-chevron-up' : 'i-lucide-pencil'"
@@ -197,6 +295,7 @@
                   </div>
 
                   <div v-if="item.kind !== 'announcement' && editingConditions.has(item.rule.id)" class="space-y-2 border-t border-default/70 pt-3">
+                    <p class="text-sm leading-6 text-highlighted">{{ conditionDescription(item.rule.payload.condition) }}</p>
                     <div class="flex justify-end">
                       <UButton
                         v-if="!item.rule.payload.condition"
@@ -214,6 +313,10 @@
                       :model-value="item.rule.payload.condition"
                       :fields="fields"
                       :format-allowed="item.kind === 'format'"
+                      :format-status-allowed="item.kind === 'format'"
+                      :penny-list-allowed="item.kind === 'format' && item.rule.formats.length === 1 && item.rule.formats[0] === 'penny'"
+                      :formats="item.kind === 'format' ? dependencyFormats(item.rule) : []"
+                      :statuses="statusOptions"
                       :search="search"
                       :resolve="resolve"
                       @update:model-value="item.rule.payload.condition = $event"
@@ -256,6 +359,103 @@
         <div class="flex w-full justify-end gap-2">
           <UButton label="取消" color="neutral" variant="ghost" @click="cancelDelete" />
           <UButton label="删除" color="error" @click="confirmDelete" />
+        </div>
+      </template>
+    </UModal>
+
+    <UModal
+      :open="comparisonExceptionsOpen"
+      title="Scryfall 对照例外"
+      class="sm:max-w-3xl"
+      :dismissible="!comparisonExceptionsSaving"
+      @update:open="comparisonExceptionsOpen = $event"
+    >
+      <template #body>
+        <div class="space-y-4">
+          <p class="text-sm text-muted">只认可指定本站状态与 Scryfall 状态同时出现的差异；条件用于选择适用的卡牌。</p>
+          <UAlert v-if="comparisonExceptionsError" color="error" variant="soft" title="对照例外未能保存" :description="comparisonExceptionsError" />
+          <div v-if="comparisonExceptions.length" class="space-y-3">
+            <div
+              v-for="(item, index) in comparisonExceptions"
+              :key="item.id"
+              class="space-y-3 rounded-lg border border-default p-3"
+            >
+              <div class="flex flex-wrap items-center gap-3">
+                <UFormField class="min-w-48 flex-1">
+                  <UInput v-model="item.slug" aria-label="规则标识" placeholder="rule-name" class="w-full" />
+                </UFormField>
+                <UFormField label="本站状态" class="min-w-36 flex-1">
+                  <USelect v-model="item.computedStatus" :items="statusOptions" value-key="value" class="w-full" />
+                </UFormField>
+                <UFormField label="Scryfall 状态" class="min-w-36 flex-1">
+                  <USelect v-model="item.scryfallStatus" :items="scryfallStatusOptions" value-key="value" class="w-full" />
+                </UFormField>
+                <UButton
+                  icon="i-lucide-trash-2"
+                  :aria-label="`删除第 ${index + 1} 条对照例外`"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  @click="removeComparisonException(item.id)"
+                />
+              </div>
+              <UFormField label="适用赛制">
+                <USelectMenu
+                  :model-value="item.formats ?? []"
+                  :items="formatOptions"
+                  value-key="value"
+                  multiple
+                  placeholder="所有赛制"
+                  class="w-full"
+                  @update:model-value="item.formats = $event"
+                />
+              </UFormField>
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <UButton
+                  :label="editingComparisonExceptions.has(item.id) ? '收起条件' : '编辑条件'"
+                  :icon="editingComparisonExceptions.has(item.id) ? 'i-lucide-chevron-up' : 'i-lucide-pencil'"
+                  color="neutral"
+                  variant="link"
+                  size="xs"
+                  @click="toggleComparisonExceptionEditor(item.id)"
+                />
+              </div>
+              <div v-if="editingComparisonExceptions.has(item.id)" class="space-y-2 border-t border-default/70 pt-3">
+                <p class="text-sm text-muted">{{ conditionDescription(item.payload.condition) }}</p>
+                <div class="flex justify-end">
+                  <UButton
+                    v-if="!item.payload.condition"
+                    label="添加条件"
+                    icon="i-lucide-plus"
+                    color="neutral"
+                    variant="soft"
+                    size="xs"
+                    @click="item.payload.condition = { kind: 'compare', field: 'card.id', operator: 'eq', value: '' }"
+                  />
+                  <UButton v-else label="移除条件" color="neutral" variant="ghost" size="xs" @click="delete item.payload.condition" />
+                </div>
+                <ConditionEditor
+                  v-if="item.payload.condition"
+                  :model-value="item.payload.condition"
+                  :fields="fields"
+                  :format-allowed="true"
+                  :format-status-allowed="false"
+                  :formats="[]"
+                  :statuses="statusOptions"
+                  :search="search"
+                  :resolve="resolve"
+                  @update:model-value="item.payload.condition = $event"
+                />
+              </div>
+            </div>
+          </div>
+          <p v-else class="py-3 text-center text-sm text-muted">还没有添加对照例外。</p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="flex w-full justify-between gap-2">
+          <UButton label="添加例外" icon="i-lucide-plus" color="neutral" variant="soft" :disabled="comparisonExceptionsSaving" @click="addComparisonException" />
+          <UButton label="保存例外" :loading="comparisonExceptionsSaving" :disabled="comparisonExceptionsSaving || !comparisonExceptionsDirty" @click="saveComparisonExceptions" />
         </div>
       </template>
     </UModal>
@@ -353,6 +553,13 @@
           <p v-if="previewing" role="status" class="text-sm text-muted">正在试算…</p>
           <UAlert v-if="previewError" color="error" variant="soft" title="试算未完成" :description="previewError" />
           <div v-if="result" class="space-y-2">
+            <UAlert
+              v-if="result.pennyList"
+              color="neutral"
+              variant="soft"
+              title="Penny 名单"
+              :description="`本次使用 ${result.pennyList.fileName}，有 ${result.pennyList.unmatchedCount.toLocaleString()} 个名称未匹配。`"
+            />
             <div v-if="typeof result.legalities === 'string'" class="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
               <span>卡牌状态</span>
               <UBadge :label="`整体 · ${statusName(result.legalities)}`" :color="statusColor(result.legalities)" variant="soft" />
@@ -406,7 +613,10 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { VueDraggable, type MoveEvent } from 'vue-draggable-plus';
 
 import type { AnnouncementRule, Config, Game, OverallRule, Rule } from '@tcg-cards/model/legality/config';
+import { scryfallStatus } from '@tcg-cards/model/legality/comparison';
+import type { ComparisonDifference, ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import type { Condition, Field } from '@tcg-cards/model/legality/condition';
+import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
 import type { TaskPageSnapshot, TaskRunStatus } from '@tcg-cards/model/task';
 
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
@@ -441,6 +651,8 @@ type BulkReport = {
   elapsedMs:        number;
   databaseCalls:    number;
   fallbackWarnings: BulkFallbackWarning[];
+  comparison?:      ComparisonReport;
+  pennyList?:       { fileName: string, unmatchedCount: number } | null;
 };
 
 type OrderedRule
@@ -448,6 +660,9 @@ type OrderedRule
     | { kind: 'format', rule: Rule }
     | { kind: 'announcement', rule: AnnouncementRule };
 type DeleteTarget = { kind: 'overall', id: string } | { kind: 'format', id: string };
+
+/** Name resolution accepts at most 50 card IDs per request. */
+const cardNameResolutionBatchSize = 50;
 
 const props = defineProps<{
   game:    Game;
@@ -487,16 +702,28 @@ const formatsSaving = ref(false);
 const formatKeywordsSaving = ref(false);
 const formatsOpen = ref(false);
 const formatKeywordsOpen = ref(false);
+const comparisonExceptionsOpen = ref(false);
+const comparisonExceptions = ref<ComparisonException[]>([]);
+const comparisonExceptionsSaved = ref('[]');
+const printRuleSlugs = ref<string[]>([]);
+const editingComparisonExceptions = ref(new Set<string>());
+const comparisonExceptionsSaving = ref(false);
 const trialOpen = ref(false);
 const deleteConfirmOpen = ref(false);
 const deleteTarget = ref<DeleteTarget | null>(null);
 const error = ref('');
 const formatsError = ref('');
 const formatKeywordsError = ref('');
+const comparisonExceptionsError = ref('');
 const cardId = ref('');
 const previewing = ref(false);
 const previewError = ref('');
-const result = ref<{ legalities: string | Record<string, string>, fallbackFormats: string[], prints: PreviewPrint[] } | null>(null);
+const result = ref<{
+  legalities:      string | Record<string, string>;
+  fallbackFormats: string[];
+  pennyList?:      { fileName: string, unmatchedCount: number } | null;
+  prints:          PreviewPrint[];
+} | null>(null);
 const bulkReport = ref<BulkReport | null>(null);
 const bulkPanelVisible = ref(false);
 const bulkStarting = ref(false);
@@ -530,7 +757,9 @@ const bulkButtonLabel = computed(() => {
 });
 const formatSelectionDirty = computed(() => JSON.stringify(form.formats) !== JSON.stringify(savedFormats.value));
 const formatKeywordsDirty = computed(() => JSON.stringify(form.formatKeywords ?? []) !== JSON.stringify(savedFormatKeywords.value));
+const comparisonExceptionsDirty = computed(() => JSON.stringify(comparisonExceptions.value) !== comparisonExceptionsSaved.value);
 const statusOptions = computed(() => statuses.value.map(status => ({ label: statusName(status), value: status })));
+const scryfallStatusOptions = scryfallStatus.options.map(status => ({ label: statusName(status), value: status }));
 const formatOptions = computed(() => formats.value.map(format => ({ label: format.name, value: format.formatId })));
 
 const comparisonLabels: Record<Extract<Condition, { kind: 'compare' }>['operator'], string> = {
@@ -560,7 +789,7 @@ function readableValue(field: string, value: string): string {
     return '待填写';
   }
   if (field === 'card.id') {
-    return cardNames.value[value] ?? value;
+    return cardNames.value[value] ?? '已选卡牌';
   }
   return valueLabels[value] ?? value;
 }
@@ -582,6 +811,12 @@ function conditionDescription(node: Condition | undefined): string {
   if (node.kind === 'allPrint') {
     return `每个印张都满足${conditionDescription(node.child)}`;
   }
+  if (node.kind === 'formatStatus') {
+    return `${formatName(node.format)}状态为${statusName(node.status)}`;
+  }
+  if (node.kind === 'pennyList') {
+    return '卡牌在 Penny 名单中';
+  }
   const field = fields.value.find(item => item.id === node.field)?.label ?? '所选内容';
   const comparison = comparisonLabels[node.operator];
   if (['lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets'].includes(node.operator)) {
@@ -602,7 +837,16 @@ function conditionCardIds(node: Condition | undefined): string[] {
   if (node.kind === 'not' || node.kind === 'anyPrint' || node.kind === 'allPrint') {
     return conditionCardIds(node.child);
   }
+  if (node.kind === 'formatStatus' || node.kind === 'pennyList') {
+    return [];
+  }
   return node.field === 'card.id' ? (Array.isArray(node.value) ? node.value : [node.value]).filter(Boolean) : [];
+}
+
+/** Lists other selected formats that a rule can safely read directly. */
+function dependencyFormats(rule: Rule) {
+  const appliesTo = rule.formats.length > 0 ? rule.formats : form.formats;
+  return formats.value.filter(format => !appliesTo.includes(format.formatId));
 }
 
 /** Expands or collapses one rule's condition editor. */
@@ -743,6 +987,104 @@ async function restoreBulkTask(openController = false) {
 /** Returns the localized name of one format. */
 function formatName(id: string | number) {
   return formats.value.find(format => format.formatId === id)?.name ?? String(id);
+}
+
+/** Returns slugs already used across the legality configuration. */
+function configuredRuleSlugs(): string[] {
+  return [
+    ...form.overallRules.map(rule => rule.slug),
+    ...form.rules.map(rule => rule.slug),
+    ...comparisonExceptions.value.map(item => item.slug),
+    ...printRuleSlugs.value,
+  ];
+}
+
+/** Adds or opens an exact card/status exception from one unresolved difference. */
+function addExceptionForDifference(difference: ComparisonDifference) {
+  const existing = comparisonExceptions.value.find(item => {
+    const condition = item.payload.condition;
+    return item.computedStatus === difference.computedStatus
+      && item.scryfallStatus === difference.scryfallStatus
+      && ((item.formats ?? []).length === 0 || item.formats?.includes(difference.formatId))
+      && condition?.kind === 'compare'
+      && condition.field === 'card.id'
+      && condition.operator === 'eq'
+      && condition.value === difference.cardId;
+  });
+  const id = crypto.randomUUID();
+  const exception = existing ?? {
+    id,
+    slug:           uniqueRuleSlug(id, configuredRuleSlugs()),
+    computedStatus: difference.computedStatus as ComparisonException['computedStatus'],
+    scryfallStatus: difference.scryfallStatus as ComparisonException['scryfallStatus'],
+    formats:        [difference.formatId],
+    payload:        { condition: { kind: 'compare' as const, field: 'card.id', operator: 'eq' as const, value: difference.cardId } },
+  };
+  if (!existing) {
+    comparisonExceptions.value.push(exception);
+  }
+  const editing = new Set(editingComparisonExceptions.value);
+  editing.add(exception.id);
+  editingComparisonExceptions.value = editing;
+  comparisonExceptionsError.value = '';
+  comparisonExceptionsOpen.value = true;
+}
+
+/** Adds an unrestricted exception for the maintainer to configure. */
+function addComparisonException() {
+  const id = crypto.randomUUID();
+  const exception: ComparisonException = {
+    id,
+    slug:           uniqueRuleSlug(id, configuredRuleSlugs()),
+    computedStatus: 'legal',
+    scryfallStatus: 'unavailable',
+    formats:        [],
+    payload:        {},
+  };
+  comparisonExceptions.value.push(exception);
+  const editing = new Set(editingComparisonExceptions.value);
+  editing.add(exception.id);
+  editingComparisonExceptions.value = editing;
+}
+
+/** Removes one unsaved comparison exception. */
+function removeComparisonException(id: string) {
+  comparisonExceptions.value = comparisonExceptions.value.filter(item => item.id !== id);
+  const editing = new Set(editingComparisonExceptions.value);
+  editing.delete(id);
+  editingComparisonExceptions.value = editing;
+}
+
+/** Expands or collapses one exception's condition editor. */
+function toggleComparisonExceptionEditor(id: string) {
+  const editing = new Set(editingComparisonExceptions.value);
+  if (editing.has(id)) {
+    editing.delete(id);
+  } else {
+    editing.add(id);
+  }
+  editingComparisonExceptions.value = editing;
+}
+
+/** Saves only the Scryfall comparison exceptions. */
+async function saveComparisonExceptions() {
+  if (props.game !== 'magic' || comparisonExceptionsSaving.value) {
+    return;
+  }
+
+  comparisonExceptionsSaving.value = true;
+  comparisonExceptionsError.value = '';
+  try {
+    assertUniqueRuleSlugs(configuredRuleSlugs());
+    const value = await orpc.magic.legality.saveComparisonExceptions(comparisonExceptions.value);
+    comparisonExceptions.value = value;
+    comparisonExceptionsSaved.value = JSON.stringify(value);
+    comparisonExceptionsOpen.value = false;
+  } catch (cause) {
+    comparisonExceptionsError.value = cause instanceof Error ? cause.message : '无法保存对照例外';
+  } finally {
+    comparisonExceptionsSaving.value = false;
+  }
 }
 
 /** Toggles a format in the overall result. */
@@ -901,12 +1243,14 @@ function canMoveRule(event: MoveEvent) {
 
 /** Adds a rule applying to all cards and formats. */
 function addRule() {
-  form.rules.push({ id: crypto.randomUUID(), formats: [], cardIds: [], status: 'legal', payload: {} });
+  const id = crypto.randomUUID();
+  form.rules.push({ id, slug: uniqueRuleSlug(id, configuredRuleSlugs()), formats: [], cardIds: [], status: 'legal', payload: {} });
 }
 
 /** Adds an overall state rule that takes precedence over format rules. */
 function addOverallRule() {
-  form.overallRules.push({ id: crypto.randomUUID(), cardIds: [], status: 'unavailable', payload: {} });
+  const id = crypto.randomUUID();
+  form.overallRules.push({ id, slug: uniqueRuleSlug(id, configuredRuleSlugs()), cardIds: [], status: 'unavailable', payload: {} });
 }
 
 /** Removes one rule without affecting the fixed fallback. */
@@ -950,7 +1294,11 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const data = await api.value.load();
+    const [data, savedExceptions, savedPrintRules] = await Promise.all([
+      api.value.load(),
+      props.game === 'magic' ? orpc.magic.legality.loadComparisonExceptions() : Promise.resolve([]),
+      props.game === 'magic' ? orpc.magic.legality.loadPrintRules() : Promise.resolve([]),
+    ]);
     formats.value = data.formats;
     statuses.value = data.statuses;
     fields.value = data.fields;
@@ -961,6 +1309,9 @@ async function load() {
     form.formatKeywords = data.config.formatKeywords ?? [];
     savedFormatKeywords.value = copyFormatKeywords(form.formatKeywords);
     saved.value = JSON.stringify(form);
+    comparisonExceptions.value = savedExceptions;
+    comparisonExceptionsSaved.value = JSON.stringify(savedExceptions);
+    printRuleSlugs.value = savedPrintRules.map(rule => rule.slug);
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '无法读取配置';
   } finally {
@@ -973,6 +1324,7 @@ async function save() {
   saving.value = true;
   error.value = '';
   try {
+    assertUniqueRuleSlugs(configuredRuleSlugs());
     const value = await api.value.save({
       formats:        form.formats,
       overallRules:   form.overallRules,
@@ -1027,20 +1379,31 @@ async function preview() {
 watch([form, cardId], () => {
   void preview();
 }, { deep: true });
-watch(form, async () => {
+watch([form, comparisonExceptions], async () => {
   const formatRules = form.rules.filter((rule): rule is Rule => !('kind' in rule));
-  const ids = [...new Set([...form.overallRules, ...formatRules].flatMap(rule => conditionCardIds(rule.payload.condition)))];
+  const ids = [...new Set([
+    ...form.overallRules.flatMap(rule => conditionCardIds(rule.payload.condition)),
+    ...formatRules.flatMap(rule => conditionCardIds(rule.payload.condition)),
+    ...comparisonExceptions.value.flatMap(item => conditionCardIds(item.payload.condition)),
+  ])];
   const missing = ids.filter(id => !cardNames.value[id] && !pendingCardNames.has(id));
   if (missing.length === 0) {
     return;
   }
   missing.forEach(id => pendingCardNames.add(id));
   try {
-    const resolved = await props.resolve(missing);
-    cardNames.value = Object.fromEntries([
-      ...Object.entries(cardNames.value),
-      ...resolved.map(card => [card.cardId, card.nameZh ?? card.nameEn ?? card.cardId] as const),
-    ]);
+    const resolvedNames: Record<string, string> = {};
+    for (let offset = 0; offset < missing.length; offset += cardNameResolutionBatchSize) {
+      try {
+        const resolved = await props.resolve(missing.slice(offset, offset + cardNameResolutionBatchSize));
+        for (const card of resolved) {
+          resolvedNames[card.cardId] = card.nameZh ?? card.nameEn ?? card.cardId;
+        }
+      } catch {
+        // One failed lookup batch must not hide names resolved by the other batches.
+      }
+    }
+    cardNames.value = { ...cardNames.value, ...resolvedNames };
   } catch {
     // Rule editing remains available when name lookup fails.
   } finally {
