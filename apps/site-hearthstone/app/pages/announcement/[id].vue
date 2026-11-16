@@ -105,7 +105,7 @@
 <script setup lang="ts">
 import type { Locale } from '#model/hearthstone/schema/basic';
 import type { HearthstoneConfig } from '@tcg-cards/model/user-config';
-import { transformUpdate, type UpdateEntity, type UpdateSourceItem } from '~/utils/update-entity';
+import { buildUpdateCells, type UpdateEntity } from '~/utils/update-entity';
 
 interface AnnouncementSide {
   side:     string;
@@ -120,6 +120,7 @@ interface AnnouncementDetailItem {
   format:            string | null;
   group:             string | null;
   status:            string | null;
+  score?:            number | null;
   version:           number | null;
   cardId:            string | null;
   setId:             string | null;
@@ -187,16 +188,6 @@ const groupLabel = (group: string) => {
   return te(key) ? t(key) : group;
 };
 
-function buildCells(items: AnnouncementDetailItem[]): SectionCell[] {
-  const cardItems = items.filter(it => it.type === 'card_change' || it.type === 'card_update');
-  const textItems = items.filter(it => it.type !== 'card_change' && it.type !== 'card_update');
-  const entities = transformUpdate(cardItems as UpdateSourceItem[]);
-  return [
-    ...entities.map(entity => ({ entity, item: null })),
-    ...textItems.map(item => ({ entity: null, item })),
-  ];
-}
-
 function splitGroups(items: AnnouncementDetailItem[]): { ungrouped: AnnouncementDetailItem[], groups: GroupSection[] } {
   const ungrouped: AnnouncementDetailItem[] = [];
   const groups: GroupSection[] = [];
@@ -211,7 +202,7 @@ function splitGroups(items: AnnouncementDetailItem[]): { ungrouped: Announcement
     }
   }
   for (const [group, list] of byGroup) {
-    groups.push({ group, label: groupLabel(group), cells: buildCells(list) });
+    groups.push({ group, label: groupLabel(group), cells: buildUpdateCells(list) });
   }
   return { ungrouped, groups };
 }
@@ -231,13 +222,13 @@ const sections = computed<FormatSection[]>(() => {
   }
 
   const result: FormatSection[] = [];
-  const noFormat: FormatSection = { format: null, label: '', cells: buildCells(noFormatItems), groups: [], total: 0 };
+  const noFormat: FormatSection = { format: null, label: '', cells: buildUpdateCells(noFormatItems), groups: [], total: 0 };
   noFormat.total = noFormat.cells.length;
   result.push(noFormat);
 
   for (const [format, list] of byFormat) {
     const { ungrouped, groups } = splitGroups(list);
-    const cells = buildCells(ungrouped);
+    const cells = buildUpdateCells(ungrouped);
     result.push({
       format,
       label: formatLabel(format),

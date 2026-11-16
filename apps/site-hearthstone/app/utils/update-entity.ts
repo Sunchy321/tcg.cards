@@ -99,3 +99,21 @@ export function transformUpdate(items: UpdateSourceItem[]): UpdateEntity[] {
     return { id, type, name, status, updates };
   });
 }
+
+/** Groups card changes for display and keeps each scoring item intact. */
+export function buildUpdateCells<T extends UpdateSourceItem>(items: T[]) {
+  const groupedItems: T[] = [];
+  const individualItems: T[] = [];
+  for (const item of items) {
+    if (item.status !== 'score' && (item.type === 'card_change' || item.type === 'card_update')) {
+      groupedItems.push(item);
+    } else {
+      individualItems.push(item);
+    }
+  }
+
+  return [
+    ...transformUpdate(groupedItems).map(entity => ({ entity, item: null })),
+    ...individualItems.map(item => ({ entity: null, item })),
+  ];
+}

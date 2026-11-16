@@ -59,7 +59,7 @@
               <EntryWithStatus
                 v-for="row in collapseGroups(typeGroup.rows)"
                 :key="row.key"
-                :status="row.status"
+                :status="typeGroup.type === 'format_birth' || typeGroup.type === 'format_death' ? typeGroup.type : row.status"
                 :score="row.score"
                 class="rounded-xl px-3 py-3 text-sm ring-1 ring-gray-200/50 ring-inset dark:ring-gray-800/60"
               >

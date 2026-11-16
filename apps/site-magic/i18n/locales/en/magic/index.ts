@@ -6,6 +6,7 @@ export default {
   $full: 'Magic: The Gathering',
 
   changeStatus: {
+    unknown:             'Unknown status',
     banned_as_commander: 'Banned as Commander',
     banned_as_companion: 'Banned as Companion',
     banned_in_bo1:       'Banned in BO1',

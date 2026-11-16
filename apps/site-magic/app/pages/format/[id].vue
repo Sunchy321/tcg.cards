@@ -53,7 +53,7 @@
               <path
                 v-if="statusAreaPaths[s]"
                 :d="statusAreaPaths[s]"
-                :fill="statusColor(s)"
+                :fill="statusChartColor(s)"
                 fill-opacity="1"
               />
             </template>
@@ -80,7 +80,7 @@
         <!-- Legend -->
         <div class="flex flex-wrap gap-3 mt-3">
           <div v-for="s in banlistStatusOrder" :key="s" class="flex items-center gap-1.5">
-            <span class="w-3 h-3 rounded-sm inline-block" :style="{ background: statusColor(s) }" />
+            <span class="w-3 h-3 rounded-sm inline-block" :style="{ background: statusChartColor(s) }" />
             <span class="text-xs text-gray-500">{{ $t('magic.legality.' + s) }}</span>
           </div>
         </div>
@@ -234,6 +234,7 @@ import { last } from 'lodash-es';
 
 import type { Format } from '@tcg-cards/model/magic/schema/format';
 import type { Legality } from '@tcg-cards/model/magic/schema/announcement';
+import { statusChartColor } from '@tcg-cards/ui/app/utils/status-colors';
 
 import { birthday as magicBirthday, formatGroups as magicFormatGroups } from '#model/magic/schema/basic';
 
@@ -649,20 +650,6 @@ const toNextDate = () => {
 };
 
 // ── Chart ─────────────────────────────────────────────────────────────────────
-
-const statusColor = (s: Legality | string) => {
-  switch (s) {
-  case 'banned': return '#e64a19';
-  case 'banned_in_bo1': return '#ff7043';
-  case 'banned_as_commander': return '#ef5350';
-  case 'banned_as_companion': return '#d81b60';
-  case 'restricted': return '#fbc02d';
-  case 'suspended': return '#e64a19';
-  case 'unavailable': return '#9e9e9e';
-  case 'legal': return '#66bb6a';
-  default: return '#bdbdbd';
-  }
-};
 
 const parseDateMs = (d: string) => {
   const s = d.endsWith('*') ? d.slice(0, -1) : d;

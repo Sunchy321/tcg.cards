@@ -655,8 +655,8 @@ export default {
       bugged:              '数据异常',
       bugfix:              'Bug 修复',
       banned:              '禁止',
-      banned_in_card_pool: '卡池禁用',
-      banned_in_deck:      '卡组禁用',
+      banned_in_card_pool: '随机池禁用',
+      banned_in_deck:      '构筑禁用',
       legal:               '可用',
       unavailable:         '不可用',
       minor:               '部分可用',
@@ -852,12 +852,14 @@ export default {
     },
 
     legality: {
-      banned_in_card_pool: '牌池禁用',
+      unknown:             '未知状态',
+      score:               '计分',
+      banned_in_card_pool: '随机池禁用',
       banned_in_deck:      '构筑禁用',
       legal:               '合法',
       banned:              '禁止',
-      derived:             '衍生',
-      minor:               '轻微调整',
+      derived:             '可派生',
+      minor:               '部分可用',
       restricted:          '限制',
       wild:                '狂野',
       unavailable:         '不可用',
@@ -865,6 +867,7 @@ export default {
 
     legalityDisplay: {
       allFormats: '所有赛制',
+      score:      '{n}分',
     },
 
     set: {

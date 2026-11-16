@@ -852,6 +852,8 @@ export default {
     },
 
     legality: {
+      unknown:             'Unknown status',
+      score:               'Score',
       banned_in_card_pool: 'Banned in Card Pool',
       banned_in_deck:      'Banned in Deck',
       legal:               'Legal',
@@ -865,6 +867,7 @@ export default {
 
     legalityDisplay: {
       allFormats: 'All formats',
+      score:      'Score {n}',
     },
 
     set: {

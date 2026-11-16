@@ -256,26 +256,7 @@
   padding: 0.5rem 0.75rem;
   font-size: 0.875rem;
   font-weight: 500;
-}
-
-.hs-legality-row--available {
-  background: rgb(220 252 231);
-  color: rgb(22 101 52);
-}
-
-.hs-legality-row--unavailable {
-  background: rgb(254 226 226);
-  color: rgb(153 27 27);
-}
-
-.dark .hs-legality-row--available {
-  background: rgb(20 83 45 / 0.35);
-  color: rgb(134 239 172);
-}
-
-.dark .hs-legality-row--unavailable {
-  background: rgb(127 29 29 / 0.35);
-  color: rgb(252 165 165);
+  background: var(--color-hs-surface-panel);
 }
 
 .hs-artist-link {

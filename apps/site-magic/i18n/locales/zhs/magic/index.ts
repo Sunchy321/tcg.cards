@@ -6,6 +6,7 @@ export default {
   $full: '万智牌',
 
   changeStatus: {
+    unknown:             '未知状态',
     banned_as_commander: '指挥官禁用',
     banned_as_companion: '行侣禁用',
     banned_in_bo1:       'BO1禁用',

@@ -154,15 +154,16 @@
             <div
               v-for="[fmt, legalityStatus] in legalityEntries"
               :key="fmt"
-              class="hs-legality-row"
-              :class="legalityStatus === 'legal' ? 'hs-legality-row--available' : 'hs-legality-row--unavailable'"
+              class="hs-legality-row scheme-light dark:scheme-dark"
+              :style="legalityRowStyle(legalityStatus)"
             >
               <span class="truncate min-w-0">
                 {{ fmt === 'all-formats' ? $t('hearthstone.legalityDisplay.allFormats') : ($te(`hearthstone.format.${fmt}`) ? $t(`hearthstone.format.${fmt}`) : fmt) }}
               </span>
-              <span
-                class="font-medium shrink-0 text-xs"
-              >{{ $t(`hearthstone.legality.${legalityStatus}`) }}</span>
+              <span class="inline-flex shrink-0 items-center gap-1 font-medium text-xs">
+                <StatusIcon :status="legalityStatus" />
+                {{ $te(`hearthstone.legality.${legalityStatus}`) ? $t(`hearthstone.legality.${legalityStatus}`) : $t('hearthstone.legality.unknown') }}
+              </span>
             </div>
           </div>
 
@@ -360,6 +361,7 @@ import { last } from 'lodash-es';
 
 import type { Locale } from '#model/hearthstone/schema/basic';
 import type { CardProfile } from '@tcg-cards/model/hearthstone/schema/card';
+import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
 import type { Patch } from '#model/hearthstone/schema/patch';
 import { TAG_ID } from '#model/hearthstone/constant/tag';
 import type { ImageVariant } from '#model/hearthstone/schema/data/image';
@@ -638,6 +640,16 @@ const legalityEntries = computed(() =>
     ? [['all-formats', data.value.legalities] as const]
     : Object.entries(data.value?.legalities ?? {}),
 );
+const bannedLegalities = new Set(['banned', 'banned_in_card_pool', 'banned_in_deck']);
+
+/** Applies the shared emphasis colors to legal and banned card rows. */
+function legalityRowStyle(status: string) {
+  if (status !== 'legal' && !bannedLegalities.has(status)) {
+    return undefined;
+  }
+  const { ink, tint } = statusColors(status);
+  return { color: ink, backgroundColor: tint };
+}
 
 // Set
 

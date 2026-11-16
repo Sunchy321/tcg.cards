@@ -116,7 +116,7 @@
           class="min-w-0 truncate"
         />
         <span v-else class="min-w-0 truncate font-medium">{{ displayText }}</span>
-        <TypeBadge v-if="item.status" :type="item.type" :status="item.status" size="xs" class="shrink-0" />
+        <TypeBadge v-if="hasItemBadge" :type="item.type" :status="item.status" :score="item.score" size="xs" class="shrink-0" />
       </div>
 
       <div v-else class="flex flex-col items-center">
@@ -135,7 +135,7 @@
         </div>
         <div class="mt-1 flex min-w-0 items-center gap-1.5">
           <span class="truncate text-sm font-medium">{{ displayText }}</span>
-          <TypeBadge v-if="item.status" :type="item.type" :status="item.status" size="xs" class="shrink-0" />
+          <TypeBadge v-if="hasItemBadge" :type="item.type" :status="item.status" :score="item.score" size="xs" class="shrink-0" />
         </div>
       </div>
     </template>
@@ -153,17 +153,19 @@ interface CellSide {
 }
 
 interface CellItem {
-  id:        string;
-  type:      string;
-  format?:   string | null;
-  status?:   string | null;
-  version?:  number | null;
-  cardId?:   string | null;
-  setId?:    string | null;
-  ruleId?:   string | null;
-  images?:   CellSide[];
-  cardName?: string | null;
-  setName?:  string | null;
+  id:                string;
+  type:              string;
+  format?:           string | null;
+  status?:           string | null;
+  score?:            number | null;
+  version?:          number | null;
+  cardId?:           string | null;
+  setId?:            string | null;
+  ruleId?:           string | null;
+  images?:           CellSide[];
+  cardName?:         string | null;
+  setName?:          string | null;
+  relatedCardNames?: string[];
 }
 
 const props = withDefaults(defineProps<{
@@ -184,6 +186,8 @@ const { t, te } = useI18n();
 const version = computed(() => props.item?.version ?? 0);
 
 const hasImages = computed(() => (props.item?.images?.length ?? 0) > 0);
+const hasItemBadge = computed(() => Boolean(props.item?.status)
+  || props.item?.type === 'format_birth' || props.item?.type === 'format_death');
 
 const sideOf = (side: string) => props.item?.images?.find(s => s.side === side) ?? null;
 
@@ -215,7 +219,9 @@ const displayText = computed(() => {
   if (it.type === 'format_birth' || it.type === 'format_death') {
     return it.format ? formatLabel(it.format) : it.format ?? '';
   }
-  return it.cardName ?? it.cardId ?? it.type;
+  const related = it.relatedCardNames?.length ? it.relatedCardNames.join(', ') : undefined;
+  const typeKey = `hearthstone.changeType.${it.type}`;
+  return it.cardName ?? it.cardId ?? related ?? (te(typeKey) ? t(typeKey) : '');
 });
 </script>
 

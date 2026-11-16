@@ -95,7 +95,7 @@
 import type { Locale } from '#model/hearthstone/schema/basic';
 import { formats } from '#model/hearthstone/schema/basic';
 import type { HearthstoneConfig } from '@tcg-cards/model/user-config';
-import { transformUpdate, type UpdateEntity, type UpdateSourceItem } from '~/utils/update-entity';
+import { buildUpdateCells, type UpdateEntity } from '~/utils/update-entity';
 
 interface TimelineItem {
   id:                string;
@@ -104,6 +104,7 @@ interface TimelineItem {
   format:            string | null;
   group:             string | null;
   status:            string | null;
+  score?:            number | null;
   version:           number | null;
   cardId:            string | null;
   setId:             string | null;
@@ -206,16 +207,6 @@ function cycleLayout() {
 
 // ── Announcement blocks ───────────────────────────────────────────────────────
 
-function buildCells(items: TimelineItem[]): TimelineCell[] {
-  const cardItems = items.filter(it => it.type === 'card_change' || it.type === 'card_update');
-  const textItems = items.filter(it => it.type !== 'card_change' && it.type !== 'card_update');
-  const entities = transformUpdate(cardItems as UpdateSourceItem[]);
-  return [
-    ...entities.map(entity => ({ entity, item: null })),
-    ...textItems.map(item => ({ entity: null, item })),
-  ];
-}
-
 function splitGroups(items: TimelineItem[]): { ungrouped: TimelineItem[], groups: TimelineGroup[] } {
   const ungrouped: TimelineItem[] = [];
   const byGroup = new Map<string, TimelineItem[]>();
@@ -231,7 +222,7 @@ function splitGroups(items: TimelineItem[]): { ungrouped: TimelineItem[], groups
   const groups = [...byGroup.entries()].map(([group, list]) => ({
     group,
     label: groupLabel(group),
-    cells: buildCells(list),
+    cells: buildUpdateCells(list),
   }));
   return { ungrouped, groups };
 }
@@ -252,7 +243,7 @@ const announcementGroups = computed<AnnouncementBlock[]>(() => {
         name:           list[0]?.name ?? null,
         source:         list[0]?.source ?? null,
         link:           list[0]?.link ?? null,
-        ungrouped:      buildCells(ungrouped),
+        ungrouped:      buildUpdateCells(ungrouped),
         groups,
       };
     })
