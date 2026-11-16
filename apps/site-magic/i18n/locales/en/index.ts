@@ -33,6 +33,7 @@ export default {
     'sa':  'Sanskrit',
     'ph':  'Phyrexian',
     'dw':  'Dwarvish',
+    'tlh': 'Klingon',
 
     'en:asia': 'English (Asia)',
     'zhs:pro': 'Simplified Chinese (YGOPro)',
