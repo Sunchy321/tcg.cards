@@ -2,7 +2,6 @@ import { changeStatusByType } from '@tcg-cards/model/magic/schema/announcement';
 
 import { banlistSourceOrder, banlistStatusOrder } from './data/banlist-order';
 import { magicEternalFormats, magicFormatKeywordMap, magicRotatingFormats } from './data/format-keywords';
-import { magicSeedingSetTypes } from './data/set-seeding';
 import { cloneSourceFormats, isSentinelCardId, resolveFormats } from './projection';
 
 /** A format row the replay needs: identity plus its validity window. */
@@ -12,10 +11,9 @@ export interface ApplyFormatInput {
   deathdate: string | null;
 }
 
-/** A set row the seeding needs. */
+/** A set row used to resolve card entry dates. */
 export interface ApplySetInput {
   setId:       string;
-  type:        string;
   releaseDate: string | null;
 }
 
@@ -112,7 +110,6 @@ export interface ApplyResult {
 
 const rotatingFormats = new Set<string>(magicRotatingFormats);
 const eternalFormats = new Set<string>(magicEternalFormats);
-const seedingSetTypes = new Set<string>(magicSeedingSetTypes);
 
 interface FormatState {
   sets:     string[] | null;
@@ -145,8 +142,8 @@ export function pauperEligible(meta: ApplyCardMeta | undefined, formatId: string
 
 /**
  * Rebuilds everything derivable from the announcement stream (ADR-0017):
- * seed each format's set rotation from set release data, replay every
- * announcement chronologically inside its birthday/deathdate window —
+ * start each rotating format's set pool empty, replay every announcement
+ * chronologically inside its birthday/deathdate window —
  * maintaining rotation, banlists, and armed sentinel group bans — and produce
  * both the new format states and every item's projection. Persisting is the
  * caller's job. Data problems collect into warnings instead of aborting.
@@ -171,21 +168,11 @@ export function runApply(input: ApplyInput): ApplyResult {
 
   const state = new Map<string, FormatState>();
   for (const format of input.formats) {
-    if (rotatingFormats.has(format.formatId)) {
-      // A dead format stops taking sets at its deathdate; pre-birthday sets all entered at birth.
-      const seeded = input.sets
-        .filter(s => seedingSetTypes.has(s.type) && s.releaseDate != null && s.releaseDate <= input.today)
-        .filter(s => format.deathdate == null || (s.releaseDate != null && s.releaseDate <= format.deathdate))
-        .sort((a, b) => a.releaseDate! < b.releaseDate! ? -1 : a.releaseDate! > b.releaseDate! ? 1 : a.setId < b.setId ? -1 : 1)
-        .map(s => s.setId);
-      state.set(format.formatId, { sets: seeded, banlist: new Map(), watchers: new Map() });
-    } else {
-      state.set(format.formatId, {
-        sets:     eternalFormats.has(format.formatId) ? null : [],
-        banlist:  new Map(),
-        watchers: new Map(),
-      });
-    }
+    state.set(format.formatId, {
+      sets:     eternalFormats.has(format.formatId) ? null : [],
+      banlist:  new Map(),
+      watchers: new Map(),
+    });
   }
   const formatWindow = new Map(input.formats.map(f => [f.formatId, f]));
   /** Checks format lifetime and excludes implicit set rotation from eternal formats. */
@@ -388,7 +375,8 @@ export function runApply(input: ApplyInput): ApplyResult {
   const formats = input.formats.map(f => {
     const fs = state.get(f.formatId)!;
     let sets = fs.sets;
-    if (eternalFormats.has(f.formatId) || (sets != null && sets.length === 0)) {
+    // An empty tracked pool means no sets are legal; null means the format does not track set membership.
+    if (eternalFormats.has(f.formatId) || (sets != null && sets.length === 0 && !rotatingFormats.has(f.formatId))) {
       sets = null;
     }
     const banlist = [...fs.banlist.values()].sort((a, b) => {

@@ -482,7 +482,7 @@ async function writeMagicChanges(database: LocalDb, run: LegalityRun, calculatio
         ${change.version}::text,
         ${change.set}::text,
         ${change.number}::text,
-        ${change.lang}::text,
+        ${change.lang}::magic.locale,
         ${change.source}::text,
         ${JSON.stringify(change.legalities)}::jsonb
       )`), sql`, `);

@@ -9,6 +9,18 @@ export type Result = {
   fallbackFormats: string[];
 };
 
+/** Identifies the rule source that produced one calculated status. */
+export type RuleMatch = {
+  source: 'overall' | 'format' | 'announcement' | 'default';
+  slug:   string;
+};
+
+/** Rule matches collected for an explainable single-card calculation. */
+export type RuleMatchTrace = {
+  overall: RuleMatch | null;
+  formats: Record<string, RuleMatch>;
+};
+
 /** A print's overall state or selected-format states. */
 export type PrintLegalities = string | Record<string, string>;
 
@@ -61,6 +73,21 @@ export function computeCard(
   return computeCardValidated(game, cardId, validated, facts, formatFactsForFormat, options);
 }
 
+/** Calculates a card and records the rule source selected for its overall or format statuses. */
+export function computeCardWithRuleTrace(
+  game: Game,
+  cardId: string,
+  config: Config,
+  availableFormats: string[],
+  facts: Facts = { card: {}, prints: [] },
+  options: LegalityCalculatorOptions = {},
+): Result & { ruleMatchTrace: RuleMatchTrace } {
+  const validated = parseConfig(config, game, availableFormats);
+  const ruleMatchTrace: RuleMatchTrace = { overall: null, formats: {} };
+  const result = computeCardValidated(game, cardId, validated, facts, undefined, options, ruleMatchTrace);
+  return { ...result, ruleMatchTrace };
+}
+
 /** Evaluates card-wide rules with original facts and format rules with eligibility facts. */
 function computeCardValidated(
   game: Game,
@@ -69,6 +96,7 @@ function computeCardValidated(
   facts: Facts,
   formatFactsForFormat?: (format: string) => Facts,
   options: LegalityCalculatorOptions = {},
+  ruleMatchTrace?: RuleMatchTrace,
 ): Result {
   const cardFacts = { ...facts, card: { ...facts.card, id: cardId } };
   const legalities: Record<string, string> = {};
@@ -76,6 +104,10 @@ function computeCardValidated(
   const overallRule = validated.overallRules.find(rule =>
     (rule.cardIds.length === 0 || rule.cardIds.includes(cardId))
     && (!rule.payload.condition || evaluateCondition(rule.payload.condition, cardFacts)));
+
+  if (ruleMatchTrace != null) {
+    ruleMatchTrace.overall = overallRule == null ? null : { source: 'overall', slug: overallRule.slug };
+  }
 
   if (overallRule) {
     return { legalities: overallRule.status, fallbackFormats };
@@ -119,12 +151,21 @@ function computeCardValidated(
     });
 
     if (!match) {
-      formatStatuses[format] = 'legal';
+      formatStatuses[format] = 'unavailable';
       fallbackFormats.push(format);
+      if (ruleMatchTrace != null) {
+        ruleMatchTrace.formats[format] = { source: 'default', slug: 'default' };
+      }
     } else if ('kind' in match) {
       formatStatuses[format] = facts.formatBanlist![format]![cardId]!;
+      if (ruleMatchTrace != null) {
+        ruleMatchTrace.formats[format] = { source: 'announcement', slug: match.slug };
+      }
     } else {
       formatStatuses[format] = match.status;
+      if (ruleMatchTrace != null) {
+        ruleMatchTrace.formats[format] = { source: 'format', slug: match.slug };
+      }
     }
 
     calculating.delete(format);
@@ -198,6 +239,23 @@ export function computeCardWithPrintRules(
   return computeCardWithValidatedPrintRules(game, cardId, validatedConfig, facts, validatedPrintRules, options);
 }
 
+/** Calculates Magic card and print statuses while recording the selected card-rule source. */
+export function computeCardWithPrintRulesAndRuleTrace(
+  game: Game,
+  cardId: string,
+  config: Config,
+  availableFormats: string[],
+  facts: Facts,
+  printRules: PrintRule[],
+  options: LegalityCalculatorOptions = {},
+): Result & { printLegalities: PrintLegalities[], ruleMatchTrace: RuleMatchTrace } {
+  const validatedConfig = parseConfig(config, game, availableFormats);
+  const validatedPrintRules = parsePrintRules(printRules, game, availableFormats);
+  const ruleMatchTrace: RuleMatchTrace = { overall: null, formats: {} };
+  const result = computeCardWithValidatedPrintRules(game, cardId, validatedConfig, facts, validatedPrintRules, options, ruleMatchTrace);
+  return { ...result, ruleMatchTrace };
+}
+
 /** Computes print restrictions before evaluating card rules against eligible prints. */
 function computeCardWithValidatedPrintRules(
   game: Game,
@@ -206,6 +264,7 @@ function computeCardWithValidatedPrintRules(
   facts: Facts,
   validatedPrintRules: PrintRule[],
   options: LegalityCalculatorOptions = {},
+  ruleMatchTrace?: RuleMatchTrace,
 ): Result & { printLegalities: PrintLegalities[] } {
   const printLegalities = computePrintLegalitiesValidated(validatedPrintRules, facts.prints, validatedConfig.formats);
   const formatFacts = (format: string): Facts => ({
@@ -219,7 +278,7 @@ function computeCardWithValidatedPrintRules(
   });
 
   return {
-    ...computeCardValidated(game, cardId, validatedConfig, facts, formatFacts, options),
+    ...computeCardValidated(game, cardId, validatedConfig, facts, formatFacts, options, ruleMatchTrace),
     printLegalities,
   };
 }

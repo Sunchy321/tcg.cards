@@ -12,7 +12,7 @@ import { config, formatKeywordList, pennyDreadfulNotListedRuleId, payload, print
 import type { Config, FormatKeyword, Game } from '@tcg-cards/model/legality/config';
 import { parseConfig, parsePrintRules } from '@tcg-cards/shared/legality/config';
 import { formats as magicFormatIds } from '@tcg-cards/model/magic/schema/basic';
-import { computeCard, computeCardWithPrintRules } from '@tcg-cards/shared/legality/compute';
+import { computeCardWithPrintRulesAndRuleTrace, computeCardWithRuleTrace } from '@tcg-cards/shared/legality/compute';
 import { fields } from '@tcg-cards/model/legality/condition';
 import type { Condition, Facts } from '@tcg-cards/model/legality/condition';
 import { conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
@@ -32,6 +32,15 @@ const formatScopeContent = z.strictObject({
   formats: z.array(z.string().min(1)),
 });
 const formatScopeInput = formatScopeContent;
+
+const previewRuleMatch = z.strictObject({
+  source: z.enum(['overall', 'format', 'announcement', 'default']),
+  slug:   z.string(),
+});
+const previewRuleMatchTrace = z.strictObject({
+  overall: previewRuleMatch.nullable(),
+  formats: z.record(z.string(), previewRuleMatch),
+});
 
 const overallRuleContent = z.strictObject({
   position: z.number().int().nonnegative(),
@@ -677,6 +686,7 @@ export function createLegalityRouter(game: Game) {
     })).output(z.strictObject({
       legalities:      z.union([z.string(), z.record(z.string(), z.string())]),
       fallbackFormats: z.array(z.string()),
+      ruleMatchTrace:  previewRuleMatchTrace,
       pennyList:       z.strictObject({ fileName: z.string(), unmatchedCount: z.number().int().nonnegative() }).nullable().optional(),
       prints:          z.array(z.strictObject({
         set:        z.string(),
@@ -711,7 +721,7 @@ export function createLegalityRouter(game: Game) {
         facts.formatSets = Object.fromEntries(formatRows.map(row => [row.formatId, row.sets]));
       }
       if (game === 'magic') {
-        const result = computeCardWithPrintRules(
+        const result = computeCardWithPrintRulesAndRuleTrace(
           game,
           input.cardId,
           validatedConfig,
@@ -730,12 +740,17 @@ export function createLegalityRouter(game: Game) {
         return {
           legalities:      result.legalities,
           fallbackFormats: result.fallbackFormats,
+          ruleMatchTrace:  result.ruleMatchTrace,
           pennyList:       pennySnapshot ? { fileName: pennySnapshot.fileName, unmatchedCount: pennySnapshot.unmatchedCount } : null,
           prints,
         };
       }
 
-      return { ...computeCard(game, input.cardId, validatedConfig, availableFormats, facts), pennyList: null, prints: [] };
+      return {
+        ...computeCardWithRuleTrace(game, input.cardId, validatedConfig, availableFormats, facts),
+        pennyList: null,
+        prints:    [],
+      };
     }),
   };
 }

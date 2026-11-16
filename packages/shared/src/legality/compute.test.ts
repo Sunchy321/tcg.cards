@@ -48,7 +48,7 @@ function cases(game: Game, extension: string) {
 
     test('omits unselected formats and reports fixed fallback', () => {
       expect(computeCard(game, 'card-a', { ...config, rules: [] }, formats)).toEqual({
-        legalities:      { standard: 'legal' },
+        legalities:      { standard: 'unavailable' },
         fallbackFormats: ['standard'],
       });
     });
@@ -69,7 +69,7 @@ function cases(game: Game, extension: string) {
       const result = computeCard(game, 'card-a', config, formats);
       expect(result).toEqual({ legalities: { standard: 'legal' }, fallbackFormats: [] });
       expect(computeCard(game, 'card-a', { ...config, formats: ['standard', 'wild'] }, formats)).toEqual({
-        legalities:      { standard: 'legal', wild: 'legal' },
+        legalities:      { standard: 'legal', wild: 'unavailable' },
         fallbackFormats: ['wild'],
       });
     });
@@ -110,7 +110,7 @@ describe('announcement format rule', () => {
     const grouped = { ...config, rules: [announcement] };
     const groupedFacts = { card: {}, prints: [], formatBanlist: { standard: { '#group': 'banned' } } };
     expect(computeCard('magic', 'card-a', grouped, formats, groupedFacts)).toEqual({
-      legalities:      { standard: 'legal' },
+      legalities:      { standard: 'unavailable' },
       fallbackFormats: ['standard'],
     });
   });
@@ -269,7 +269,7 @@ describe('Magic print availability', () => {
     }, [{ id: second, slug: 'second', mode: 'overall', payload: {} }]);
 
     expect(result.printLegalities).toEqual(['unavailable', 'unavailable']);
-    expect(result.legalities).toEqual({ pauper: 'legal', commander: 'legal' });
+    expect(result.legalities).toEqual({ pauper: 'unavailable', commander: 'unavailable' });
     expect(result.fallbackFormats).toEqual(['pauper', 'commander']);
   });
 
@@ -300,7 +300,7 @@ describe('Magic print availability', () => {
     }, formats, { card: {}, prints: [] }, [{ id: second, slug: 'second', mode: 'overall', payload: {} }]);
 
     expect(result.printLegalities).toEqual([]);
-    expect(result.legalities).toEqual({ pauper: 'legal' });
+    expect(result.legalities).toEqual({ pauper: 'unavailable' });
     expect(result.fallbackFormats).toEqual(['pauper']);
   });
 

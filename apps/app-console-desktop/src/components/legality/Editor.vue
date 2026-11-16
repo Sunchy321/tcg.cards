@@ -101,6 +101,18 @@
           :description="`本次使用 ${bulkReport.pennyList.fileName}，有 ${bulkReport.pennyList.unmatchedCount.toLocaleString()} 个名称未匹配。`"
         />
 
+        <div v-if="hasBulkReportItems" class="grid gap-3 border-t border-default pt-4 sm:grid-cols-2 xl:grid-cols-3">
+          <UFormField label="赛制">
+            <USelect v-model="reportFormatFilter" :items="reportFormatFilterOptions" value-key="value" aria-label="按赛制筛选报告" size="sm" class="w-full" />
+          </UFormField>
+          <UFormField v-if="game === 'magic' && hasComparisonDifferences" label="本站状态">
+            <USelect v-model="reportComputedStatusFilter" :items="reportComputedStatusFilterOptions" value-key="value" aria-label="按本站状态筛选差异" size="sm" class="w-full" />
+          </UFormField>
+          <UFormField v-if="game === 'magic' && hasComparisonDifferences" label="Scryfall 状态">
+            <USelect v-model="reportScryfallStatusFilter" :items="reportScryfallStatusFilterOptions" value-key="value" aria-label="按 Scryfall 状态筛选差异" size="sm" class="w-full" />
+          </UFormField>
+        </div>
+
         <section v-if="game === 'magic' && bulkReport.comparison" class="space-y-3 border-t border-default pt-4">
           <div>
             <h3 class="font-semibold">本地 Scryfall 对照</h3>
@@ -133,7 +145,7 @@
             v-if="bulkReport.comparison.unresolved.length > 0"
             color="error"
             variant="soft"
-            title="仍有差异需要处理"
+            title="本次计算仍有差异需要处理"
             :description="`${bulkReport.comparison.unresolved.length.toLocaleString()} 项状态不一致且没有匹配的例外。本站仍保存计算结果。`"
           />
           <UAlert
@@ -151,30 +163,54 @@
             description="先选择参与计算的赛制，再运行全量计算。"
           />
 
-          <div v-if="bulkReport.comparison.unresolved.length > 0" class="max-h-80 divide-y divide-default overflow-y-auto rounded-lg border border-default">
-            <div
-              v-for="difference in bulkReport.comparison.unresolved"
-              :key="`${difference.cardId}:${difference.formatId}`"
-              class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"
-            >
-              <div class="min-w-48 flex-1">
-                <div class="font-medium">{{ difference.cardName }}</div>
-                <div class="text-muted">{{ difference.formatName }} · 本站 {{ statusName(difference.computedStatus) }} · Scryfall {{ statusName(difference.scryfallStatus) }}</div>
+          <div v-if="bulkReport.comparison.unresolved.length > 0" class="space-y-2">
+            <p v-if="unresolvedRows.length === 0" class="rounded-lg border border-dashed border-default px-3 py-4 text-center text-sm text-muted">当前筛选条件下没有待处理差异。</p>
+            <div v-else class="max-h-80 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+              <div
+                v-for="difference in unresolvedPage.rows"
+                :key="`${difference.cardId}:${difference.formatId}`"
+                class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"
+              >
+                <div class="min-w-48 flex-1">
+                  <div class="font-medium">{{ difference.cardName }}</div>
+                  <div class="text-muted">{{ difference.formatName }} · 本站 {{ statusName(difference.computedStatus) }} · Scryfall {{ statusName(difference.scryfallStatus) }}</div>
+                </div>
+                <div class="flex gap-2">
+                  <UButton label="单卡试算" icon="i-lucide-flask-conical" color="neutral" variant="soft" size="xs" @click="openTrialForCard(difference.cardId)" />
+                  <UButton label="添加例外" icon="i-lucide-plus" color="neutral" variant="soft" size="xs" @click="addExceptionForDifference(difference)" />
+                </div>
               </div>
-              <UButton label="添加例外" icon="i-lucide-plus" color="neutral" variant="soft" size="xs" @click="addExceptionForDifference(difference)" />
+            </div>
+            <div v-if="unresolvedRows.length > 0" class="flex items-center justify-between text-sm">
+              <span class="text-muted">共 {{ unresolvedRows.length.toLocaleString() }} 条<span v-if="unresolvedRows.length > reportPageSize"> · 第 {{ unresolvedPage.page }} / {{ unresolvedPage.pageCount }} 页</span></span>
+              <div class="flex gap-2">
+                <UButton v-if="unresolvedRows.length > reportPageSize" label="上一页" size="xs" color="neutral" variant="soft" :disabled="unresolvedPage.page <= 1" @click="unresolvedPageNumber--" />
+                <UButton v-if="unresolvedRows.length > reportPageSize" label="下一页" size="xs" color="neutral" variant="soft" :disabled="unresolvedPage.page >= unresolvedPage.pageCount" @click="unresolvedPageNumber++" />
+              </div>
             </div>
           </div>
 
           <div v-if="bulkReport.comparison.explained.length > 0" class="space-y-2">
             <h4 class="text-sm font-medium">已说明的差异</h4>
-            <div class="max-h-64 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+            <p v-if="explainedRows.length === 0" class="rounded-lg border border-dashed border-default px-3 py-4 text-center text-sm text-muted">当前筛选条件下没有已说明的差异。</p>
+            <div v-else class="max-h-64 divide-y divide-default overflow-y-auto rounded-lg border border-default">
               <div
-                v-for="difference in bulkReport.comparison.explained"
+                v-for="difference in explainedPage.rows"
                 :key="`${difference.cardId}:${difference.formatId}`"
-                class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                class="flex flex-wrap items-center justify-between gap-3 px-3 py-2 text-sm"
               >
-                <span class="font-medium">{{ difference.cardName }}</span>
-                <span class="text-muted">{{ difference.formatName }} · 本站 {{ statusName(difference.computedStatus) }} · Scryfall {{ statusName(difference.scryfallStatus) }}</span>
+                <div class="min-w-48 flex-1">
+                  <div class="font-medium">{{ difference.cardName }}</div>
+                  <div class="text-muted">{{ difference.formatName }} · 本站 {{ statusName(difference.computedStatus) }} · Scryfall {{ statusName(difference.scryfallStatus) }}</div>
+                </div>
+                <UButton label="单卡试算" icon="i-lucide-flask-conical" color="neutral" variant="soft" size="xs" @click="openTrialForCard(difference.cardId)" />
+              </div>
+            </div>
+            <div v-if="explainedRows.length > 0" class="flex items-center justify-between text-sm">
+              <span class="text-muted">共 {{ explainedRows.length.toLocaleString() }} 条<span v-if="explainedRows.length > reportPageSize"> · 第 {{ explainedPage.page }} / {{ explainedPage.pageCount }} 页</span></span>
+              <div class="flex gap-2">
+                <UButton v-if="explainedRows.length > reportPageSize" label="上一页" size="xs" color="neutral" variant="soft" :disabled="explainedPage.page <= 1" @click="explainedPageNumber--" />
+                <UButton v-if="explainedRows.length > reportPageSize" label="下一页" size="xs" color="neutral" variant="soft" :disabled="explainedPage.page >= explainedPage.pageCount" @click="explainedPageNumber++" />
               </div>
             </div>
           </div>
@@ -185,18 +221,31 @@
           color="warning"
           variant="soft"
           title="部分卡牌采用了默认状态"
-          :description="`以下 ${bulkReport.fallbackWarnings.length.toLocaleString()} 项没有命中已配置规则，结果按合法处理。`"
+          :description="`本次计算中有 ${bulkReport.fallbackWarnings.length.toLocaleString()} 项没有命中已配置规则，结果标为不可用。`"
         />
         <p v-else class="text-sm text-muted">所有已计算赛制都命中了已配置规则。</p>
 
-        <div v-if="bulkReport.fallbackWarnings.length > 0" class="max-h-80 divide-y divide-default overflow-y-auto rounded-lg border border-default">
-          <div
-            v-for="warning in bulkReport.fallbackWarnings"
-            :key="`${warning.cardId}:${warning.formatId}`"
-            class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
-          >
-            <span class="font-medium">{{ warning.cardName }}</span>
-            <span class="text-muted">{{ warning.formatName }}</span>
+        <div v-if="bulkReport.fallbackWarnings.length > 0" class="space-y-2">
+          <p v-if="fallbackRows.length === 0" class="rounded-lg border border-dashed border-default px-3 py-4 text-center text-sm text-muted">当前筛选条件下没有兜底警告。</p>
+          <div v-else class="max-h-80 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+            <div
+              v-for="warning in fallbackPage.rows"
+              :key="`${warning.cardId}:${warning.formatId}`"
+              class="flex flex-wrap items-center justify-between gap-3 px-3 py-2 text-sm"
+            >
+              <div class="min-w-48 flex-1">
+                <div class="font-medium">{{ warning.cardName }}</div>
+                <div class="text-muted">{{ warning.formatName }}</div>
+              </div>
+              <UButton label="单卡试算" icon="i-lucide-flask-conical" color="neutral" variant="soft" size="xs" @click="openTrialForCard(warning.cardId)" />
+            </div>
+          </div>
+          <div v-if="fallbackRows.length > 0" class="flex items-center justify-between text-sm">
+            <span class="text-muted">共 {{ fallbackRows.length.toLocaleString() }} 条<span v-if="fallbackRows.length > reportPageSize"> · 第 {{ fallbackPage.page }} / {{ fallbackPage.pageCount }} 页</span></span>
+            <div class="flex gap-2">
+              <UButton v-if="fallbackRows.length > reportPageSize" label="上一页" size="xs" color="neutral" variant="soft" :disabled="fallbackPage.page <= 1" @click="fallbackPageNumber--" />
+              <UButton v-if="fallbackRows.length > reportPageSize" label="下一页" size="xs" color="neutral" variant="soft" :disabled="fallbackPage.page >= fallbackPage.pageCount" @click="fallbackPageNumber++" />
+            </div>
           </div>
         </div>
 
@@ -342,8 +391,8 @@
               </div>
               <UBadge label="默认" color="neutral" variant="soft" size="sm" />
               <div class="flex min-w-0 flex-1 items-center gap-3">
-                <p class="min-w-0 flex-1 text-sm text-muted">固定结果；没有规则命中时使用。</p>
-                <USelect model-value="legal" :items="statusOptions" value-key="value" aria-label="默认结果状态" size="sm" class="w-36 shrink-0" disabled />
+                <p class="min-w-0 flex-1 text-sm text-muted">没有规则适用时，结果标为不可用。</p>
+                <USelect model-value="unavailable" :items="statusOptions" value-key="value" aria-label="默认结果状态" size="sm" class="w-36 shrink-0" disabled />
               </div>
             </div>
           </div>
@@ -562,11 +611,27 @@
             />
             <div v-if="typeof result.legalities === 'string'" class="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
               <span>卡牌状态</span>
-              <UBadge :label="`整体 · ${statusName(result.legalities)}`" :color="statusColor(result.legalities)" variant="soft" />
+              <span class="flex flex-wrap items-center justify-end gap-2">
+                <UBadge :label="`整体 · ${statusName(result.legalities)}`" :color="statusColor(result.legalities)" variant="soft" />
+                <span class="text-xs text-muted">{{ previewRuleLabel(result.ruleMatchTrace.overall) }}</span>
+              </span>
             </div>
             <div v-else class="flex items-center justify-between gap-2 rounded-lg border border-default px-3 py-2 text-sm">
               <span>卡牌状态</span>
               <span class="text-muted">按赛制计算</span>
+            </div>
+            <div v-if="typeof result.legalities !== 'string'" class="space-y-1.5">
+              <div v-for="(status, formatId) in result.legalities" :key="formatId" class="flex items-center justify-between gap-3 rounded-lg border border-default px-3 py-2 text-sm">
+                <span class="min-w-0">
+                  <span class="block">{{ formatName(formatId) }}</span>
+                  <span class="block text-xs text-muted">{{ previewRuleLabel(result.ruleMatchTrace.formats[String(formatId)]) }}</span>
+                </span>
+                <span class="flex items-center gap-2">
+                  <UBadge :label="statusName(status)" :color="status === 'legal' ? 'success' : status === 'unavailable' ? 'neutral' : 'warning'" variant="soft" />
+                  <UIcon v-if="result.fallbackFormats.includes(String(formatId))" name="i-lucide-triangle-alert" class="text-amber-600" title="没有规则命中" />
+                </span>
+              </div>
+              <p v-if="Object.keys(result.legalities).length === 0" class="text-sm text-muted">请先选择参与计算的赛制。</p>
             </div>
             <div v-if="game === 'magic'" class="space-y-2 border-t border-default pt-3">
               <h3 class="text-sm font-medium">印张状态</h3>
@@ -584,16 +649,6 @@
                 </div>
               </div>
               <p v-else class="text-sm text-muted">这张牌没有印张记录。</p>
-            </div>
-            <div v-if="typeof result.legalities !== 'string'" class="space-y-1.5">
-              <div v-for="(status, formatId) in result.legalities" :key="formatId" class="flex items-center justify-between gap-2 rounded-lg border border-default px-3 py-2 text-sm">
-                <span>{{ formatName(formatId) }}</span>
-                <span class="flex items-center gap-2">
-                  <UBadge :label="statusName(status)" :color="status === 'legal' ? 'success' : status === 'unavailable' ? 'neutral' : 'warning'" variant="soft" />
-                  <UIcon v-if="result.fallbackFormats.includes(String(formatId))" name="i-lucide-triangle-alert" class="text-amber-600" title="没有规则命中" />
-                </span>
-              </div>
-              <p v-if="Object.keys(result.legalities).length === 0" class="text-sm text-muted">请先选择参与计算的赛制。</p>
             </div>
           </div>
           <p v-else-if="!previewing && !previewError" class="text-sm text-muted">选择卡牌后查看当前规则的计算结果。</p>
@@ -623,6 +678,7 @@ import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import ConditionEditor from '~/components/legality/ConditionEditor.vue';
 import type { TaskOperation } from '~/components/task/TaskController.vue';
 import { getDesktopTaskSnapshot, orpc, startDesktopTask } from '~/lib/orpc';
+import { pageSlice, reportPageSize } from './report-pagination';
 
 /** One card returned by the existing local search. */
 type CardSearchResult = {
@@ -638,6 +694,12 @@ type ResolvedCardName = Pick<CardSearchResult, 'cardId' | 'nameEn' | 'nameZh'>;
 
 /** One printing's state returned by the single-card trial. */
 type PreviewPrint = { set: string, number: string, lang: string, source: string, legalities: string | Record<string, string> };
+
+/** Identifies the rule source shown beside one single-card status. */
+type PreviewRuleMatch = { source: 'overall' | 'format' | 'announcement' | 'default', slug: string };
+
+/** Rule matches returned with the single-card trial result. */
+type PreviewRuleMatchTrace = { overall: PreviewRuleMatch | null, formats: Record<string, PreviewRuleMatch> };
 
 /** One card and format that used the configured default result. */
 type BulkFallbackWarning = { cardId: string, cardName: string, formatId: string, formatName: string };
@@ -721,6 +783,7 @@ const previewError = ref('');
 const result = ref<{
   legalities:      string | Record<string, string>;
   fallbackFormats: string[];
+  ruleMatchTrace:  PreviewRuleMatchTrace;
   pennyList?:      { fileName: string, unmatchedCount: number } | null;
   prints:          PreviewPrint[];
 } | null>(null);
@@ -728,6 +791,39 @@ const bulkReport = ref<BulkReport | null>(null);
 const bulkPanelVisible = ref(false);
 const bulkStarting = ref(false);
 const bulkTaskActive = ref(false);
+const allReportFilterValue = '__all_report_items__';
+const reportFormatFilter = ref(allReportFilterValue);
+const reportComputedStatusFilter = ref(allReportFilterValue);
+const reportScryfallStatusFilter = ref(allReportFilterValue);
+const unresolvedPageNumber = ref(1);
+const explainedPageNumber = ref(1);
+const fallbackPageNumber = ref(1);
+const unresolvedRows = computed(() => filterComparisonRows(bulkReport.value?.comparison?.unresolved ?? []));
+const explainedRows = computed(() => filterComparisonRows(bulkReport.value?.comparison?.explained ?? []));
+const fallbackRows = computed(() => (bulkReport.value?.fallbackWarnings ?? []).filter(item => reportFormatFilter.value === allReportFilterValue || item.formatId === reportFormatFilter.value));
+const unresolvedPage = computed(() => pageSlice(unresolvedRows.value, unresolvedPageNumber.value));
+const explainedPage = computed(() => pageSlice(explainedRows.value, explainedPageNumber.value));
+const fallbackPage = computed(() => pageSlice(fallbackRows.value, fallbackPageNumber.value));
+const hasComparisonDifferences = computed(() => (bulkReport.value?.comparison?.unresolved.length ?? 0) + (bulkReport.value?.comparison?.explained.length ?? 0) > 0);
+const hasBulkReportItems = computed(() => hasComparisonDifferences.value || (bulkReport.value?.fallbackWarnings.length ?? 0) > 0);
+const reportFormatFilterOptions = computed(() => {
+  const report = bulkReport.value;
+  const formatNames = new Map<string, string>();
+  for (const item of [
+    ...(report?.comparison?.unresolved ?? []),
+    ...(report?.comparison?.explained ?? []),
+    ...(report?.fallbackWarnings ?? []),
+  ]) {
+    formatNames.set(item.formatId, item.formatName);
+  }
+
+  return [
+    { label: '全部赛制', value: allReportFilterValue },
+    ...[...formatNames.entries()]
+      .sort(([, left], [, right]) => left.localeCompare(right, 'zh-CN'))
+      .map(([value, label]) => ({ label, value })),
+  ];
+});
 const bulkController = ref<{
   attach(snapshot: TaskPageSnapshot): void;
   execute(operation: TaskOperation): Promise<void>;
@@ -760,7 +856,15 @@ const formatKeywordsDirty = computed(() => JSON.stringify(form.formatKeywords ??
 const comparisonExceptionsDirty = computed(() => JSON.stringify(comparisonExceptions.value) !== comparisonExceptionsSaved.value);
 const statusOptions = computed(() => statuses.value.map(status => ({ label: statusName(status), value: status })));
 const scryfallStatusOptions = scryfallStatus.options.map(status => ({ label: statusName(status), value: status }));
+const reportComputedStatusFilterOptions = computed(() => [{ label: '全部状态', value: allReportFilterValue }, ...statusOptions.value]);
+const reportScryfallStatusFilterOptions = [{ label: '全部状态', value: allReportFilterValue }, ...scryfallStatusOptions];
 const formatOptions = computed(() => formats.value.map(format => ({ label: format.name, value: format.formatId })));
+
+watch([reportFormatFilter, reportComputedStatusFilter, reportScryfallStatusFilter], () => {
+  unresolvedPageNumber.value = 1;
+  explainedPageNumber.value = 1;
+  fallbackPageNumber.value = 1;
+});
 
 const comparisonLabels: Record<Extract<Condition, { kind: 'compare' }>['operator'], string> = {
   eq:              '等于', ne:              '不等于', in:              '属于', notIn:           '不属于', contains:        '包含', notContains:     '不包含',
@@ -865,6 +969,28 @@ function statusName(status: string) {
   return labels[status] ?? status;
 }
 
+/** Describes the configured rule or default that produced one preview status. */
+function previewRuleLabel(match: PreviewRuleMatch | null | undefined): string {
+  if (match == null) {
+    return '规则信息不可用';
+  }
+  if (match.source === 'default') {
+    return '默认结果（没有规则命中）';
+  }
+  if (match.source === 'announcement') {
+    return '赛制禁限状态';
+  }
+
+  return `${match.source === 'overall' ? '整体规则' : '赛制规则'} · ${match.slug}`;
+}
+
+/** Filters comparison rows by the selected format and both sides of their status pair. */
+function filterComparisonRows(rows: ComparisonDifference[]): ComparisonDifference[] {
+  return rows.filter(item => (reportFormatFilter.value === allReportFilterValue || item.formatId === reportFormatFilter.value)
+    && (reportComputedStatusFilter.value === allReportFilterValue || item.computedStatus === reportComputedStatusFilter.value)
+    && (reportScryfallStatusFilter.value === allReportFilterValue || item.scryfallStatus === reportScryfallStatusFilter.value));
+}
+
 /** Chooses a status color for the single-card result. */
 function statusColor(status: string) {
   if (status === 'legal') {
@@ -891,8 +1017,19 @@ function elapsedLabel(milliseconds: number): string {
 function onBulkCompleted(snapshot: TaskPageSnapshot) {
   bulkTaskActive.value = false;
   if (snapshot.result) {
-    bulkReport.value = snapshot.result as unknown as BulkReport;
+    setBulkReport(snapshot.result as unknown as BulkReport);
   }
+}
+
+/** Replaces the displayed report and resets each detail list to its first page. */
+function setBulkReport(report: BulkReport | null) {
+  bulkReport.value = report;
+  reportFormatFilter.value = allReportFilterValue;
+  reportComputedStatusFilter.value = allReportFilterValue;
+  reportScryfallStatusFilter.value = allReportFilterValue;
+  unresolvedPageNumber.value = 1;
+  explainedPageNumber.value = 1;
+  fallbackPageNumber.value = 1;
 }
 
 /** Keeps the top action in sync with the attached calculation task. */
@@ -908,7 +1045,7 @@ function onBulkSnapshot(snapshot: TaskPageSnapshot) {
   window.localStorage.setItem(`console-desktop-legality:${props.game}`, snapshot.pageTask.taskRunId);
   bulkTaskActive.value = !['completed', 'failed', 'canceled', 'abandoned'].includes(snapshot.pageTask.status);
   if (snapshot.result) {
-    bulkReport.value = snapshot.result as unknown as BulkReport;
+    setBulkReport(snapshot.result as unknown as BulkReport);
   }
 }
 
@@ -940,7 +1077,7 @@ async function startBulkCalculation() {
   if (bulkStarting.value) {
     return;
   }
-  bulkReport.value = null;
+  setBulkReport(null);
   window.localStorage.removeItem(`console-desktop-legality:${props.game}`);
   bulkStarting.value = true;
   bulkPanelVisible.value = true;
@@ -997,6 +1134,13 @@ function configuredRuleSlugs(): string[] {
     ...comparisonExceptions.value.map(item => item.slug),
     ...printRuleSlugs.value,
   ];
+}
+
+/** Opens the single-card trial for one card from the calculation report. */
+function openTrialForCard(id: string) {
+  cardId.value = id;
+  previewError.value = '';
+  trialOpen.value = true;
 }
 
 /** Adds or opens an exact card/status exception from one unresolved difference. */

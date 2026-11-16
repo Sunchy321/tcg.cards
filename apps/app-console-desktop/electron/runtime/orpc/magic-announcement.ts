@@ -226,7 +226,7 @@ const apply = os
     const db = getLocalDb();
     const [formats, sets, announcements, formatKeywords] = await Promise.all([
       db.select().from(Format),
-      db.select({ setId: SetTable.setId, type: SetTable.type, releaseDate: SetTable.releaseDate }).from(SetTable),
+      db.select({ setId: SetTable.setId, releaseDate: SetTable.releaseDate }).from(SetTable),
       db.select().from(Announcement).orderBy(asc(Announcement.date)),
       readMagicFormatKeywords(),
     ]);

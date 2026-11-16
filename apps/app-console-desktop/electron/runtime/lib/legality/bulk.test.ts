@@ -60,7 +60,7 @@ describe('batch legality calculation', () => {
       }],
     });
 
-    expect(result.cardChanges).toEqual([{ cardId: 'card-b', version: '', legalities: { standard: 'legal' } }]);
+    expect(result.cardChanges).toEqual([{ cardId: 'card-b', version: '', legalities: { standard: 'unavailable' } }]);
     expect(result.fallbackWarnings).toEqual([{
       cardId:     'card-b',
       cardName:   'Card B',
@@ -139,7 +139,7 @@ describe('batch legality calculation', () => {
       }],
     });
 
-    expect(result.cardChanges).toEqual([{ cardId: 'card-c', version: '', legalities: { standard: 'legal' } }]);
+    expect(result.cardChanges).toEqual([{ cardId: 'card-c', version: '', legalities: { standard: 'unavailable' } }]);
     expect(result.printChanges).toEqual([{
       cardId:     'card-c',
       version:    '',
@@ -171,7 +171,10 @@ describe('batch legality calculation', () => {
       config: {
         formats:      ['standard'],
         overallRules: [],
-        rules:        [{ id: first, slug: 'ban-card-a', formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} }],
+        rules:        [
+          { id: first, slug: 'ban-card-a', formats: ['standard'], cardIds: ['card-a'], status: 'banned', payload: {} },
+          { id: '00000000-0000-4000-8000-000000000005', slug: 'legal-card-c', formats: ['standard'], cardIds: ['card-c'], status: 'legal', payload: {} },
+        ],
       },
       availableFormats,
       formatNames,
@@ -211,7 +214,7 @@ describe('batch legality calculation', () => {
 
     expect(result.cardChanges).toEqual([
       { cardId: 'card-a', version: '', legalities: { standard: 'banned' } },
-      { cardId: 'card-b', version: '', legalities: { standard: 'legal' } },
+      { cardId: 'card-b', version: '', legalities: { standard: 'unavailable' } },
       { cardId: 'card-c', version: '', legalities: { standard: 'legal' } },
     ]);
     expect(result.comparison).toEqual({
@@ -231,7 +234,7 @@ describe('batch legality calculation', () => {
         cardName:       'Card B',
         formatId:       'standard',
         formatName:     'Standard',
-        computedStatus: 'legal',
+        computedStatus: 'unavailable',
         scryfallStatus: 'banned',
       }],
     });
