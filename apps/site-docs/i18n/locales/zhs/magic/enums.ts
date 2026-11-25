@@ -54,6 +54,7 @@ export default {
     transform:         '转化式双面牌',
     transform_token:   '转化式双面衍生物牌',
     vanguard:          '先锋牌',
+    art_back_token:    '背面为衍生物的艺术卡。',
   },
   'locale': {
     _self: '支持的卡牌语言。',
@@ -75,6 +76,8 @@ export default {
     grc:   '古希腊语',
     la:    '拉丁语',
     qya:   '精灵语',
+    dw:    '矮人语。',
+    tlh:   '克林贡语。',
   },
   'legality': {
     _self:               '卡牌在某赛制中的合法性状态。',
@@ -129,7 +132,7 @@ export default {
     missing:      '图片缺失。',
     placeholder:  '占位图。',
   },
-  'full-image-type': {
+  'image-type': {
     _self: '完整卡图的类型。',
     webp:  'WebP 图片格式。',
     jpg:   'JPEG 图片格式。',
@@ -149,5 +152,13 @@ export default {
     bottom: '下面。',
     front:  '正面。',
     top:    '上面。',
+    left:   '左侧牌面。',
+    right:  '右侧牌面。',
+  },
+  'ambit': {
+    _self:      '卡牌进入卡池和搜索结果所需的最小收录范围。',
+    additional: '在游戏中作为其他卡牌的衍生物或附属内容出现的卡牌。',
+    full:       '仅用于展示的卡牌及其他不会在游戏中出现的条目。',
+    primary:    '玩家通常能获得或使用的常规卡牌及游戏组件。',
   },
 };

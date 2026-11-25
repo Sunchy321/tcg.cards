@@ -248,4 +248,10 @@ export default {
     battlegrounds_deep_blues_spell:                          'Battlegrounds Deep Blues spell text.',
     silver_hand_recruit:                                     'Silver Hand Recruit text.',
   },
+  'ambit': {
+    _self:      'The minimum card ambit that includes this card in the card pool and search.',
+    primary:    'Regular cards and components that players normally obtain or play.',
+    additional: 'Cards that appear in games as derivatives of or attachments to other cards.',
+    full:       'Display-only cards and other entries that do not appear in games.',
+  },
 };

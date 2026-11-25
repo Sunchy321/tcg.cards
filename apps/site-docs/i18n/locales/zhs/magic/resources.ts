@@ -40,4 +40,12 @@ export default {
     _self:  '系列',
     detail: '详情',
   },
+  rule: {
+    _self:    '规则手册',
+    content:  '结构化规则',
+    list:     '已发布的规则手册',
+    meta:     '版本信息',
+    text:     '纯文本规则',
+    versions: '已发布的版本',
+  },
 };

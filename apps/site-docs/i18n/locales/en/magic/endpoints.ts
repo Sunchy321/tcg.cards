@@ -33,4 +33,11 @@ export default {
   set: {
     detail: 'Get a set by id',
   },
+  rule: {
+    content:  'Get the saved rule entries in original document order, with hierarchy and text markers. Missing translations are omitted.',
+    list:     'List published rulebooks.',
+    meta:     'Get release metadata, saved text statistics and original file information. Omitted version and language select the latest release and its original language.',
+    text:     'Get the saved rules as UTF-8 plain text with rule numbering and a blank line between entries. Missing translations are omitted.',
+    versions: 'List the published releases of a rulebook and their available languages, newest first.',
+  },
 };

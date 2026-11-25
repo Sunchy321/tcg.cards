@@ -54,6 +54,7 @@ export default {
     transform:         'Transform card',
     transform_token:   'Transform token card',
     vanguard:          'Vanguard card',
+    art_back_token:    'Art card with a token on the reverse.',
   },
   'locale': {
     _self: 'A supported card language.',
@@ -75,6 +76,8 @@ export default {
     grc:   'Ancient Greek',
     la:    'Latin',
     qya:   'Elvish',
+    dw:    'Dwarvish.',
+    tlh:   'Klingon.',
   },
   'legality': {
     _self:               'The legal status of a card in a format.',
@@ -129,7 +132,7 @@ export default {
     missing:      'Image is missing.',
     placeholder:  'Placeholder image.',
   },
-  'full-image-type': {
+  'image-type': {
     _self: 'The type of full card image.',
     webp:  'WebP image format.',
     jpg:   'JPEG image format.',
@@ -149,5 +152,13 @@ export default {
     bottom: 'Bottom face.',
     front:  'Front face.',
     top:    'Top face.',
+    left:   'Left face.',
+    right:  'Right face.',
+  },
+  'ambit': {
+    _self:      'The minimum card ambit that includes this card in the card pool and search.',
+    additional: 'Cards that appear in games as derivatives of or attachments to other cards.',
+    full:       'Display-only cards and other entries that do not appear in games.',
+    primary:    'Regular cards and components that players normally obtain or play.',
   },
 };

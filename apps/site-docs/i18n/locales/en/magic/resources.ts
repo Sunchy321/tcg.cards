@@ -40,4 +40,12 @@ export default {
     _self:  'Set',
     detail: 'Detail',
   },
+  rule: {
+    _self:    'Rulebooks',
+    content:  'Structured rules',
+    list:     'Published rulebooks',
+    meta:     'Release metadata',
+    text:     'Plain-text rules',
+    versions: 'Published releases',
+  },
 };

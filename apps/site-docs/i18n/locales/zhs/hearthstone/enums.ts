@@ -248,4 +248,10 @@ export default {
     battlegrounds_deep_blues_spell:                          '战棋深渊蓝法术文本。',
     silver_hand_recruit:                                     '白银之手新兵文本。',
   },
+  'ambit': {
+    _self:      '卡牌进入卡池和搜索结果所需的最小收录范围。',
+    primary:    '玩家通常能获得或使用的常规卡牌及游戏组件。',
+    additional: '在游戏中作为其他卡牌的衍生物或附属内容出现的卡牌。',
+    full:       '仅用于展示的卡牌及其他不会在游戏中出现的条目。',
+  },
 };
