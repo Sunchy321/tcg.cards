@@ -1,4 +1,4 @@
-import { globalConfig, hearthstoneConfig, magicConfig } from '@tcg-cards/model/user-config';
+import { globalConfig, hearthstoneConfig, locale, magicConfig } from '@tcg-cards/model/user-config';
 import type { GlobalConfig } from '@tcg-cards/model/user-config';
 import type { z } from 'zod';
 
@@ -64,7 +64,7 @@ export function useGlobalConfig() {
   const appConfig = useAppConfig();
   const gameId = appConfig.gameId as string;
 
-  const globalCookie = useCookie(`tcg_global_config`, {
+  const globalCookie = useCookie<Record<string, unknown> | null>('tcg_global_config', {
     default: () => null,
     maxAge:  60 * 60 * 24 * 365,
   });
@@ -72,13 +72,14 @@ export function useGlobalConfig() {
   const config = computed(() =>
     mergeDefaults(globalCookie.value, globalConfig),
   ) as ComputedRef<GlobalConfig>;
+  const savedLanguage = computed(() => locale.safeParse(globalCookie.value?.lang).data);
 
   const syncStatus = getSyncRef('global');
 
   const { $orpc } = useNuxtApp() as any;
 
   function writeLocal(data: Record<string, unknown>) {
-    (globalCookie as unknown as Ref<Record<string, unknown>>).value = data;
+    globalCookie.value = data;
   }
 
   function debouncedPush(data: Record<string, unknown>) {
@@ -128,6 +129,7 @@ export function useGlobalConfig() {
 
   return {
     config,
+    savedLanguage,
     setConfig,
     syncStatus: computed(() => syncStatus.value),
   };

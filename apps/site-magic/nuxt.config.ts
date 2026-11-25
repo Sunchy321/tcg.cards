@@ -46,8 +46,7 @@ export default defineNuxtConfig({
   ],
 
   routeRules: {
-    '/':             { prerender: true },
-    '/data-sources': { prerender: true },
+    '/': { prerender: true },
   },
 
   compatibilityDate: '2025-07-15',
