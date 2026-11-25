@@ -46,7 +46,12 @@ export function validateCondition(
   }
   const list = field.type === 'list';
   const date = field.type === 'date';
-  const allowed = list ? ['contains', 'notContains'] : date ? ['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'lteToday', 'gtToday'] : ['eq', 'ne', 'in', 'notIn'];
+  const numeric = field.type === 'number';
+  const scalar = date || numeric ? ['eq', 'ne', 'lt', 'lte', 'gt', 'gte'] : ['eq', 'ne', 'in', 'notIn'];
+  const allowed = list ? ['contains', 'notContains'] : scalar;
+  if (date) {
+    allowed.push('lteToday', 'gtToday');
+  }
   if (node.field === 'print.set') {
     allowed.push('inFormatSets', 'notInFormatSets');
   }
@@ -56,11 +61,17 @@ export function validateCondition(
   if (!formatAllowed && ['inFormatSets', 'notInFormatSets'].includes(node.operator)) {
     throw new Error('Overall rules cannot compare with a format set');
   }
+  if (!formatAllowed && node.field === 'card.banGroup') {
+    throw new Error('Ban group conditions require a format');
+  }
   if (['in', 'notIn'].includes(node.operator) !== Array.isArray(node.value)) {
     throw new Error(`Comparison value is invalid for ${node.operator}`);
   }
   if (date && !['lteToday', 'gtToday'].includes(node.operator) && (typeof node.value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(node.value))) {
     throw new Error('Date comparisons require YYYY-MM-DD');
+  }
+  if (numeric && (typeof node.value !== 'string' || !node.value.trim() || !Number.isFinite(Number(node.value)))) {
+    throw new Error('Numeric comparisons require a finite number');
   }
 }
 
@@ -122,7 +133,7 @@ function assertPrintFields(node: Condition, game: Game): void {
 }
 
 /** Evaluates a validated condition with ordinary empty-collection semantics. */
-export function evaluateCondition(node: Condition, facts: Facts, print?: Record<string, string | string[] | null>, format?: string): boolean {
+export function evaluateCondition(node: Condition, facts: Facts, print?: Facts['prints'][number], format?: string): boolean {
   if (node.kind === 'pennyList') {
     if (format !== 'penny') {
       return false;
@@ -152,9 +163,24 @@ export function evaluateCondition(node: Condition, facts: Facts, print?: Record<
     return facts.prints.length > 0 && facts.prints.every(item => evaluateCondition(node.child, facts, item, format));
   }
 
-  const value = node.field.startsWith('card.') ? facts.card[node.field.slice(5)] : print?.[node.field.slice(6)];
+  const cardId = facts.card.id;
+  const value = node.field === 'card.banGroup'
+    ? typeof cardId === 'string' && format != null ? facts.formatBanGroups?.[format]?.[cardId] : undefined
+    : node.field.startsWith('card.') ? facts.card[node.field.slice(5)] : print?.[node.field.slice(6)];
   if (value == null) {
     return false;
+  }
+  if (typeof value === 'number') {
+    const threshold = Number(node.value);
+    switch (node.operator) {
+    case 'eq': return value === threshold;
+    case 'ne': return value !== threshold;
+    case 'lt': return value < threshold;
+    case 'lte': return value <= threshold;
+    case 'gt': return value > threshold;
+    case 'gte': return value >= threshold;
+    default: return false;
+    }
   }
   switch (node.operator) {
   case 'eq': return value === node.value;

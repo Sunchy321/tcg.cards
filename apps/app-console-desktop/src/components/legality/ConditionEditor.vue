@@ -32,14 +32,40 @@
           class="min-w-48 flex-1"
           @update:model-value="changeValue($event)"
         />
+        <USelectMenu
+          v-else-if="modelValue.field === 'card.banGroup' && Array.isArray(modelValue.value)"
+          :model-value="modelValue.value.filter(Boolean)"
+          :items="banGroupOptions"
+          value-key="value"
+          aria-label="禁牌类别"
+          placeholder="选择禁牌类别"
+          size="xs"
+          class="min-w-40 flex-1"
+          multiple
+          @update:model-value="changeValue($event.join(','))"
+        />
+        <USelectMenu
+          v-else-if="modelValue.field === 'card.banGroup'"
+          :model-value="typeof modelValue.value === 'string' ? modelValue.value : undefined"
+          :items="banGroupOptions"
+          value-key="value"
+          aria-label="禁牌类别"
+          placeholder="选择禁牌类别"
+          size="xs"
+          class="min-w-40 flex-1"
+          @update:model-value="changeValue($event ?? '')"
+        />
         <input
           v-else-if="!['lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets'].includes(modelValue.operator)"
           class="min-w-40 flex-1 rounded border border-default bg-default px-2 py-1 text-xs"
-          :type="selectedField?.type === 'date' ? 'date' : 'text'"
-          :value="Array.isArray(modelValue.value) ? modelValue.value.join(', ') : modelValue.value"
+          :type="comparisonInputType"
+          :step="comparisonInputType === 'number' ? 'any' : undefined"
+          :value="comparisonValueDraft"
           :placeholder="Array.isArray(modelValue.value) ? '输入多个值，用逗号分隔' : '输入值'"
           aria-label="比较值"
+          @focus="startComparisonValueEdit"
           @input="changeValue(($event.target as HTMLInputElement).value)"
+          @blur="finishComparisonValueEdit"
         >
       </div>
     </template>
@@ -92,9 +118,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 
-import type { Condition, Field } from '@tcg-cards/model/legality/condition';
+import { magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 
 /** One card returned by the local card search. */
@@ -128,14 +154,32 @@ const emit = defineEmits<{
   'remove':            [];
 }>();
 
-const availableFields = computed(() => props.fields.filter(field => field.scope === 'card' || props.scope === 'print'));
+const availableFields = computed(() => props.fields.filter(field => (field.scope === 'card' || props.scope === 'print')
+  && (props.formatAllowed || field.id !== 'card.banGroup')));
 const selectedField = computed(() => props.fields.find(field => field.id === (props.modelValue.kind === 'compare' ? props.modelValue.field : '')));
+const banGroupOptions = Object.entries(magicBanGroupLabels).map(([value, label]) => ({ value, label }));
+const comparisonValueDraft = ref('');
+const comparisonValueEditing = ref(false);
+const comparisonInputType = computed(() => {
+  const type = selectedField.value?.type;
+  return type === 'date' || type === 'number' ? type : 'text';
+});
+
+watch(() => props.modelValue.kind === 'compare' ? props.modelValue.value : undefined, value => {
+  if (value !== undefined && !comparisonValueEditing.value) {
+    comparisonValueDraft.value = Array.isArray(value) ? value.join(', ') : value;
+  }
+}, { immediate: true });
+
 const operators = computed(() => {
   if (selectedField.value?.type === 'list') {
     return [{ value: 'contains', label: '包含' }, { value: 'notContains', label: '不包含' }];
   }
   if (selectedField.value?.type === 'date') {
     return [{ value: 'eq', label: '等于' }, { value: 'ne', label: '不等于' }, { value: 'lt', label: '早于' }, { value: 'lte', label: '不晚于' }, { value: 'gt', label: '晚于' }, { value: 'gte', label: '不早于' }, { value: 'lteToday', label: '已发行' }, { value: 'gtToday', label: '尚未发行' }];
+  }
+  if (selectedField.value?.type === 'number') {
+    return [{ value: 'eq', label: '等于' }, { value: 'ne', label: '不等于' }, { value: 'lt', label: '小于' }, { value: 'lte', label: '小于或等于' }, { value: 'gt', label: '大于' }, { value: 'gte', label: '大于或等于' }];
   }
   return [
     { value: 'eq', label: '等于' }, { value: 'ne', label: '不等于' }, { value: 'in', label: '属于' }, { value: 'notIn', label: '不属于' },
@@ -196,9 +240,24 @@ function changeOperator(operator: string) {
   emit('update:modelValue', { ...props.modelValue, operator: operator as Extract<Condition, { kind: 'compare' }>['operator'], value: multiple ? [''] : '' });
 }
 
+/** Keeps the exact comma-separated text visible while a list value is being edited. */
+function startComparisonValueEdit() {
+  comparisonValueEditing.value = true;
+}
+
+/** Restores the normalized condition value after editing ends. */
+function finishComparisonValueEdit() {
+  comparisonValueEditing.value = false;
+  if (props.modelValue.kind === 'compare') {
+    comparisonValueDraft.value = Array.isArray(props.modelValue.value) ? props.modelValue.value.join(', ') : props.modelValue.value;
+  }
+}
+
 /** Updates the comparison value from one text or comma-separated list. */
 function changeValue(value: string) {
   if (props.modelValue.kind === 'compare') {
+    comparisonValueEditing.value = true;
+    comparisonValueDraft.value = value;
     const values = value.split(',').map(item => item.trim()).filter(Boolean);
     emit('update:modelValue', { ...props.modelValue, value: Array.isArray(props.modelValue.value) ? (values.length > 0 ? values : ['']) : value });
   }

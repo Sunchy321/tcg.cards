@@ -175,7 +175,7 @@ function buildMigration(sourceRoot: string, input: {
   const releaseFilteredPrints = options.releaseFilteredPrints ?? true;
   const groupFormatSetRules = options.groupFormatSetRules ?? true;
   const includeSlugs = options.includeSlugs ?? true;
-  const slugContent = (sourceIdentity: string) => includeSlugs ? { slug: slugFromSourceIdentity(sourceIdentity) } : {};
+  const slugContent = (sourceIdentity: string, slug?: string) => includeSlugs ? { slug: slug ?? slugFromSourceIdentity(sourceIdentity) } : {};
   const dataRoot = join(sourceRoot, 'packages/common/data/magic/legality');
   const ruleDir = join(dataRoot, 'rule');
   const setDir = join(dataRoot, 'set');
@@ -294,7 +294,7 @@ function buildMigration(sourceRoot: string, input: {
   const formatRules: PlannedRow[] = [];
   const overallRules: PlannedRow[] = [];
   const comparisonRows: PlannedRow[] = [];
-  const pushRule = (sourceIdentity: string, formats: string[], status: string, patterns: { cardIds: string[], setIds: string[] }, condition?: Condition) => {
+  const pushRule = (sourceIdentity: string, formats: string[], status: string, patterns: { cardIds: string[], setIds: string[] }, condition?: Condition, slug?: string) => {
     validateStatus(status, sourceIdentity);
     const compiledCondition = condition ?? patternCondition(patterns, true);
     formatRules.push({
@@ -302,7 +302,7 @@ function buildMigration(sourceRoot: string, input: {
       kind:    'format',
       content: {
         position: formatRules.length,
-        ...slugContent(sourceIdentity),
+        ...slugContent(sourceIdentity, slug),
         formats,
         cardIds:  compiledCondition ? [] : patterns.cardIds,
         status,
@@ -416,11 +416,14 @@ function buildMigration(sourceRoot: string, input: {
   const releasedPrint = compare('print.releaseDate', 'lteToday', '');
   const futurePrint = compare('print.releaseDate', 'gtToday', '');
 
-  const notOnMtgaFormats = input.formatIds.filter(formatId => !['alchemy', 'historic', 'brawl', 'timeless'].includes(formatId));
-  pushRule('dynamic:not-on-mtga', notOnMtgaFormats, 'unavailable', { cardIds: [], setIds: [] }, allPrint(orCondition(
+  const mtgaExclusiveSetFormats = input.formatIds.filter(formatId => ![
+    'alchemy', 'historic', 'brawl', 'timeless', 'competitive-brawl', 'gladiator',
+  ].includes(formatId));
+  // Preserve the deterministic rule ID while exposing its corrected meaning as the slug.
+  pushRule('dynamic:not-on-mtga', mtgaExclusiveSetFormats, 'unavailable', { cardIds: [], setIds: [] }, allPrint(orCondition(
     ...(releaseFilteredPrints ? [futurePrint] : []),
     compare('print.set', 'in', mtgaSets),
-  )));
+  )), 'mtga-exclusive-sets');
 
   const allUncard = allPrint(orCondition(
     ...(releaseFilteredPrints ? [futurePrint] : []),

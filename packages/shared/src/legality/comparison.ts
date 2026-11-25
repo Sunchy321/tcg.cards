@@ -48,7 +48,12 @@ export function compareCardLegalities(
     }
 
     report.covered += 1;
-    if (computedStatus === sourceStatus) {
+    // Scryfall uses restricted for commander-only bans in these formats.
+    const hasCommanderRestrictions = format.formatId === 'duelcommander' || format.formatId === 'tiny-leader-reborn';
+    const comparableStatus = hasCommanderRestrictions && sourceStatus === 'restricted'
+      ? 'banned_as_commander'
+      : sourceStatus;
+    if (computedStatus === comparableStatus) {
       report.same += 1;
       continue;
     }

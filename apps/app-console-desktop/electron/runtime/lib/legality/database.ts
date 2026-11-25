@@ -16,7 +16,6 @@ import {
   Set as HearthstoneSet,
 } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Game, PrintRule } from '@tcg-cards/model/legality/config';
-import type { Facts } from '@tcg-cards/model/legality/condition';
 import { conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
 import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
@@ -27,11 +26,15 @@ import { convertLegalities } from '../magic/project/project-card';
 import { listFormats, readConfig, readStoredComparisonExceptions, readStoredPrintRules } from '../../orpc/legality';
 import {
   createLegalityBatchCalculator,
+  magicFormatFacts,
   type BatchCalculation,
   type BatchCard,
   type FallbackWarning,
+  type FormatFacts,
 } from './bulk';
 import { loadPennySnapshot } from './penny';
+import { maxCharacteristicManaValue } from './magic-mana-value';
+import { oldSchoolComparisonStatus } from './old-school-comparison';
 
 const CARD_BATCH_SIZE = 200;
 const WRITE_BATCH_SIZE = 800;
@@ -42,9 +45,10 @@ export type LegalityCursor = { cardId: string, version: string } | null;
 /** Snapshot and counters retained for one complete legality task. */
 export type LegalityRun = {
   game:                 Game;
+  compareOldSchool:     boolean;
   totalCards:           number;
   calculator:           ReturnType<typeof createLegalityBatchCalculator>;
-  formatFacts:          Pick<Facts, 'formatSets' | 'formatBanlist'>;
+  formatFacts:          FormatFacts;
   comparisonExceptions: ComparisonException[];
   formats:              { formatId: string, name: string }[];
   cursor:               LegalityCursor;
@@ -103,9 +107,10 @@ function trackQuery(run: LegalityRun): void {
 export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   const run: LegalityRun = {
     game,
+    compareOldSchool:     false,
     totalCards:           0,
     calculator:           null as unknown as ReturnType<typeof createLegalityBatchCalculator>,
-    formatFacts:          {} as Pick<Facts, 'formatSets' | 'formatBanlist'>,
+    formatFacts:          {},
     comparisonExceptions: [],
     formats:              [] as { formatId: string, name: string }[],
     cursor:               null,
@@ -127,6 +132,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     listFormats(game, tracking),
   ]);
   run.formats = formats;
+  run.compareOldSchool = game === 'magic' && config.formats.includes('old-school');
   const usesPennyList = config.rules.some(rule => !('kind' in rule) && conditionReferencesPennyList(rule.payload.condition));
   const pennySnapshot = game === 'magic' && usesPennyList && config.formats.includes('penny')
     ? await loadPennySnapshot(database, () => trackQuery(run))
@@ -146,7 +152,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   }
 
   const selectedFormats = config.formats;
-  let formatFacts: Pick<Facts, 'formatSets' | 'formatBanlist'>;
+  let formatFacts: FormatFacts;
   if (game === 'magic') {
     trackQuery(run);
     const rows = await database.select({
@@ -154,13 +160,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
       sets:     MagicFormat.sets,
       banlist:  MagicFormat.banlist,
     }).from(MagicFormat).where(inArray(MagicFormat.formatId, selectedFormats));
-    formatFacts = {
-      formatSets:    Object.fromEntries(rows.map(row => [row.formatId, row.sets])),
-      formatBanlist: Object.fromEntries(rows.map(row => [
-        row.formatId,
-        Object.fromEntries(row.banlist.map(item => [item.cardId, item.status])),
-      ])),
-    };
+    formatFacts = magicFormatFacts(rows);
   } else {
     trackQuery(run);
     const rows = await database.select({
@@ -261,6 +261,7 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
     version:          MagicCard.version,
     name:             MagicCard.name,
     category:         MagicCard.category,
+    manaValue:        MagicCard.manaValue,
     legalities:       MagicCard.legalities,
     scryfallOracleId: MagicCard.scryfallOracleId,
   }).from(MagicCard)
@@ -279,23 +280,49 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
     }
   }
   const oracleIds = [...new Set(sourceOracleByCard.values())];
-  let scryfallRows: { oracleId: string | null, legalities: Record<string, string> }[] = [];
+  const scryfallByOracle = new Map<string, Record<string, string>>();
   if (oracleIds.length > 0) {
+    const oldSchoolSets = new Set(run.formatFacts.formatSets?.['old-school'] ?? []);
+    const selection = {
+      oracleId:        ScryfallCard.oracleId,
+      legalities:      ScryfallCard.legalities,
+      set:             ScryfallCard.set,
+      collectorNumber: ScryfallCard.collectorNumber,
+      releasedAt:      ScryfallCard.releasedAt,
+      games:           ScryfallCard.games,
+      finishes:        ScryfallCard.finishes,
+      digital:         ScryfallCard.digital,
+    };
+
     trackQuery(run);
-    scryfallRows = await database.selectDistinctOn([ScryfallCard.oracleId], {
-      oracleId:   ScryfallCard.oracleId,
-      legalities: ScryfallCard.legalities,
-    }).from(ScryfallCard)
+    const query = run.compareOldSchool
+      ? database.select(selection)
+      : database.selectDistinctOn([ScryfallCard.oracleId], selection);
+    const scryfallRows = await query.from(ScryfallCard)
       .where(and(
         eq(ScryfallCard.lang, 'en'),
         inArray(ScryfallCard.oracleId, oracleIds as never),
         isNull(ScryfallCard.deletedAt),
       ))
       .orderBy(asc(ScryfallCard.oracleId), asc(ScryfallCard.cardId));
+
+    for (const [oracleId, prints] of groupBy(scryfallRows, row => row.oracleId ?? '')) {
+      if (!oracleId) {
+        continue;
+      }
+      // Preserve the first English record's values for formats other than Old School.
+      const rawLegalities = { ...prints[0]!.legalities };
+      if (run.compareOldSchool) {
+        const status = oldSchoolComparisonStatus(prints, oldSchoolSets);
+        if (status === undefined) {
+          delete rawLegalities.oldschool;
+        } else {
+          rawLegalities.oldschool = status;
+        }
+      }
+      scryfallByOracle.set(oracleId, convertLegalities(rawLegalities));
+    }
   }
-  const scryfallByOracle = new Map(scryfallRows
-    .filter(row => row.oracleId != null)
-    .map(row => [String(row.oracleId), convertLegalities(row.legalities)]));
 
   const cardIds = cards.map(card => card.cardId);
   const versions = [...new Set(cards.map(card => card.version))];
@@ -306,6 +333,9 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
     partIndex: MagicCardPart.partIndex,
     typeMain:  MagicCardPart.typeMain,
     typeSub:   MagicCardPart.typeSub,
+    manaValue: MagicCardPart.manaValue,
+    cost:      MagicCardPart.cost,
+    text:      MagicCardPart.text,
   }).from(MagicCardPart)
     .where(and(inArray(MagicCardPart.cardId, cardIds), inArray(MagicCardPart.version, versions), isNull(MagicCardPart.deletedAt)));
 
@@ -317,6 +347,7 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
     number:        MagicPrint.number,
     lang:          MagicPrint.lang,
     source:        MagicPrint.source,
+    games:         MagicPrint.games,
     legalities:    MagicPrint.legalities,
     rarity:        MagicPrint.rarity,
     releaseDate:   MagicPrint.releaseDate,
@@ -340,11 +371,12 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
       legalities:         card.legalities,
       scryfallLegalities: scryfallByOracle.get(sourceOracleByCard.get(cardKey(card.cardId, card.version)) ?? '') ?? null,
       facts:              {
-        category:      card.category,
-        typeMain:      [...new Set(cardParts.flatMap(part => part.typeMain))],
-        typeSub:       [...new Set(cardParts.flatMap(part => part.typeSub ?? []))],
-        frontTypeMain: front?.typeMain ?? [],
-        frontTypeSub:  front?.typeSub ?? [],
+        category:                   card.category,
+        typeMain:                   [...new Set(cardParts.flatMap(part => part.typeMain))],
+        typeSub:                    [...new Set(cardParts.flatMap(part => part.typeSub ?? []))],
+        frontTypeMain:              front?.typeMain ?? [],
+        frontTypeSub:               front?.typeSub ?? [],
+        maxCharacteristicManaValue: maxCharacteristicManaValue(card.manaValue, cardParts),
       },
       prints: cardPrints.map(print => ({
         cardId:     print.cardId,
@@ -359,6 +391,7 @@ async function readMagicPage(database: LocalDb, run: LegalityRun, cursor: Legali
           number:        print.number,
           lang:          print.lang,
           source:        print.source,
+          games:         print.games,
           rarity:        print.rarity,
           releaseDate:   print.releaseDate,
           borderColor:   print.borderColor,

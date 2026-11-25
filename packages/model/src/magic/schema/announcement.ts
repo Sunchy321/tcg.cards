@@ -19,6 +19,7 @@ export const announcementSource = z.enum([
   'tiny_leader_reborn',
   'gladiator',
   'eternal_central',
+  'premodern',
   'initial',
   'release',
   'rotation',
@@ -99,6 +100,7 @@ export const glowEntry = z.strictObject({
 /** One projected card with its applied status, date, and optional copy metadata. */
 export const projectionCard = z.strictObject({
   cardId:        z.string(),
+  formatId:      z.string().optional(),
   status:        z.string().nullable(),
   effectiveDate: z.string().nullable(),
   score:         z.int().min(1).nullable().optional(),
@@ -130,7 +132,11 @@ export const announcementItem = z.strictObject({
   relatedCards: z.string().array(),
 
   projection: z.object({
-    formats:      z.array(z.string()),
+    formats:     z.array(z.string()),
+    formatDates: z.array(z.strictObject({
+      formatId:      z.string(),
+      effectiveDate: z.string(),
+    })).optional(),
     cards:        z.array(projectionCard),
     // Rotation removals are scoped because reprint availability differs by format.
     derivedCards: z.array(projectionCard.extend({

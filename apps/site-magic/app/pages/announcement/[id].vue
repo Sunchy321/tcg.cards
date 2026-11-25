@@ -61,6 +61,7 @@
                 :key="row.key"
                 :status="typeGroup.type === 'format_birth' || typeGroup.type === 'format_death' ? typeGroup.type : row.status"
                 :score="row.score"
+                :date="row.cards ? null : row.effectiveDate"
                 class="rounded-xl px-3 py-3 text-sm ring-1 ring-gray-200/50 ring-inset dark:ring-gray-800/60"
               >
                 <template v-if="row.cards">
@@ -116,6 +117,7 @@ import { useAnnouncementLabels } from '~/composables/useAnnouncementLabels';
 /** One projected card and its effective legality change. */
 interface ProjectionCard {
   cardId:         string;
+  formatId?:      string;
   status:         string | null;
   effectiveDate:  string | null;
   score?:         number | null;
@@ -136,7 +138,12 @@ interface AnnouncementItemView {
   ruleId:        string | null;
   group:         string | null;
   relatedCards:  string[];
-  projection:    { formats: string[], cards: ProjectionCard[], score?: number | null } | null;
+  projection:    {
+    formats:      string[];
+    formatDates?: { formatId: string, effectiveDate: string }[];
+    cards:        ProjectionCard[];
+    score?:       number | null;
+  } | null;
 }
 
 /** One rendered row: a card (or entity reference) with its status and effective date. */
@@ -240,7 +247,7 @@ function entityKind(type: string): 'card' | 'set' | 'rule' | 'none' {
 }
 
 /** Keeps set changes as series entries and expands card changes from their projection. */
-function rowsForItem(item: AnnouncementItemView): DisplayRow[] {
+function rowsForItem(item: AnnouncementItemView, format: string | null): DisplayRow[] {
   const copy = item.type === 'card_change' ? /^#\{clone:([^{}]+)\}$/.exec(item.cardId ?? '') : null;
   // Sentinel expansions inherit their group from the authored card reference.
   const group = copy != null
@@ -248,7 +255,12 @@ function rowsForItem(item: AnnouncementItemView): DisplayRow[] {
     : item.type === 'card_change' && item.cardId?.startsWith('#')
       ? item.cardId.slice(1)
       : item.group ?? null;
-  const projected = item.projection?.cards ?? [];
+  const projected = (item.projection?.cards ?? []).filter(card => format == null
+    ? card.formatId == null
+    : card.formatId == null || card.formatId === format);
+  const effectiveDate = format == null
+    ? item.effectiveDate
+    : item.projection?.formatDates?.find(entry => entry.formatId === format)?.effectiveDate ?? item.effectiveDate;
   // A group with no applicable members must not fall back to a fake sentinel card.
   if (item.type === 'card_change' && item.cardId?.startsWith('#') && projected.length === 0) {
     return [];
@@ -257,10 +269,10 @@ function rowsForItem(item: AnnouncementItemView): DisplayRow[] {
     return projected.map(card => ({
       group,
       copiedFrom:    copy != null ? card.sourceFormats ?? (card.sourceFormat ? [card.sourceFormat] : undefined) : undefined,
-      key:           `${item.order}-${card.cardId}`,
+      key:           `${item.order}-${format ?? 'global'}-${card.cardId}`,
       status:        card.status ?? item.status,
       score:         card.score ?? item.score ?? item.projection?.score ?? null,
-      effectiveDate: card.effectiveDate,
+      effectiveDate: card.effectiveDate ?? effectiveDate,
       cardId:        card.cardId,
       setId:         null,
       ruleId:        null,
@@ -270,13 +282,13 @@ function rowsForItem(item: AnnouncementItemView): DisplayRow[] {
   const kind = entityKind(item.type);
   return [{
     group,
-    key:           `${item.order}`,
-    status:        item.status,
-    score:         item.score ?? item.projection?.score ?? null,
-    effectiveDate: item.effectiveDate,
-    cardId:        kind === 'card' ? item.cardId : null,
-    setId:         kind === 'set' ? item.setId : null,
-    ruleId:        kind === 'rule' ? item.ruleId : null,
+    key:    `${item.order}-${format ?? 'global'}`,
+    status: item.status,
+    score:  item.score ?? item.projection?.score ?? null,
+    effectiveDate,
+    cardId: kind === 'card' ? item.cardId : null,
+    setId:  kind === 'set' ? item.setId : null,
+    ruleId: kind === 'rule' ? item.ruleId : null,
   }];
 }
 
@@ -347,12 +359,11 @@ const formatSections = computed(() => {
     // An empty projection can mean the format did not exist yet; do not restore its raw id.
     const formats = item.format == null
       ? [null]
-      : item.projection?.formats ?? (item.format.startsWith('#') ? [] : [item.format]);
-    const rows = rowsForItem(item);
+      : item.projection?.formats ?? (item.format.startsWith('#') || item.format.startsWith('@') ? [] : [item.format]);
     for (const format of formats) {
       const section = sectionOf(format);
       const group = typeGroupOf(section, item.type);
-      group.rows.push(...rows);
+      group.rows.push(...rowsForItem(item, format));
     }
   }
 

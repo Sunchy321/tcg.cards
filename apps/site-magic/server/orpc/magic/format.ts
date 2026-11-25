@@ -10,7 +10,7 @@ import { db } from '#db/db';
 import { Announcement, AnnouncementItem } from '#schema/shared/magic/announcement';
 import { Format } from '#schema/shared/magic/format';
 
-import { expandFormatChanges } from '../../utils/format-changes';
+import { effectiveDateForFormat, expandFormatChanges } from '../../utils/format-changes';
 
 /**
  * One format change event projected from announcements:
@@ -18,7 +18,7 @@ import { expandFormatChanges } from '../../utils/format-changes';
  * Mirrors the hearthstone timeline view (announcement item + header fields).
  */
 const formatChange = announcementItem.extend({
-  /** Derived event date: item effectiveDate ?? announcement effectiveDate ?? announcement date. */
+  /** Effective event date after applying this format's projected timeline date. */
   date:       z.string(),
   source:     z.string(),
   name:       z.string(),
@@ -28,6 +28,13 @@ const formatChange = announcementItem.extend({
 });
 
 type FormatChange = z.infer<typeof formatChange>;
+/** Carries source timeline keys while expanded changes are sorted. */
+type OrderedFormatChange = FormatChange & {
+  __sourceDate?:       string;
+  __announcementDate?: string;
+  __itemOrder?:        number;
+  __rowIndex?:         number;
+};
 
 const list = os
   .route({
@@ -110,8 +117,8 @@ const changes = os
       ))
       .orderBy(asc(Announcement.date), asc(AnnouncementItem.order));
 
-    const changes = rows
-      .map(({ item, announcement }) => ({
+    const changes: OrderedFormatChange[] = rows
+      .map(({ item, announcement }, rowIndex) => ({
         ...item,
         score:     item.score ?? ('score' in item.projection && typeof item.projection.score === 'number' ? item.projection.score : null),
         type:      item.type as FormatChange['type'],
@@ -119,14 +126,31 @@ const changes = os
         createdAt: item.createdAt.toISOString(),
         updatedAt: item.updatedAt.toISOString(),
 
-        date:   item.effectiveDate ?? announcement.effectiveDate ?? announcement.date,
-        source: announcement.source,
-        name:   announcement.name,
-        link:   announcement.link,
+        date:               effectiveDateForFormat(item, formatId, item.effectiveDate ?? announcement.effectiveDate ?? announcement.date),
+        source:             announcement.source,
+        name:               announcement.name,
+        link:               announcement.link,
+        __sourceDate:       item.effectiveDate ?? announcement.effectiveDate ?? announcement.date,
+        __announcementDate: announcement.date,
+        __itemOrder:        item.order,
+        __rowIndex:         rowIndex,
       }));
 
-    return expandFormatChanges(changes, formatId)
-      .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.order - b.order);
+    const expanded = expandFormatChanges(changes, formatId)
+      .sort((a, b) => a.date.localeCompare(b.date)
+        || a.__sourceDate!.localeCompare(b.__sourceDate!)
+        || a.__announcementDate!.localeCompare(b.__announcementDate!)
+        || a.__itemOrder! - b.__itemOrder!
+        || a.__rowIndex! - b.__rowIndex!);
+
+    return expanded.map(change => {
+      const result = { ...change };
+      delete result.__sourceDate;
+      delete result.__announcementDate;
+      delete result.__itemOrder;
+      delete result.__rowIndex;
+      return result;
+    });
   });
 
 export const formatTrpc = {

@@ -523,7 +523,7 @@
           <div class="space-y-2">
             <div
               v-for="(item, index) in form.formatKeywords ?? []"
-              :key="`${item.keyword}:${index}`"
+              :key="index"
               class="flex flex-wrap items-end gap-3 rounded-lg border border-default p-3"
             >
               <UFormField label="词名" class="w-48 shrink-0">
@@ -670,7 +670,7 @@ import { VueDraggable, type MoveEvent } from 'vue-draggable-plus';
 import type { AnnouncementRule, Config, Game, OverallRule, Rule } from '@tcg-cards/model/legality/config';
 import { scryfallStatus } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonDifference, ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
-import type { Condition, Field } from '@tcg-cards/model/legality/condition';
+import { magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
 import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
 import type { TaskPageSnapshot, TaskRunStatus } from '@tcg-cards/model/task';
 
@@ -894,6 +894,9 @@ function readableValue(field: string, value: string): string {
   }
   if (field === 'card.id') {
     return cardNames.value[value] ?? '已选卡牌';
+  }
+  if (field === 'card.banGroup') {
+    return magicBanGroupLabels[value] ?? '已选禁牌类别';
   }
   return valueLabels[value] ?? value;
 }

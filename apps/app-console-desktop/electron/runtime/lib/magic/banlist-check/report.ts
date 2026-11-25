@@ -79,14 +79,30 @@ export async function buildBanlistReport(overrides: Partial<ReportDependencies> 
       }));
       const relatedAnnouncements = history.filter(record => {
         const targetsFormat = record.item.projection.formats.includes(format.formatId)
-          || (record.item.format != null && !record.item.format.startsWith('#') && record.item.format === format.formatId);
+          || (record.item.format != null
+            && !record.item.format.startsWith('#')
+            && !record.item.format.startsWith('@')
+            && record.item.format === format.formatId);
         const direct = record.item.cardId != null && ids.has(record.item.cardId);
         const collective = record.item.cardId?.startsWith('#');
-        const projected = record.item.projection.cards.some(card => ids.has(card.cardId))
-          || record.item.projection.derivedCards?.some(card => card.formatId === format.formatId && ids.has(card.cardId));
+        const projected = record.item.projection.cards.some(card => ids.has(card.cardId)
+          && (card.formatId == null || card.formatId === format.formatId))
+        || record.item.projection.derivedCards?.some(card => card.formatId === format.formatId && ids.has(card.cardId));
         // Keep a missing authored format visible when it could explain a missing restriction.
         return (targetsFormat && (direct || collective || projected)) || (record.item.format == null && direct);
-      });
+      }).map(record => ({
+        ...record,
+        item: {
+          ...record.item,
+          projection: {
+            ...record.item.projection,
+            formats:      record.item.projection.formats.filter(formatId => formatId === format.formatId),
+            formatDates:  record.item.projection.formatDates?.filter(entry => entry.formatId === format.formatId),
+            cards:        record.item.projection.cards.filter(card => card.formatId == null || card.formatId === format.formatId),
+            derivedCards: record.item.projection.derivedCards?.filter(card => card.formatId === format.formatId),
+          },
+        },
+      }));
       return {
         formatId:       format.formatId, names:          format.localization, coverage:       coverage?.status ?? 'needs_confirmation',
         coverageReason: coverage?.reason ?? null, error:          null, comparison, official,

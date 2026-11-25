@@ -7,7 +7,12 @@ export type Field = {
   id:    string;
   label: string;
   scope: 'card' | 'print';
-  type:  'text' | 'date' | 'list';
+  type:  'text' | 'date' | 'list' | 'number';
+};
+
+/** Display names for groups used in Magic's banlist. */
+export const magicBanGroupLabels: Record<string, string> = {
+  ante: '赌注牌', conspiracy: '诡局牌', offensive: '冒犯性牌', unfinity: '贴纸与游乐设施相关牌', legendary: '传奇牌',
 };
 
 /** Game-specific fact fields accepted by the shared condition language. */
@@ -15,11 +20,14 @@ export const fields: Record<Game, Field[]> = {
   magic: [
     { id: 'card.id', label: '卡牌', scope: 'card', type: 'text' },
     { id: 'card.category', label: '卡牌类别', scope: 'card', type: 'text' },
+    { id: 'card.banGroup', label: '当前赛制禁牌类别', scope: 'card', type: 'text' },
     { id: 'card.typeMain', label: '主要类型', scope: 'card', type: 'list' },
     { id: 'card.typeSub', label: '副类型', scope: 'card', type: 'list' },
     { id: 'card.frontTypeMain', label: '正面主要类型', scope: 'card', type: 'list' },
     { id: 'card.frontTypeSub', label: '正面副类型', scope: 'card', type: 'list' },
+    { id: 'card.maxCharacteristicManaValue', label: '各牌面及替代特征的最高法术力值', scope: 'card', type: 'number' },
     { id: 'print.set', label: '印张系列', scope: 'print', type: 'text' },
+    { id: 'print.games', label: '支持的平台', scope: 'print', type: 'list' },
     { id: 'print.rarity', label: '印张稀有度', scope: 'print', type: 'text' },
     { id: 'print.releaseDate', label: '发行日期', scope: 'print', type: 'date' },
     { id: 'print.borderColor', label: '边框颜色', scope: 'print', type: 'text' },
@@ -59,11 +67,12 @@ export const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion
 
 /** A card's registered facts and the print facts evaluated with it. */
 export type Facts = {
-  card:            Record<string, string | string[] | null>;
-  prints:          Array<Record<string, string | string[] | null>>;
-  today?:          string;
-  formatSets?:     Record<string, string[] | null>;
-  formatBanlist?:  Record<string, Record<string, string>>;
-  formatStatuses?: Record<string, string>;
-  pennyCardIds?:   ReadonlySet<string>;
+  card:             Record<string, string | string[] | number | null>;
+  prints:           Array<Record<string, string | string[] | number | null>>;
+  today?:           string;
+  formatSets?:      Record<string, string[] | null>;
+  formatBanlist?:   Record<string, Record<string, string>>;
+  formatBanGroups?: Record<string, Record<string, string>>;
+  formatStatuses?:  Record<string, string>;
+  pennyCardIds?:    ReadonlySet<string>;
 };

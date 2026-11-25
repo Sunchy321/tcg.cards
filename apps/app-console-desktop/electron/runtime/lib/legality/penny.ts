@@ -1,10 +1,15 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { deburr } from 'lodash-es';
 
-import { Card as MagicCard, CardLocalization as MagicCardLocalization } from '@tcg-cards/db/schema/local/magic';
+import {
+  Card as MagicCard,
+  CardLocalization as MagicCardLocalization,
+  CardPart as MagicCardPart,
+  CardPartLocalization as MagicCardPartLocalization,
+} from '@tcg-cards/db/schema/local/magic';
 
 import { resolvePath } from '../game-paths';
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
@@ -25,6 +30,11 @@ export function legacyCardIdentifier(value: string): string {
     .replace(/\/(?!mog$)/, '____')
     .replace(/[^a-z0-9]/g, '_');
 }
+
+// Penny's Red Herring entry names the MKM card, not the same-named Mystery Booster playtest card.
+const oracleIdOverridesByName = new Map<string, string>([
+  [legacyCardIdentifier('Red Herring'), 'f0ee45b5-697b-48f8-b1a6-cb3ae75e4a29'],
+]);
 
 /** Loads the latest numbered Penny list once and resolves its names to active local cards. */
 export async function loadPennySnapshot(database: LocalDb, onQuery?: () => void): Promise<PennySnapshot> {
@@ -61,36 +71,100 @@ export async function loadPennySnapshot(database: LocalDb, onQuery?: () => void)
   onQuery?.();
   onQuery?.();
   const [cards, localizations] = await Promise.all([
-    database.select({ cardId: MagicCard.cardId, name: MagicCard.name })
+    database.select({
+      cardId:           MagicCard.cardId,
+      name:             MagicCard.name,
+      partCount:        MagicCard.partCount,
+      category:         MagicCard.category,
+      scryfallOracleId: MagicCard.scryfallOracleId,
+    })
       .from(MagicCard)
       .where(isNull(MagicCard.deletedAt)),
     database.select({ cardId: MagicCardLocalization.cardId, name: MagicCardLocalization.name })
       .from(MagicCardLocalization)
       .where(and(eq(MagicCardLocalization.locale, 'en'), isNull(MagicCardLocalization.deletedAt))),
   ]);
-  const idsByIdentifier = new Map<string, Set<string>>();
-  const addAlias = (name: string, cardId: string) => {
+
+  // Only deckable card identities can be made legal by the Penny list. In
+  // particular, a token copy with the same name must not make its card
+  // ambiguous during name resolution.
+  const playableCards = cards.filter(card => card.category === 'default');
+  const playableCardIds = new Set(playableCards.map(card => card.cardId));
+  const cardIdsByOracleId = new Map<string, Set<string>>();
+  const exactIdsByIdentifier = new Map<string, Set<string>>();
+  const addAlias = (aliases: Map<string, Set<string>>, name: string, cardId: string) => {
     const identifier = legacyCardIdentifier(name);
     if (!identifier) {
       return;
     }
-    const ids = idsByIdentifier.get(identifier) ?? new Set<string>();
+    const ids = aliases.get(identifier) ?? new Set<string>();
     ids.add(cardId);
-    idsByIdentifier.set(identifier, ids);
+    aliases.set(identifier, ids);
   };
 
-  for (const card of cards) {
-    addAlias(card.cardId, card.cardId);
-    addAlias(card.name, card.cardId);
+  for (const card of playableCards) {
+    addAlias(exactIdsByIdentifier, card.cardId, card.cardId);
+    addAlias(exactIdsByIdentifier, card.name, card.cardId);
+    for (const oracleId of card.scryfallOracleId) {
+      const ids = cardIdsByOracleId.get(oracleId) ?? new Set<string>();
+      ids.add(card.cardId);
+      cardIdsByOracleId.set(oracleId, ids);
+    }
   }
   for (const localization of localizations) {
-    addAlias(localization.name, localization.cardId);
+    if (playableCardIds.has(localization.cardId)) {
+      addAlias(exactIdsByIdentifier, localization.name, localization.cardId);
+    }
+  }
+
+  const multipartCardIds = [...new Set(playableCards
+    .filter(card => card.partCount > 1)
+    .map(card => card.cardId))];
+  const frontFaceIdsByIdentifier = new Map<string, Set<string>>();
+  if (multipartCardIds.length > 0) {
+    onQuery?.();
+    onQuery?.();
+    const [parts, partLocalizations] = await Promise.all([
+      database.select({ cardId: MagicCardPart.cardId, name: MagicCardPart.name })
+        .from(MagicCardPart)
+        .where(and(inArray(MagicCardPart.cardId, multipartCardIds), eq(MagicCardPart.partIndex, 0), isNull(MagicCardPart.deletedAt))),
+      database.select({ cardId: MagicCardPartLocalization.cardId, name: MagicCardPartLocalization.name })
+        .from(MagicCardPartLocalization)
+        .where(and(
+          inArray(MagicCardPartLocalization.cardId, multipartCardIds),
+          eq(MagicCardPartLocalization.partIndex, 0),
+          eq(MagicCardPartLocalization.locale, 'en'),
+          isNull(MagicCardPartLocalization.deletedAt),
+        )),
+    ]);
+
+    for (const part of parts) {
+      addAlias(frontFaceIdsByIdentifier, part.name, part.cardId);
+    }
+    for (const localization of partLocalizations) {
+      addAlias(frontFaceIdsByIdentifier, localization.name, localization.cardId);
+    }
   }
 
   const cardIds = new Set<string>();
   let unmatchedCount = 0;
   for (const name of names) {
-    const matches = idsByIdentifier.get(legacyCardIdentifier(name));
+    const identifier = legacyCardIdentifier(name);
+    const oracleIdOverride = oracleIdOverridesByName.get(identifier);
+    if (oracleIdOverride != null) {
+      const overrideMatches = cardIdsByOracleId.get(oracleIdOverride);
+      if (overrideMatches?.size === 1) {
+        cardIds.add([...overrideMatches][0]!);
+      } else {
+        unmatchedCount += 1;
+      }
+      continue;
+    }
+
+    const exactMatches = exactIdsByIdentifier.get(identifier);
+    const matches = exactMatches == null || exactMatches.size === 0
+      ? frontFaceIdsByIdentifier.get(identifier)
+      : exactMatches;
     if (matches?.size === 1) {
       cardIds.add([...matches][0]!);
     } else {

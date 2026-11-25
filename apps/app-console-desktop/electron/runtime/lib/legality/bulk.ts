@@ -57,13 +57,33 @@ export type BatchCalculation = {
   comparison:       ComparisonReport;
 };
 
+/** Format facts shared by card preview and bulk calculation. */
+export type FormatFacts = Pick<Facts, 'formatSets' | 'formatBanlist' | 'formatBanGroups'>;
+
+/** Indexes announcement-derived statuses and group restrictions by format and card. */
+export function magicFormatFacts(rows: {
+  formatId: string;
+  sets:     string[] | null;
+  banlist:  { cardId: string, status: string, group: string | null }[];
+}[]): FormatFacts {
+  return {
+    formatSets:    Object.fromEntries(rows.map(row => [row.formatId, row.sets])),
+    formatBanlist: Object.fromEntries(rows.map(row => [
+      row.formatId, Object.fromEntries(row.banlist.map(item => [item.cardId, item.status])),
+    ])),
+    formatBanGroups: Object.fromEntries(rows.map(row => [
+      row.formatId, Object.fromEntries(row.banlist.flatMap(item => item.status === 'banned' && item.group != null ? [[item.cardId, item.group]] : [])),
+    ])),
+  };
+}
+
 /** Inputs used to prepare the shared card calculator for one complete task. */
 export type BatchCalculatorInput = {
   game:                  Game;
   config:                Config;
   availableFormats:      string[];
   formatNames:           Record<string, string>;
-  formatFacts:           Pick<Facts, 'formatSets' | 'formatBanlist'>;
+  formatFacts:           FormatFacts;
   printRules?:           PrintRule[];
   comparisonExceptions?: ComparisonException[];
   pennyCardIds?:         ReadonlySet<string>;

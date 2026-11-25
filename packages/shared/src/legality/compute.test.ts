@@ -7,6 +7,27 @@ import { computeCard, computeCardWithPrintRules, createLegalityCalculator } from
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
 
+test('compares a card mana value numerically through a configured rule', () => {
+  const format = 'tiny-leader-reborn';
+  const settings: Config = {
+    formats:      [format],
+    overallRules: [],
+    rules:        [
+      {
+        id:      first, slug:    'mana-limit', formats: [format], cardIds: [], status:  'unavailable',
+        payload: { condition: { kind: 'compare', field: 'card.maxCharacteristicManaValue', operator: 'gt', value: '3' } },
+      },
+      { id: second, slug: 'allow', formats: [format], cardIds: [], status: 'legal', payload: {} },
+    ],
+  };
+  const calculate = (value: number) => computeCard('magic', 'card-a', settings, [format], {
+    card: { maxCharacteristicManaValue: value }, prints: [],
+  }).legalities;
+  expect(calculate(10)).toEqual({ [format]: 'unavailable' });
+  expect(calculate(3.5)).toEqual({ [format]: 'unavailable' });
+  expect(calculate(3)).toEqual({ [format]: 'legal' });
+});
+
 /** Narrows a format rule from an ordered rule list. */
 function asRule(value: Config['rules'][number]): Rule {
   if ('kind' in value) {

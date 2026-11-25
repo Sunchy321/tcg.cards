@@ -9,6 +9,7 @@ import { Set as SetTable } from '@tcg-cards/db/schema/shared/magic/set';
 
 import { os } from './index';
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { loadCharacteristicManaValues } from '../lib/legality/magic-mana-value-data';
 import { groupCardLists } from '../lib/magic/announcement/data/card-groups';
 import { runApply, type ApplyCardMeta } from '../lib/magic/announcement/apply';
 import { cloneSourceFormats, isSentinelCardId } from '../lib/magic/announcement/projection';
@@ -238,9 +239,10 @@ const apply = os
       .filter(i => i.cardId != null && isSentinelCardId(i.cardId))
       .map(i => i.cardId!.slice(1)))];
     const groupCards = await resolveGroupCards(db, groupNames);
+    const groupIds = [...new Set(Object.values(groupCards).flat())];
     // Rotation also needs print membership for individually authored restrictions.
     const cardIds = [...new Set([
-      ...Object.values(groupCards).flat(),
+      ...groupIds,
       ...items.flatMap(i => [i.cardId, ...i.relatedCards])
         .filter((id): id is string => id != null && !isSentinelCardId(id) && cloneSourceFormats(id) == null),
     ])];
@@ -259,8 +261,9 @@ const apply = os
     }
 
     const cardMeta: Record<string, ApplyCardMeta> = {};
+    const manaValues = await loadCharacteristicManaValues(db, groupIds);
     for (const cardId of cardIds) {
-      cardMeta[cardId] = { typeMain: [], rarities: [], sets: [], releaseDate: null };
+      cardMeta[cardId] = { typeMain: [], rarities: [], sets: [], releaseDate: null, maxCharacteristicManaValue: manaValues.get(cardId) ?? null };
     }
     if (cardIds.length > 0) {
       const typeRows = await db.select({ cardId: Card.cardId, typeMain: CardPart.typeMain })
@@ -313,6 +316,7 @@ const apply = os
         effectiveDate: a.effectiveDate,
         items:         items
           .filter(i => i.announcementId === a.id)
+          .sort((a, b) => a.order - b.order)
           .map(i => ({
             id:            i.id,
             type:          i.type,

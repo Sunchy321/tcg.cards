@@ -210,6 +210,7 @@ import { useAnnouncementCrud } from '~/composables/useAnnouncementCrud';
 import { provideAnnouncementForm, type AnnouncementFormLinkEntry } from '~/composables/useAnnouncementForm';
 import { useDesktopRuntimeClient } from '~/composables/useDesktopRuntimeClient';
 import { applyMagicAiResult } from '~/utils/magic-announcement-ai';
+import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import MagicAnnouncementAiParsePanel from '../magic/AnnouncementAiParsePanel.vue';
 import YamlEditor from '../YamlEditor.vue';
 import {

@@ -20,6 +20,8 @@ import { ruleSlug } from '@tcg-cards/model/legality/slug';
 import { assertUniqueRuleSlugs, defaultRuleSlug } from '@tcg-cards/shared/legality/slug';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { magicFormatFacts } from '../lib/legality/bulk';
+import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
 import { loadPennySnapshot } from '../lib/legality/penny';
 import { magicFormatKeywordMap } from '../lib/magic/announcement/data/format-keywords';
 
@@ -119,20 +121,28 @@ export type QueryTracking = { onQuery?: () => void };
 async function readFacts(game: Game, cardId: string): Promise<Facts> {
   const db = getLocalDb();
   if (game === 'magic') {
-    const cards = await db.select({ version: MagicCard.version, category: MagicCard.category })
+    const cards = await db.select({ version: MagicCard.version, category: MagicCard.category, manaValue: MagicCard.manaValue })
       .from(MagicCard).where(and(eq(MagicCard.cardId, cardId), isNull(MagicCard.deletedAt))).limit(1);
     const card = cards[0];
     if (!card) {
       throw new Error('找不到这张卡牌');
     }
     const [parts, prints] = await Promise.all([
-      db.select({ partIndex: MagicCardPart.partIndex, typeMain: MagicCardPart.typeMain, typeSub: MagicCardPart.typeSub })
+      db.select({
+        partIndex: MagicCardPart.partIndex,
+        typeMain:  MagicCardPart.typeMain,
+        typeSub:   MagicCardPart.typeSub,
+        manaValue: MagicCardPart.manaValue,
+        cost:      MagicCardPart.cost,
+        text:      MagicCardPart.text,
+      })
         .from(MagicCardPart).where(and(eq(MagicCardPart.cardId, cardId), eq(MagicCardPart.version, card.version), isNull(MagicCardPart.deletedAt))),
       db.select({
         set:           MagicPrint.set,
         number:        MagicPrint.number,
         lang:          MagicPrint.lang,
         source:        MagicPrint.source,
+        games:         MagicPrint.games,
         rarity:        MagicPrint.rarity,
         releaseDate:   MagicPrint.releaseDate,
         borderColor:   MagicPrint.borderColor,
@@ -144,12 +154,13 @@ async function readFacts(game: Game, cardId: string): Promise<Facts> {
     const front = parts.find(part => part.partIndex === 0);
     return {
       card: {
-        id:            cardId,
-        category:      card.category,
-        typeMain:      [...new Set(parts.flatMap(part => part.typeMain))],
-        typeSub:       [...new Set(parts.flatMap(part => part.typeSub ?? []))],
-        frontTypeMain: front?.typeMain ?? [],
-        frontTypeSub:  front?.typeSub ?? [],
+        id:                         cardId,
+        category:                   card.category,
+        typeMain:                   [...new Set(parts.flatMap(part => part.typeMain))],
+        typeSub:                    [...new Set(parts.flatMap(part => part.typeSub ?? []))],
+        frontTypeMain:              front?.typeMain ?? [],
+        frontTypeSub:               front?.typeSub ?? [],
+        maxCharacteristicManaValue: maxCharacteristicManaValue(card.manaValue, parts),
       },
       prints: prints.map(print => ({ ...print })),
     };
@@ -610,7 +621,7 @@ export function createLegalityRouter(game: Game) {
     load: os.output(z.strictObject({
       formats:  z.array(formatItem),
       statuses: z.array(z.string()),
-      fields:   z.array(z.strictObject({ id: z.string(), label: z.string(), scope: z.enum(['card', 'print']), type: z.enum(['text', 'date', 'list']) })),
+      fields:   z.array(z.strictObject({ id: z.string(), label: z.string(), scope: z.enum(['card', 'print']), type: z.enum(['text', 'date', 'list', 'number']) })),
       config,
     })).handler(async () => {
       const formats = await listFormats(game);
@@ -709,11 +720,7 @@ export function createLegalityRouter(game: Game) {
         const formatRows = await db.select({ formatId: MagicFormat.formatId, sets: MagicFormat.sets, banlist: MagicFormat.banlist })
           .from(MagicFormat)
           .where(inArray(MagicFormat.formatId, validatedConfig.formats));
-        facts.formatSets = Object.fromEntries(formatRows.map(row => [row.formatId, row.sets]));
-        facts.formatBanlist = Object.fromEntries(formatRows.map(row => [
-          row.formatId,
-          Object.fromEntries(row.banlist.map(item => [item.cardId, item.status])),
-        ]));
+        Object.assign(facts, magicFormatFacts(formatRows));
       } else {
         const formatRows = await db.select({ formatId: HearthstoneFormat.formatId, sets: HearthstoneFormat.sets })
           .from(HearthstoneFormat)

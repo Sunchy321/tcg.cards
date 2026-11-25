@@ -2,7 +2,8 @@ import { changeStatusByType } from '@tcg-cards/model/magic/schema/announcement';
 
 import { banlistSourceOrder, banlistStatusOrder } from './data/banlist-order';
 import { magicEternalFormats, magicFormatKeywordMap, magicRotatingFormats } from './data/format-keywords';
-import { cloneSourceFormats, isSentinelCardId, resolveFormats } from './projection';
+import { cloneSourceFormats, formatKeywordKey, isFormatKeyword, isSentinelCardId, resolveFormatTargets } from './projection';
+import type { FormatTarget } from './projection';
 
 /** A format row the replay needs: identity plus its validity window. */
 export interface ApplyFormatInput {
@@ -41,10 +42,11 @@ export interface ApplyAnnouncementInput {
 
 /** Card metadata for sentinel eligibility, entry dates, and rotation of individual restrictions. */
 export interface ApplyCardMeta {
-  typeMain:    string[];
-  rarities:    string[];
-  sets:        string[];
-  releaseDate: string | null;
+  typeMain:                    string[];
+  rarities:                    string[];
+  sets:                        string[];
+  releaseDate:                 string | null;
+  maxCharacteristicManaValue?: number | null;
 }
 
 /** Everything the replay derives from: plain rows plus the resolved sentinel groups and the replay cutoff. */
@@ -79,6 +81,7 @@ export interface ApplyFormatState {
 /** One projected card with its applied status, date, and optional copy metadata. */
 export interface ApplyProjectionCard {
   cardId:         string;
+  formatId?:      string;
   status:         string | null;
   effectiveDate:  string | null;
   score?:         number | null;
@@ -96,6 +99,7 @@ export interface ApplyItemProjection {
   id:         string;
   projection: {
     formats:       string[];
+    formatDates:   { formatId: string, effectiveDate: string }[];
     cards:         ApplyProjectionCard[];
     derivedCards?: ApplyDerivedCard[];
   };
@@ -108,8 +112,19 @@ export interface ApplyResult {
   warnings:    string[];
 }
 
-const rotatingFormats = new Set<string>(magicRotatingFormats);
-const eternalFormats = new Set<string>(magicEternalFormats);
+const setInheritance = new Map([
+  ['standard-brawl', 'standard'],
+  ['brawl', 'historic'],
+  ['competitive-brawl', 'historic'],
+  ['gladiator', 'historic'],
+]);
+const rotatingFormats = new Set<string>([...magicRotatingFormats, ...setInheritance.keys()]);
+// The existing keyword groups still target these formats for card announcements.
+// Tiny Leaders Reborn uses an open set pool independently of the default keyword targets.
+const eternalFormats = new Set<string>([
+  ...magicEternalFormats.filter(formatId => !rotatingFormats.has(formatId)),
+  'tiny-leader-reborn',
+]);
 
 interface FormatState {
   sets:     string[] | null;
@@ -118,14 +133,38 @@ interface FormatState {
   watchers: Map<string, { status: string, score: number | null, itemId: string }>;
 }
 
-/** Dates during which an authored group rule remains active in one format. */
-interface GroupWindow {
-  start: string;
-  end:   string | null;
+/** Replay position in the target format's effective timeline. */
+interface ReplayPosition {
+  date:     string;
+  sequence: number;
 }
 
-/** Whether a sentinel group card counts in a format; pauper families filter by print rarity (cards without meta are skipped). */
-export function pauperEligible(meta: ApplyCardMeta | undefined, formatId: string): boolean {
+/** Positions during which an authored group rule remains active in one format. */
+interface GroupWindow {
+  start: ReplayPosition;
+  end:   ReplayPosition | null;
+}
+
+/** One item expanded to one target format and its effective timeline date. */
+interface ReplayEvent {
+  item:              ApplyItemInput;
+  announcement:      ApplyAnnouncementInput;
+  formatId:          string;
+  originalDate:      string;
+  effectiveDate:     string;
+  announcementIndex: number;
+  itemIndex:         number;
+  formatIndex:       number;
+  sequence:          number;
+}
+
+/** Compares timeline positions by date and replay order. */
+function comparePosition(a: ReplayPosition, b: ReplayPosition): number {
+  return a.date.localeCompare(b.date) || a.sequence - b.sequence;
+}
+
+/** Checks format-specific card pool requirements before applying a group restriction. */
+export function groupCardEligible(meta: ApplyCardMeta | undefined, formatId: string): boolean {
   if (meta == null) {
     return false;
   }
@@ -136,6 +175,9 @@ export function pauperEligible(meta: ApplyCardMeta | undefined, formatId: string
     return meta.typeMain.includes('creature')
       ? (meta.rarities.includes('common') || meta.rarities.includes('uncommon'))
       : meta.rarities.includes('common');
+  }
+  if (formatId === 'tiny-leader-reborn') {
+    return meta.maxCharacteristicManaValue != null && meta.maxCharacteristicManaValue <= 3;
   }
   return true;
 }
@@ -151,10 +193,31 @@ export function pauperEligible(meta: ApplyCardMeta | undefined, formatId: string
 export function runApply(input: ApplyInput): ApplyResult {
   const warnings: string[] = [];
   const formatKeywords = input.formatKeywords ?? magicFormatKeywordMap;
-  const expandFormats = (format: string | null) => resolveFormats(format, formatKeywords);
+  const formatWindow = new Map(input.formats.map(f => [f.formatId, f]));
+  /** Expands an authored selector and preserves its catch-up mode for inherited formats. */
+  const expandFormatTargets = (item: ApplyItemInput): FormatTarget[] => {
+    const formats = resolveFormatTargets(item.format, formatKeywords);
+    if (item.type !== 'set_change') {
+      return formats;
+    }
+    // A keyword applies to an inheriting format's sets through its source format.
+    const targets = new Map(formats.map(target => [target.formatId, target]));
+    for (const [target, source] of setInheritance) {
+      const sourceTarget = targets.get(source);
+      if (sourceTarget != null) {
+        if (formatWindow.has(target)) {
+          targets.set(target, { formatId: target, carryForward: sourceTarget.carryForward });
+        }
+      } else if (isFormatKeyword(item.format)) {
+        targets.delete(target);
+      }
+    }
+    return [...targets.values()];
+  };
   for (const announcement of input.announcements) {
     for (const item of announcement.items) {
-      if (item.format?.startsWith('#') && !Object.prototype.hasOwnProperty.call(formatKeywords, item.format)) {
+      const keyword = formatKeywordKey(item.format);
+      if (keyword != null && !Object.prototype.hasOwnProperty.call(formatKeywords, keyword)) {
         warnings.push(`公告「${announcement.date}」仍使用未配置的赛制词“${item.format}”，对应条目未重放。`);
       }
     }
@@ -174,80 +237,124 @@ export function runApply(input: ApplyInput): ApplyResult {
       watchers: new Map(),
     });
   }
-  const formatWindow = new Map(input.formats.map(f => [f.formatId, f]));
-  /** Checks format lifetime and excludes implicit set rotation from eternal formats. */
-  const itemApplies = (item: ApplyItemInput, formatId: string, effective: string): boolean => {
+  const inFormatLifetime = (formatId: string, effective: string): boolean => {
     const window = formatWindow.get(formatId);
     return window != null
       && (window.birthday == null || effective >= window.birthday)
-      && (window.deathdate == null || effective <= window.deathdate)
-      && !(item.type === 'set_change' && item.format?.startsWith('#') && eternalFormats.has(formatId));
+      && (window.deathdate == null || effective <= window.deathdate);
   };
+  /** Checks format lifetime and excludes implicit set rotation from eternal formats. */
+  const itemApplies = (item: ApplyItemInput, formatId: string, effective: string): boolean => {
+    if (!inFormatLifetime(formatId, effective)) {
+      return false;
+    }
+    if (item.type !== 'set_change') {
+      return true;
+    }
+    if (isFormatKeyword(item.format) && eternalFormats.has(formatId)) {
+      return false;
+    }
+    const source = setInheritance.get(formatId);
+    return source == null || item.format === formatId || inFormatLifetime(source, effective);
+  };
+  /** Resolves the authored date before target-format birthday adjustment. */
+  const originalEffectiveDate = (item: ApplyItemInput, announcement: ApplyAnnouncementInput): string =>
+    item.effectiveDate ?? announcement.effectiveDate ?? announcement.date;
+  /** Applies birthday catch-up only to selectors that request it. */
+  const effectiveDateForTarget = (target: FormatTarget, originalDate: string): string => {
+    const birthday = formatWindow.get(target.formatId)?.birthday;
+    return target.carryForward && birthday != null && birthday > originalDate ? birthday : originalDate;
+  };
+  const replayEvents = input.announcements.flatMap((announcement, announcementIndex) =>
+    announcement.items.flatMap((item, itemIndex) => expandFormatTargets(item).map((target, formatIndex) => {
+      const originalDate = originalEffectiveDate(item, announcement);
+      return {
+        item,
+        announcement,
+        formatId:      target.formatId,
+        originalDate,
+        effectiveDate: effectiveDateForTarget(target, originalDate),
+        announcementIndex,
+        itemIndex,
+        formatIndex,
+      };
+    })),
+  ).sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)
+    || a.originalDate.localeCompare(b.originalDate)
+    || a.announcement.date.localeCompare(b.announcement.date)
+    || a.announcementIndex - b.announcementIndex
+    || a.itemIndex - b.itemIndex
+    || a.formatIndex - b.formatIndex)
+    .map((event, sequence): ReplayEvent => ({ ...event, sequence }));
+  const replayEventsByItem = new Map<string, ReplayEvent[]>();
+  for (const event of replayEvents) {
+    const events = replayEventsByItem.get(event.item.id) ?? [];
+    events.push(event);
+    replayEventsByItem.set(event.item.id, events);
+  }
+
   // Bound each group rule by its next authored change, before expanding future releases.
   // A direct card change also supersedes an older deferred group result for that card.
   const groupWindows = new Map<string, Map<string, GroupWindow>>();
-  const cardChanges = new Map<string, Map<string, string[]>>();
+  const cardChanges = new Map<string, Map<string, ReplayPosition[]>>();
   const activeGroups = new Map<string, Map<string, string>>();
   // Explicit changes in the same announcement take priority over copies regardless of item order.
-  const explicitByAnnouncement = new Map<ApplyAnnouncementInput, Map<string, Set<string>>>();
-  for (const announcement of input.announcements) {
-    const explicit = new Map<string, Set<string>>();
-    for (const item of announcement.items) {
-      if (item.type !== 'card_change' || item.cardId == null || item.cardId.startsWith('#') || item.status == null) {
-        continue;
-      }
-      const effective = item.effectiveDate ?? announcement.effectiveDate ?? announcement.date;
-      for (const formatId of expandFormats(item.format).filter(id => effective <= input.today && itemApplies(item, id, effective))) {
-        const cards = explicit.get(formatId) ?? new Set<string>();
-        cards.add(item.cardId);
-        explicit.set(formatId, cards);
-      }
+  const explicitByAnnouncement = new Map<ApplyAnnouncementInput, Map<string, Set<string>>>(
+    input.announcements.map(announcement => [announcement, new Map<string, Set<string>>()] as const),
+  );
+  for (const { item, announcement, formatId, effectiveDate } of replayEvents) {
+    if (item.type !== 'card_change' || item.cardId == null || item.cardId.startsWith('#') || item.status == null
+      || effectiveDate > input.today || !itemApplies(item, formatId, effectiveDate)) {
+      continue;
     }
-    explicitByAnnouncement.set(announcement, explicit);
+    const explicit = explicitByAnnouncement.get(announcement)!;
+    const cards = explicit.get(formatId) ?? new Set<string>();
+    cards.add(item.cardId);
+    explicit.set(formatId, cards);
   }
-  const events = input.announcements.flatMap(announcement => announcement.items.map(item => ({
-    item,
-    effective: item.effectiveDate ?? announcement.effectiveDate ?? announcement.date,
-  }))).sort((a, b) => a.effective.localeCompare(b.effective));
-  for (const { item, effective } of events) {
+  for (const { item, formatId, effectiveDate, sequence } of replayEvents) {
     if (item.type !== 'card_change' || item.cardId == null || cloneSourceFormats(item.cardId) != null
       || item.status == null || !changeStatusByType.card_change.statuses.includes(item.status as never)) {
       continue;
     }
-    for (const formatId of expandFormats(item.format).filter(id => itemApplies(item, id, effective))) {
-      if (isSentinelCardId(item.cardId)) {
-        const group = item.cardId.slice(1);
-        const windows = groupWindows.get(formatId) ?? new Map<string, GroupWindow>();
-        const active = activeGroups.get(formatId) ?? new Map<string, string>();
-        const previous = active.get(group);
-        if (previous != null) {
-          windows.get(previous)!.end = effective;
-        }
-        windows.set(item.id, { start: effective, end: null });
-        active.set(group, item.id);
-        groupWindows.set(formatId, windows);
-        activeGroups.set(formatId, active);
-      } else {
-        const changes = cardChanges.get(formatId) ?? new Map<string, string[]>();
-        const dates = changes.get(item.cardId) ?? [];
-        dates.push(effective);
-        changes.set(item.cardId, dates);
-        cardChanges.set(formatId, changes);
+    if (!itemApplies(item, formatId, effectiveDate)) {
+      continue;
+    }
+    if (isSentinelCardId(item.cardId)) {
+      const group = item.cardId.slice(1);
+      const windows = groupWindows.get(formatId) ?? new Map<string, GroupWindow>();
+      const active = activeGroups.get(formatId) ?? new Map<string, string>();
+      const previous = active.get(group);
+      if (previous != null) {
+        windows.get(previous)!.end = { date: effectiveDate, sequence };
       }
+      windows.set(item.id, { start: { date: effectiveDate, sequence }, end: null });
+      active.set(group, item.id);
+      groupWindows.set(formatId, windows);
+      activeGroups.set(formatId, active);
+    } else {
+      const changes = cardChanges.get(formatId) ?? new Map<string, ReplayPosition[]>();
+      const positions = changes.get(item.cardId) ?? [];
+      positions.push({ date: effectiveDate, sequence });
+      changes.set(item.cardId, positions);
+      cardChanges.set(formatId, changes);
     }
   }
 
   /** Whether an older group rule still controls a card on its actual entry date. */
-  const groupApplies = (formatId: string, itemId: string, cardId: string, date: string): boolean => {
+  const groupApplies = (formatId: string, itemId: string, cardId: string, at: ReplayPosition): boolean => {
     const window = groupWindows.get(formatId)?.get(itemId);
-    if (window == null || date < window.start || (window.end != null && date >= window.end)) {
+    if (window == null || comparePosition(at, window.start) < 0
+      || (window.end != null && comparePosition(at, window.end) >= 0)) {
       return false;
     }
     const format = formatWindow.get(formatId)!;
-    if (format.deathdate != null && date > format.deathdate) {
+    if (format.deathdate != null && at.date > format.deathdate) {
       return false;
     }
-    return !(cardChanges.get(formatId)?.get(cardId) ?? []).some(effective => effective >= window.start && effective <= date);
+    return !(cardChanges.get(formatId)?.get(cardId) ?? []).some(change =>
+      comparePosition(change, window.start) >= 0 && comparePosition(change, at) <= 0,
+    );
   };
   // Per-item sentinel accumulation: itemId -> group -> the cards the replay applied, keyed for date upserts.
   const sentinelAccumulator = new Map<string, Map<string, ApplyProjectionCard[]>>();
@@ -277,7 +384,7 @@ export function runApply(input: ApplyInput): ApplyResult {
   const groupMembersInFormat = (group: string, formatId: string, fs: FormatState, enteringSetId?: string): string[] => {
     return (input.groupCards[group] ?? []).filter(cardId => {
       const meta = input.cardMeta[cardId];
-      if (!pauperEligible(meta, formatId)) {
+      if (!groupCardEligible(meta, formatId)) {
         return false;
       }
       if (enteringSetId != null) {
@@ -290,86 +397,84 @@ export function runApply(input: ApplyInput): ApplyResult {
     });
   };
 
-  const banGroupCard = (fs: FormatState, cardId: string, status: string, score: number | null, group: string, effective: string, itemId: string, formatId: string): string | null => {
+  /** Applies an active group rule at the later of its effective date and card entry date. */
+  const banGroupCard = (fs: FormatState, cardId: string, status: string, score: number | null, group: string, effective: string, itemId: string, formatId: string, sequence: number): string | null => {
     const entryDate = entryIntoFormat(cardId, fs.sets, effective);
     const date = effective > entryDate ? effective : entryDate;
-    if (!groupApplies(formatId, itemId, cardId, date)) {
+    const sequenceAtDate = date === effective ? sequence : Number.POSITIVE_INFINITY;
+    if (!groupApplies(formatId, itemId, cardId, { date, sequence: sequenceAtDate })) {
       return null;
     }
     fs.banlist.set(cardId, { cardId, status, score, date, group });
     return date;
   };
 
-  const announcements = [...input.announcements].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  for (const announcement of announcements) {
-    const announcementEffective = announcement.effectiveDate ?? announcement.date;
-    for (const item of announcement.items) {
-      const effective = item.effectiveDate ?? announcementEffective;
-      if (effective > input.today) {
-        continue;
-      }
-      for (const formatId of expandFormats(item.format)) {
-        const fs = state.get(formatId);
-        if (fs == null) {
-          warnings.push(`unknown format ${formatId} for item of ${announcement.date}`);
-          continue;
-        }
-        if (!itemApplies(item, formatId, effective)) {
-          continue;
-        }
+  for (const { item, announcement, formatId, effectiveDate, sequence } of replayEvents) {
+    if (effectiveDate > input.today) {
+      continue;
+    }
+    const fs = state.get(formatId);
+    if (fs == null) {
+      warnings.push(`unknown format ${formatId} for item of ${announcement.date}`);
+      continue;
+    }
+    if (!itemApplies(item, formatId, effectiveDate)) {
+      continue;
+    }
 
-        // Explicit set events in eternal formats belong to history, not tracked rotation state.
-        if (item.type === 'set_change' && fs.sets != null) {
-          applySetChange(input, entryIntoFormat, groupApplies, sentinelAccumulator, derivedCards, fs, formatId, item, effective, announcement.date, warnings);
-        } else if (item.type === 'card_change') {
-          const sources = item.cardId == null ? null : cloneSourceFormats(item.cardId);
-          if (sources != null) {
-            if (item.status != null && !changeStatusByType.card_change.statuses.includes(item.status as never)) {
-              warnings.push(`invalid card_change status ${item.status} for ${item.cardId} in ${formatId}`);
+    // Explicit set events in eternal formats belong to history, not tracked rotation state.
+    if (item.type === 'set_change' && fs.sets != null) {
+      applySetChange(input, entryIntoFormat, groupApplies, sentinelAccumulator, derivedCards, fs, formatId, item, effectiveDate, sequence, announcement.date, warnings);
+    } else if (item.type === 'card_change') {
+      const sources = item.cardId == null ? null : cloneSourceFormats(item.cardId);
+      if (sources != null) {
+        if (item.status != null && !changeStatusByType.card_change.statuses.includes(item.status as never)) {
+          warnings.push(`invalid card_change status ${item.status} for ${item.cardId} in ${formatId}`);
+          continue;
+        }
+        const explicit = explicitByAnnouncement.get(announcement)?.get(formatId) ?? new Set<string>();
+        const candidates = new Map<string, { entry: ApplyBanlistEntry, sourceFormats: string[], conflict: boolean }>();
+        for (const sourceId of sources) {
+          const source = state.get(sourceId);
+          if (source == null) {
+            throw new Error(`禁排表来源赛制不存在：${sourceId}`);
+          }
+          for (const entry of source.banlist.values()) {
+            if (entry.date > effectiveDate || entry.status === 'legal' || entry.status === 'unavailable') {
               continue;
             }
-            const explicit = explicitByAnnouncement.get(announcement)?.get(formatId) ?? new Set<string>();
-            const candidates = new Map<string, { entry: ApplyBanlistEntry, sourceFormats: string[], conflict: boolean }>();
-            for (const sourceId of sources) {
-              const source = state.get(sourceId);
-              if (source == null) {
-                throw new Error(`禁排表来源赛制不存在：${sourceId}`);
-              }
-              for (const entry of source.banlist.values()) {
-                if (explicit.has(entry.cardId)) {
-                  continue;
-                }
-                const candidate = candidates.get(entry.cardId);
-                if (candidate != null) {
-                  candidate.sourceFormats.push(sourceId);
-                  if (candidate.entry.status !== entry.status || candidate.entry.score !== entry.score) {
-                    candidate.conflict = true;
-                  }
-                  continue;
-                }
-                candidates.set(entry.cardId, { entry, sourceFormats: [sourceId], conflict: false });
-              }
+            if (explicit.has(entry.cardId)) {
+              continue;
             }
-            const projected = cloneCards.get(item.id) ?? new Map<string, ApplyProjectionCard>();
-            for (const { entry, sourceFormats, conflict } of candidates.values()) {
-              if (conflict || fs.banlist.has(entry.cardId)) {
-                continue;
+            const candidate = candidates.get(entry.cardId);
+            if (candidate != null) {
+              candidate.sourceFormats.push(sourceId);
+              if (candidate.entry.status !== entry.status || candidate.entry.score !== entry.score) {
+                candidate.conflict = true;
               }
-              const status = item.status ?? entry.status;
-              const score = item.score ?? entry.score;
-              if (status !== 'legal' && status !== 'unavailable') {
-                fs.banlist.set(entry.cardId, { cardId: entry.cardId, status, score, date: effective, group: entry.group });
-              }
-              projected.set(entry.cardId, { cardId: entry.cardId, status, score, effectiveDate: effective, sourceFormats });
+              continue;
             }
-            cloneCards.set(item.id, projected);
-          } else {
-            applyCardChange(groupMembersInFormat, banGroupCard, sentinelAccumulator, fs, formatId, item, effective, warnings);
+            candidates.set(entry.cardId, { entry, sourceFormats: [sourceId], conflict: false });
           }
         }
-        // card_update / rule_change / format_birth / format_death / card_split / card_merge do not touch format state.
+        const projected = cloneCards.get(item.id) ?? new Map<string, ApplyProjectionCard>();
+        for (const { entry, sourceFormats, conflict } of candidates.values()) {
+          if (conflict || fs.banlist.has(entry.cardId)) {
+            continue;
+          }
+          const status = item.status ?? entry.status;
+          const score = item.score ?? entry.score;
+          if (status !== 'legal' && status !== 'unavailable') {
+            fs.banlist.set(entry.cardId, { cardId: entry.cardId, status, score, date: effectiveDate, group: entry.group });
+          }
+          projected.set(`${formatId}\0${entry.cardId}`, { cardId: entry.cardId, formatId, status, score, effectiveDate, sourceFormats });
+        }
+        cloneCards.set(item.id, projected);
+      } else {
+        applyCardChange(groupMembersInFormat, banGroupCard, sentinelAccumulator, fs, formatId, item, effectiveDate, sequence, warnings);
       }
     }
+    // card_update / rule_change / format_birth / format_death / card_split / card_merge do not touch format state.
   }
 
   const formats = input.formats.map(f => {
@@ -396,35 +501,57 @@ export function runApply(input: ApplyInput): ApplyResult {
   });
 
   // Projections: the display index of every item, derived from the same replay.
-  // Every card it names carries the item's status and the item's resolved effective
-  // date; sentinel expansions override both with the replay's real per-card values.
+  // Format-scoped cards carry their target format and effective date; sentinel
+  // expansions override status and dates with the replay's per-card values.
   const projections: ApplyItemProjection[] = [];
   for (const announcement of input.announcements) {
-    const announcementEffective = announcement.effectiveDate ?? announcement.date;
     for (const item of announcement.items) {
-      const effective = item.effectiveDate ?? announcementEffective;
+      const effective = originalEffectiveDate(item, announcement);
+      const itemEvents = [...(replayEventsByItem.get(item.id) ?? [])]
+        .filter(event => itemApplies(item, event.formatId, event.effectiveDate))
+        .sort((a, b) => a.formatIndex - b.formatIndex);
       const cards = new Map<string, ApplyProjectionCard>();
-      const addCard = (cardId: string) => {
-        if (!cards.has(cardId)) {
-          cards.set(cardId, { cardId, status: item.status, effectiveDate: effective });
-        }
-      };
+      const cardIds = new Set<string>();
       if (item.cardId != null && !isSentinelCardId(item.cardId) && cloneSourceFormats(item.cardId) == null) {
-        addCard(item.cardId);
+        cardIds.add(item.cardId);
       }
       for (const id of item.relatedCards) {
-        addCard(id);
+        cardIds.add(id);
       }
       if (item.type === 'set_change' && item.setId != null) {
         for (const id of input.setCards[item.setId] ?? []) {
-          addCard(id);
+          cardIds.add(id);
+        }
+      }
+      /** Adds one card to the projection while retaining its target format. */
+      const addCard = (cardId: string, formatId: string | undefined, effectiveDate: string) => {
+        const key = formatId == null ? cardId : `${formatId}\0${cardId}`;
+        if (!cards.has(key)) {
+          cards.set(key, {
+            cardId,
+            ...(formatId == null ? {} : { formatId }),
+            status: item.status,
+            effectiveDate,
+          });
+        }
+      };
+      if (item.format == null) {
+        for (const cardId of cardIds) {
+          addCard(cardId, undefined, effective);
+        }
+      } else {
+        for (const event of itemEvents) {
+          for (const cardId of cardIds) {
+            addCard(cardId, event.formatId, event.effectiveDate);
+          }
         }
       }
       projections.push({
         id:         item.id,
         projection: {
-          formats: expandFormats(item.format).filter(formatId => itemApplies(item, formatId, effective)),
-          cards:   [...cards.values()],
+          formats:     itemEvents.map(event => event.formatId),
+          formatDates: itemEvents.map(event => ({ formatId: event.formatId, effectiveDate: event.effectiveDate })),
+          cards:       [...cards.values()],
           ...(derivedCards.has(item.id) ? { derivedCards: derivedCards.get(item.id)! } : {}),
         },
       });
@@ -438,7 +565,7 @@ export function runApply(input: ApplyInput): ApplyResult {
     }
     for (const accumulatedCards of groups.values()) {
       for (const card of accumulatedCards) {
-        const index = target.projection.cards.findIndex(c => c.cardId === card.cardId);
+        const index = target.projection.cards.findIndex(c => c.cardId === card.cardId && c.formatId === card.formatId);
         if (index === -1) {
           target.projection.cards.push(card);
         } else {
@@ -450,7 +577,14 @@ export function runApply(input: ApplyInput): ApplyResult {
   for (const [itemId, cards] of cloneCards) {
     const target = projections.find(p => p.id === itemId);
     if (target != null) {
-      target.projection.cards.push(...cards.values());
+      for (const card of cards.values()) {
+        const index = target.projection.cards.findIndex(c => c.cardId === card.cardId && c.formatId === card.formatId);
+        if (index === -1) {
+          target.projection.cards.push(card);
+        } else {
+          target.projection.cards[index] = card;
+        }
+      }
     }
   }
 
@@ -461,13 +595,14 @@ export function runApply(input: ApplyInput): ApplyResult {
 function applySetChange(
   input: ApplyInput,
   entryIntoFormat: (cardId: string, formatSets: string[] | null, fallback: string) => string,
-  groupApplies: (formatId: string, itemId: string, cardId: string, date: string) => boolean,
+  groupApplies: (formatId: string, itemId: string, cardId: string, at: ReplayPosition) => boolean,
   sentinelAccumulator: Map<string, Map<string, ApplyProjectionCard[]>>,
   derivedCards: Map<string, ApplyDerivedCard[]>,
   fs: FormatState,
   formatId: string,
   item: ApplyItemInput,
   effective: string,
+  sequence: number,
   announcementDate: string,
   warnings: string[],
 ): void {
@@ -497,7 +632,7 @@ function applySetChange(
           return meta?.sets.includes(item.setId!) ?? false;
         });
         for (const cardId of entering) {
-          if (!pauperEligible(input.cardMeta[cardId], formatId)) {
+          if (!groupCardEligible(input.cardMeta[cardId], formatId)) {
             continue;
           }
           if (fs.banlist.get(cardId)?.status === watcher.status) {
@@ -505,11 +640,12 @@ function applySetChange(
           }
           const entryDate = entryIntoFormat(cardId, fs.sets, effective);
           const date = effective > entryDate ? effective : entryDate;
-          if (!groupApplies(formatId, watcher.itemId, cardId, date)) {
+          const sequenceAtDate = date === effective ? sequence : Number.POSITIVE_INFINITY;
+          if (!groupApplies(formatId, watcher.itemId, cardId, { date, sequence: sequenceAtDate })) {
             continue;
           }
           fs.banlist.set(cardId, { cardId, status: watcher.status, score: watcher.score, date, group });
-          recordSentinelEntry(sentinelAccumulator, watcher.itemId, group, cardId, watcher.status, date);
+          recordSentinelEntry(sentinelAccumulator, watcher.itemId, group, formatId, cardId, watcher.status, date);
         }
       }
     }
@@ -541,12 +677,13 @@ function applySetChange(
 
 function applyCardChange(
   groupMembersInFormat: (group: string, formatId: string, fs: FormatState) => string[],
-  banGroupCard: (fs: FormatState, cardId: string, status: string, score: number | null, group: string, effective: string, itemId: string, formatId: string) => string | null,
+  banGroupCard: (fs: FormatState, cardId: string, status: string, score: number | null, group: string, effective: string, itemId: string, formatId: string, sequence: number) => string | null,
   sentinelAccumulator: Map<string, Map<string, ApplyProjectionCard[]>>,
   fs: FormatState,
   formatId: string,
   item: ApplyItemInput,
   effective: string,
+  sequence: number,
   warnings: string[],
 ): void {
   if (item.cardId == null) {
@@ -574,7 +711,7 @@ function applyCardChange(
       for (const [cardId, entry] of [...fs.banlist]) {
         if (entry.group === group) {
           // History needs the same per-card expansion for lifting a group ban.
-          recordSentinelEntry(sentinelAccumulator, item.id, group, cardId, status, effective);
+          recordSentinelEntry(sentinelAccumulator, item.id, group, formatId, cardId, status, effective);
           fs.banlist.delete(cardId);
         }
       }
@@ -582,16 +719,27 @@ function applyCardChange(
     }
     fs.watchers.set(group, { status, score: item.score ?? null, itemId: item.id });
     for (const cardId of groupMembersInFormat(group, formatId, fs)) {
-      const appliedDate = banGroupCard(fs, cardId, status, item.score ?? null, group, effective, item.id, formatId);
+      const appliedDate = banGroupCard(fs, cardId, status, item.score ?? null, group, effective, item.id, formatId, sequence);
       if (appliedDate == null) {
         continue;
       }
-      recordSentinelEntry(sentinelAccumulator, item.id, group, cardId, status, appliedDate);
+      recordSentinelEntry(sentinelAccumulator, item.id, group, formatId, cardId, status, appliedDate);
     }
     return;
   }
 
-  if (status === 'legal' || status === 'unavailable') {
+  if (status === 'legal') {
+    // Preserve an explicit legal override so announcement legality can admit cards outside a format's set-derived pool.
+    fs.banlist.set(item.cardId, {
+      cardId: item.cardId,
+      status,
+      score:  item.score ?? null,
+      date:   effective,
+      group:  item.group ?? null,
+    });
+    return;
+  }
+  if (status === 'unavailable') {
     fs.banlist.delete(item.cardId);
     return;
   }
@@ -604,20 +752,21 @@ function applyCardChange(
   });
 }
 
-/** Accumulates one applied sentinel entry: the latest application date wins per (item, group, card). */
+/** Accumulates one applied sentinel entry: the latest application date wins per (item, group, format, card). */
 function recordSentinelEntry(
   sentinelAccumulator: Map<string, Map<string, ApplyProjectionCard[]>>,
   itemId: string,
   group: string,
+  formatId: string,
   cardId: string,
   status: string | null,
   date: string,
 ): void {
   const groups = sentinelAccumulator.get(itemId) ?? sentinelAccumulator.set(itemId, new Map()).get(itemId)!;
   const cards = groups.get(group) ?? groups.set(group, []).get(group)!;
-  const existing = cards.find(c => c.cardId === cardId);
+  const existing = cards.find(c => c.cardId === cardId && c.formatId === formatId);
   if (existing == null) {
-    cards.push({ cardId, status, effectiveDate: date });
+    cards.push({ cardId, formatId, status, effectiveDate: date });
     return;
   }
   existing.status = status;
