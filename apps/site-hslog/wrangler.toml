@@ -1,0 +1,20 @@
+# For more details on Wrangler configuration, refer to:
+# https://developers.cloudflare.com/workers/wrangler/configuration/
+
+name = "site-hslog"
+main = "./.output/server/index.mjs"
+compatibility_date = "2026-02-19"
+compatibility_flags = ["nodejs_compat"]
+
+workers_dev = false
+
+[[routes]]
+pattern = "hslog.tcg.cards"
+custom_domain = true
+
+[observability]
+enabled = true
+
+[assets]
+binding = "ASSETS"
+directory = "./.output/public/"

@@ -1,0 +1,137 @@
+.reader-page {
+  background: var(--hslog-bg);
+  color: var(--hslog-text);
+}
+
+.reader-header {
+  border-color: var(--hslog-line);
+  background: linear-gradient(#171d25, #12171e);
+}
+
+.brand-mark {
+  background: linear-gradient(135deg, #2f6fd0, #6a4bd0);
+  color: #fff;
+  font-size: 11px;
+  letter-spacing: .04em;
+}
+
+.reader-select {
+  max-width: 14rem;
+  min-height: 2.25rem;
+  border: 1px solid var(--hslog-line-strong);
+  border-radius: .5rem;
+  background: var(--hslog-panel-raised);
+  padding: .4rem .65rem;
+  color: var(--hslog-text);
+  font-size: .75rem;
+}
+
+.reader-select:focus-visible,
+.drop-zone:focus-visible,
+.game-tab:focus-visible,
+.stream-tab:focus-visible {
+  outline: 2px solid var(--hslog-blue);
+  outline-offset: 2px;
+}
+
+.empty-panel,
+.log-panel {
+  border-color: var(--hslog-line);
+  background: var(--hslog-panel);
+}
+
+.empty-icon {
+  background: #1e3550;
+  color: var(--hslog-blue);
+}
+
+.drop-zone {
+  border-color: var(--hslog-line-strong);
+  background: #121820;
+  color: var(--hslog-text-muted);
+}
+
+.drop-zone:hover {
+  border-color: var(--hslog-blue);
+  background: #14233a;
+  color: #cfe4ff;
+}
+
+.drop-overlay {
+  border-color: var(--hslog-blue);
+  background: #14233aee;
+  color: #cfe4ff;
+}
+
+.game-tabs {
+  border-color: var(--hslog-line);
+}
+
+.game-tab {
+  color: var(--hslog-text-muted);
+}
+
+.game-tab:hover,
+.game-tab.selected {
+  background: #1d2a38;
+  color: var(--hslog-text);
+}
+
+.game-tab.selected {
+  box-shadow: inset 0 -2px var(--hslog-blue);
+}
+
+.stream-tab {
+  border-color: var(--hslog-line);
+  color: var(--hslog-text-muted);
+}
+
+.stream-tab:hover {
+  background: var(--hslog-panel-raised);
+  color: var(--hslog-text);
+}
+
+.stream-tab.selected {
+  border-color: #2e6094;
+  background: #18304a;
+  color: #d5eaff;
+}
+
+.count-pill {
+  border-radius: 999px;
+  background: #263241;
+  padding: .1rem .45rem;
+  color: var(--hslog-text-muted);
+  font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  font-size: 10px;
+}
+
+.log-panel-header,
+.log-panel > div:last-child {
+  border-color: var(--hslog-line);
+  background: #12171e;
+}
+
+.log-row {
+  border-bottom: 1px solid #1c2631;
+}
+
+.log-row:hover {
+  background: #18212b;
+}
+
+.log-row code {
+  color: #c6d3df;
+}
+
+@media (max-width: 640px) {
+  .reader-select {
+    max-width: 10rem;
+  }
+
+  .log-row {
+    grid-template-columns: 3rem 6rem 1fr;
+    gap: .5rem;
+    padding-inline: .5rem;
+  }
+}

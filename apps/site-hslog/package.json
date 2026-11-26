@@ -1,0 +1,32 @@
+{
+  "name": "site-hslog",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "nuxt build --dotenv .env.production",
+    "dev": "nuxt dev",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "lint": "eslint .",
+    "typecheck": "nuxt typecheck",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": {
+    "@iconify-json/lucide": "^1.2.104",
+    "@nuxt/icon": "^2.2.1",
+    "@nuxt/ui": "4.5.1",
+    "@nuxtjs/i18n": "^10.2.3",
+    "@tcg-cards/ui": "workspace:*",
+    "nuxt": "4.3.1",
+    "tailwindcss": "^4.2.2"
+  },
+  "devDependencies": {
+    "@nuxt/eslint": "^1.15.2",
+    "@types/bun": "^1.4.2",
+    "eslint": "^10.2.1",
+    "eslint-config-custom": "workspace:*",
+    "typescript": "^5.9.3",
+    "vue-tsc": "^3.2.5",
+    "wrangler": "^4.85.0"
+  }
+}

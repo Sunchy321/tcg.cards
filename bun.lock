@@ -160,8 +160,8 @@
         "@tcg-cards/console-shell": "workspace:*",
         "@tcg-cards/db": "workspace:*",
         "@tcg-cards/model": "workspace:*",
-        "@tcg-cards/shared": "workspace:*",
         "@tcg-cards/search": "workspace:*",
+        "@tcg-cards/shared": "workspace:*",
         "better-auth": "^1.5.5",
         "codemirror": "^6.0.1",
         "drizzle-orm": "^1.0.0-beta.22",
@@ -258,6 +258,27 @@
         "sass-embedded": "^1.97.3",
         "typescript": "^5.9.3",
         "unplugin-vue-router": "^0.19.2",
+        "vue-tsc": "^3.2.5",
+        "wrangler": "^4.85.0",
+      },
+    },
+    "apps/site-hslog": {
+      "name": "site-hslog",
+      "dependencies": {
+        "@iconify-json/lucide": "^1.2.104",
+        "@nuxt/icon": "^2.2.1",
+        "@nuxt/ui": "4.5.1",
+        "@nuxtjs/i18n": "^10.2.3",
+        "@tcg-cards/ui": "workspace:*",
+        "nuxt": "4.3.1",
+        "tailwindcss": "^4.2.2",
+      },
+      "devDependencies": {
+        "@nuxt/eslint": "^1.15.2",
+        "@types/bun": "^1.4.2",
+        "eslint": "^10.2.1",
+        "eslint-config-custom": "workspace:*",
+        "typescript": "^5.9.3",
         "vue-tsc": "^3.2.5",
         "wrangler": "^4.85.0",
       },
@@ -3451,6 +3472,8 @@
     "site-docs": ["site-docs@workspace:apps/site-docs"],
 
     "site-hearthstone": ["site-hearthstone@workspace:apps/site-hearthstone"],
+
+    "site-hslog": ["site-hslog@workspace:apps/site-hslog"],
 
     "site-magic": ["site-magic@workspace:apps/site-magic"],
 
