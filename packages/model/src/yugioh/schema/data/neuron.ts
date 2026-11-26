@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { cardStat } from './stat';
+
 /**
  * One print entry from a Neuron detail page's print list (`update_list`):
  * regional card number, pack, official rarity wording, and release date.
@@ -16,10 +18,10 @@ export const neuronPrintEntry = z.looseObject({
 });
 
 /**
- * The parsed main-card data of one Neuron detail page for one locale. Stats
- * are strings on purpose: the site prints "?" for unknown ATK/DEF and levels
- * arrive as part of a label ("レベル 8"). Spec items the parser does not
- * recognize are kept verbatim in `specItems` so nothing is silently dropped.
+ * The parsed main-card data of one Neuron detail page for one locale. ATK/DEF
+ * use the shared normalized number, `?`, or null representation. Spec items
+ * the parser does not recognize are kept verbatim in `specItems` so nothing is
+ * silently dropped.
  */
 export const neuronCardData = z.looseObject({
   cid:            z.int(),
@@ -36,8 +38,8 @@ export const neuronCardData = z.looseObject({
   /** Konami's link-marker encoding ("813"), read from the arrow icon class. */
   linkMarker:     z.string().nullable().optional(),
   pendulumScale:  z.int().nullable().optional(),
-  atk:            z.string().nullable().optional(),
-  def:            z.string().nullable().optional(),
+  atk:            cardStat.optional(),
+  def:            cardStat.optional(),
   species:        z.string().nullable().optional(),
   typeText:       z.string().nullable().optional(),
   text:           z.string().nullable().optional(),

@@ -2,8 +2,10 @@ import {
   CNOCG_CODE_NOT_FOUND,
   CNOCG_CODE_OK,
   cnocgDetailEnvelope,
+  type CnocgCachedCardData,
   type CnocgCardData,
 } from '#model/yugioh/schema/data/cnocg';
+import { normalizeCardStat } from '#model/yugioh/schema/data/stat';
 
 import { KONAMI_TIMEOUT_MS, KONAMI_UA } from './common';
 
@@ -25,7 +27,16 @@ export function cnocgDetailUrl(cid: number): string {
 /** One successfully resolved card: the request URL plus the parsed payload. */
 export interface CnocgDetailResult {
   url:  string;
-  data: CnocgCardData;
+  data: CnocgCachedCardData;
+}
+
+/** Converts CNOCG ATK/DEF values into the shared cached representation. */
+function normalizeStats(data: CnocgCardData): CnocgCachedCardData {
+  return {
+    ...data,
+    atk: normalizeCardStat(data.atk),
+    def: normalizeCardStat(data.def),
+  };
 }
 
 /**
@@ -47,7 +58,7 @@ export async function fetchCnocgDetail(
 
   const envelope = cnocgDetailEnvelope.parse(await res.json());
   if (envelope.result.code === CNOCG_CODE_OK && envelope.response !== null) {
-    return { url, data: envelope.response };
+    return { url, data: normalizeStats(envelope.response) };
   }
   if (envelope.result.code === CNOCG_CODE_NOT_FOUND) return null;
 

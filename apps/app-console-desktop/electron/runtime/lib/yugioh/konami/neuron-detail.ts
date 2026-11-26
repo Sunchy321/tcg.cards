@@ -1,4 +1,5 @@
 import type { NeuronCardData, NeuronPrintEntry } from '#model/yugioh/schema/data/neuron';
+import { normalizeCardStat } from '#model/yugioh/schema/data/stat';
 
 import { KONAMI_TIMEOUT_MS, KONAMI_UA } from './common';
 import { splitNameAnnotation } from './name-annotations';
@@ -49,22 +50,23 @@ export function isNeuronNoDataPage(html: string): boolean {
 
 /** HTML named entities seen in card pages; the core five, Latin-1, and common typographic ones. */
 const NAMED_ENTITIES: Record<string, string> = {
-  amp:    '&', lt:     '<', gt:     '>', quot:   '"', apos:   '\'',
-  nbsp:   ' ', iexcl:  '¡', cent:   '¢', pound:  '£', curren: '¤', yen:    '¥', brvbar: '¦', sect:   '§',
-  uml:    '¨', copy:   '©', ordf:   'ª', laquo:  '«', not:    '¬', shy:    '', reg:    '®', macr:   '¯',
-  deg:    '°', plusmn: '±', sup2:   '²', sup3:   '³', acute:  '´', micro:  'µ', para:   '¶', middot: '·',
-  cedil:  '¸', sup1:   '¹', ordm:   'º', raquo:  '»', frac14: '¼', frac12: '½', frac34: '¾', iquest: '¿',
-  Agrave: 'À', Aacute: 'Á', Acirc:  'Â', Atilde: 'Ã', Auml:   'Ä', Aring:  'Å', AElig:  'Æ', Ccedil: 'Ç',
-  Egrave: 'È', Eacute: 'É', Ecirc:  'Ê', Euml:   'Ë', Igrave: 'Ì', Iacute: 'Í', Icirc:  'Î', Iuml:   'Ï',
-  ETH:    'Ð', Ntilde: 'Ñ', Ograve: 'Ò', Oacute: 'Ó', Ocirc:  'Ô', Otilde: 'Õ', Ouml:   'Ö', times:  '×',
-  Oslash: 'Ø', Ugrave: 'Ù', Uacute: 'Ú', Ucirc:  'Û', Uuml:   'Ü', Yacute: 'Ý', THORN:  'Þ', szlig:  'ß',
-  agrave: 'à', aacute: 'á', acirc:  'â', atilde: 'ã', auml:   'ä', aring:  'å', aelig:  'æ', ccedil: 'ç',
-  egrave: 'è', eacute: 'é', ecirc:  'ê', euml:   'ë', igrave: 'ì', iacute: 'í', icirc:  'î', iuml:   'ï',
-  eth:    'ð', ntilde: 'ñ', ograve: 'ò', oacute: 'ó', ocirc:  'ô', otilde: 'õ', ouml:   'ö', divide: '÷',
-  oslash: 'ø', ugrave: 'ù', uacute: 'ú', ucirc:  'û', uuml:   'ü', yacute: 'ý', thorn:  'þ', yuml:   'ÿ',
-  mdash:  '—', ndash:  '–', hellip: '…', lsquo:  '‘', rsquo:  '’', ldquo:  '“', rdquo:  '”', bull:   '•',
-  dagger: '†', Dagger: '‡', permil: '‰', lsaquo: '‹', rsaquo: '›', trade:  '™', euro:   '€', minus:  '−',
-  larr:   '←', uarr:   '↑', rarr:   '→', darr:   '↓', harr:   '↔', spades: '♠', clubs:  '♣', hearts: '♥', diams:  '♦',
+  amp:     '&', lt:      '<', gt:      '>', quot:    '"', apos:    '\'',
+  alpha:   'α', beta:    'β', epsilon: 'ε', eta:     'η', gamma:   'γ', theta:   'θ',
+  nbsp:    ' ', iexcl:   '¡', cent:    '¢', pound:   '£', curren:  '¤', yen:     '¥', brvbar:  '¦', sect:    '§',
+  uml:     '¨', copy:    '©', ordf:    'ª', laquo:   '«', not:     '¬', shy:     '', reg:     '®', macr:    '¯',
+  deg:     '°', plusmn:  '±', sup2:    '²', sup3:    '³', acute:   '´', micro:   'µ', para:    '¶', middot:  '·',
+  cedil:   '¸', sup1:    '¹', ordm:    'º', raquo:   '»', frac14:  '¼', frac12:  '½', frac34:  '¾', iquest:  '¿',
+  Agrave:  'À', Aacute:  'Á', Acirc:   'Â', Atilde:  'Ã', Auml:    'Ä', Aring:   'Å', AElig:   'Æ', Ccedil:  'Ç',
+  Egrave:  'È', Eacute:  'É', Ecirc:   'Ê', Euml:    'Ë', Igrave:  'Ì', Iacute:  'Í', Icirc:   'Î', Iuml:    'Ï',
+  ETH:     'Ð', Ntilde:  'Ñ', Ograve:  'Ò', Oacute:  'Ó', Ocirc:   'Ô', Otilde:  'Õ', Ouml:    'Ö', times:   '×',
+  Oslash:  'Ø', Ugrave:  'Ù', Uacute:  'Ú', Ucirc:   'Û', Uuml:    'Ü', Yacute:  'Ý', THORN:   'Þ', szlig:   'ß',
+  agrave:  'à', aacute:  'á', acirc:   'â', atilde:  'ã', auml:    'ä', aring:   'å', aelig:   'æ', ccedil:  'ç',
+  egrave:  'è', eacute:  'é', ecirc:   'ê', euml:    'ë', igrave:  'ì', iacute:  'í', icirc:   'î', iuml:    'ï',
+  eth:     'ð', ntilde:  'ñ', ograve:  'ò', oacute:  'ó', ocirc:   'ô', otilde:  'õ', ouml:    'ö', divide:  '÷',
+  oslash:  'ø', ugrave:  'ù', uacute:  'ú', ucirc:   'û', uuml:    'ü', yacute:  'ý', thorn:   'þ', yuml:    'ÿ',
+  mdash:   '—', ndash:   '–', hellip:  '…', lsquo:   '‘', rsquo:   '’', ldquo:   '“', rdquo:   '”', bull:    '•',
+  dagger:  '†', Dagger:  '‡', permil:  '‰', lsaquo:  '‹', rsaquo:  '›', trade:   '™', euro:    '€', minus:   '−',
+  larr:    '←', uarr:    '↑', rarr:    '→', darr:    '↓', harr:    '↔', spades:  '♠', clubs:   '♣', hearts:  '♥', diams:   '♦',
 };
 
 /** Resolves named and numeric HTML entities to their characters. */
@@ -196,8 +198,8 @@ export function parseNeuronDetail(html: string, cid: number, locale: string): Ne
   // The arrow set rides in the icon's class ("icon_img_set link813").
   const linkMarker = linkItem ? /icon_img_set\s+link(\d+)/i.exec(linkItem.rawTitle)?.[1] ?? null : null;
   const pendulumScale = trailingInt(iconItemValue(specItems, /icon_pendulum/));
-  const atk = specItems.find(item => item.title === 'ATK')?.value ?? null;
-  const def = specItems.find(item => item.title === 'DEF')?.value ?? null;
+  const atk = normalizeCardStat(specItems.find(item => item.title === 'ATK')?.value);
+  const def = normalizeCardStat(specItems.find(item => item.title === 'DEF')?.value);
 
   // Species + card-type line: "ドラゴン族 ／ 通常" / "Dragon / Normal".
   const speciesLine = /<p class="species">([\s\S]*?)<\/p>/.exec(main)?.[1];
@@ -205,14 +207,19 @@ export function parseNeuronDetail(html: string, cid: number, locale: string): Ne
 
   // Texts: each CardText box carries a variant class — plain (card text),
   // `pen` (pendulum effect), or `note` (rename/errata notice). The note box
-  // follows the text box and must not be mistaken for the card text.
+  // follows the text box and must not be mistaken for the card text. Some
+  // Neuron pages wrap the pendulum item in a nested `frame pen_effect` div.
   let cardText: string | null = null;
   let pendulumText: string | null = null;
   let note: string | null = null;
-  for (const m of main.matchAll(/class="CardText([^"]*)"[^>]*>\s*<div class="item_box_text"[^>]*>\s*(?:<div class="text_title"[^>]*>[\s\S]*?<\/div>\s*)?<div class="text_linebreak"[^>]*>([\s\S]*?)<\/div>/g)) {
-    const variant = m[1] ?? '';
-    const body = m[2];
+  const textBlocks = [...main.matchAll(/class="CardText([^"]*)"[^>]*>/g)];
+  for (let i = 0; i < textBlocks.length; i++) {
+    const match = textBlocks[i]!;
+    const end = textBlocks[i + 1]?.index ?? main.length;
+    const block = main.slice(match.index! + match[0].length, end);
+    const body = /class="item_box_text"[^>]*>\s*(?:<div class="text_title"[^>]*>[\s\S]*?<\/div>\s*)?<div class="text_linebreak"[^>]*>([\s\S]*?)<\/div>/.exec(block)?.[1];
     if (!body) continue;
+    const variant = match[1] ?? '';
     if (/\bnote\b/.test(variant)) note = text(body);
     else if (/\bpen\b/.test(variant)) pendulumText = text(body);
     else cardText = text(body);
