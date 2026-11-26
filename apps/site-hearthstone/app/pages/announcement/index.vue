@@ -29,13 +29,12 @@
               v-for="a in group.items"
               :key="a.id"
               :to="`/announcement/${a.id}`"
-              class="flex cursor-pointer items-center gap-4 py-3 transition hover:bg-gray-50 dark:hover:bg-gray-800"
+              class="flex cursor-pointer items-center gap-2 py-3 transition hover:bg-gray-50 sm:gap-4 dark:hover:bg-gray-800"
             >
-              <span class="w-24 shrink-0 truncate text-lg font-semibold">{{ a.name }}</span>
-              <span :class="sourceClass(a.source)">{{ sourceLabel(a.source) }}</span>
-              <div class="flex-1" />
+              <span class="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{{ a.name }}</span>
+              <span class="shrink-0" :class="sourceClass(a.source)">{{ sourceLabel(a.source) }}</span>
               <span class="shrink-0 font-mono text-sm text-gray-500 dark:text-gray-400">{{ a.date }}</span>
-              <span class="w-24 shrink-0 text-right">
+              <span class="shrink-0 text-right whitespace-nowrap sm:w-24">
                 <span class="font-medium">{{ a.itemCount }}</span>
                 <span class="ml-1 text-xs text-gray-400 dark:text-gray-500">{{ $t('hearthstone.announcement.itemCountUnit') }}</span>
               </span>

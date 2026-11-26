@@ -611,6 +611,12 @@ export default {
       sourceRelease:  '系列发售',
       itemCountUnit:  '条',
       side:           { prev: '前', curr: '后', base: '原' },
+      comparison:     {
+        related:     '{count} 张关联卡牌',
+        view:        '查看{name}的卡图',
+        title:       '卡牌图片',
+        unavailable: '暂无卡图',
+      },
     },
 
     timeline: {

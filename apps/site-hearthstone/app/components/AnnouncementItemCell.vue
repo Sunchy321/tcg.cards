@@ -55,32 +55,16 @@
         <TypeBadge v-if="entity.status" :type="entity.type" :status="entity.status" size="xs" class="shrink-0" />
       </div>
 
-      <div v-else class="flex flex-col items-center">
-        <div class="flex flex-wrap justify-center gap-2">
-          <div
-            v-for="(u, ui) in entity.updates"
-            :key="ui"
-            class="flex items-center gap-1"
-          >
-            <template v-for="(side, si) in u.images" :key="side.side">
-              <CardImage
-                class="w-28"
-                :card-id="u.parentId ?? entity.id"
-                :version="0"
-                type="minion"
-                :render-hash="side.hash"
-                :category="side.category"
-                :variant="variantOf(side.template)"
-              />
-              <UIcon
-                v-if="si < u.images.length - 1"
-                name="lucide:arrow-right"
-                class="shrink-0 text-gray-400 dark:text-gray-500"
-              />
-            </template>
-          </div>
-        </div>
-        <div class="mt-1 flex min-w-0 items-center gap-1.5">
+      <div v-else class="grid grid-cols-1 justify-items-center">
+        <AnnouncementCardStacks
+          v-if="hasEntityImages"
+          :card-id="entity.id"
+          :card-name="entity.name ?? entity.id"
+          :updates="entity.updates"
+          :type="entity.type"
+          :status="entity.status"
+        />
+        <div class="mt-1 flex min-w-0 max-w-full items-center gap-1.5">
           <NuxtLink
             :to="`/card/${entity.id}`"
             target="_blank"
@@ -90,6 +74,9 @@
           </NuxtLink>
           <TypeBadge v-if="entity.status" :type="entity.type" :status="entity.status" size="xs" class="shrink-0" />
         </div>
+        <span v-if="hasEntityImages && relatedUpdates.length" class="text-xs text-muted">
+          {{ t('hearthstone.announcement.comparison.related', relatedUpdates.length) }}
+        </span>
       </div>
     </template>
 
@@ -119,8 +106,18 @@
         <TypeBadge v-if="hasItemBadge" :type="item.type" :status="item.status" :score="item.score" size="xs" class="shrink-0" />
       </div>
 
-      <div v-else class="flex flex-col items-center">
-        <div v-if="hasImages" class="flex flex-wrap justify-center gap-2">
+      <div v-else class="grid grid-cols-1 justify-items-center">
+        <AnnouncementCardStacks
+          v-if="item.cardId && itemUpdates.length"
+          :card-id="item.cardId"
+          :card-name="item.cardName ?? item.cardId"
+          :updates="itemUpdates"
+          :version="version"
+          :type="item.type"
+          :status="item.status"
+          :score="item.score"
+        />
+        <div v-else-if="hasImages" class="flex flex-wrap justify-center gap-2">
           <div v-for="side in item.images" :key="side.side" class="w-28">
             <CardImage
               :card-id="item.cardId"
@@ -133,7 +130,7 @@
             <div class="mt-0.5 text-center text-[11px] text-gray-500 dark:text-gray-400">{{ sideLabel(side.side) }}</div>
           </div>
         </div>
-        <div class="mt-1 flex min-w-0 items-center gap-1.5">
+        <div class="mt-1 flex min-w-0 max-w-full items-center gap-1.5">
           <span class="truncate text-sm font-medium">{{ displayText }}</span>
           <TypeBadge v-if="hasItemBadge" :type="item.type" :status="item.status" :score="item.score" size="xs" class="shrink-0" />
         </div>
@@ -143,14 +140,8 @@
 </template>
 
 <script setup lang="ts">
-import type { UpdateEntity } from '~/utils/update-entity';
-
-interface CellSide {
-  side:     string;
-  hash:     string;
-  category: string;
-  template: string;
-}
+import AnnouncementCardStacks from '~/components/AnnouncementCardStacks.vue';
+import type { AnnouncementSide, EntityUpdate, UpdateEntity } from '~/utils/update-entity';
 
 interface CellItem {
   id:                string;
@@ -162,7 +153,7 @@ interface CellItem {
   cardId?:           string | null;
   setId?:            string | null;
   ruleId?:           string | null;
-  images?:           CellSide[];
+  images?:           AnnouncementSide[];
   cardName?:         string | null;
   setName?:          string | null;
   relatedCardNames?: string[];
@@ -185,7 +176,16 @@ const { t, te } = useI18n();
 
 const version = computed(() => props.item?.version ?? 0);
 
+const relatedUpdates = computed(() => props.entity?.updates.filter(update => update.parentId != null) ?? []);
+const hasEntityImages = computed(() => props.entity?.updates.some(update => update.images.length > 0));
 const hasImages = computed(() => (props.item?.images?.length ?? 0) > 0);
+const itemUpdates = computed<EntityUpdate[]>(() => hasImages.value
+  ? [{
+    parentId:   null,
+    parentName: null,
+    images:     props.item?.images ?? [],
+  }]
+  : []);
 const hasItemBadge = computed(() => Boolean(props.item?.status)
   || props.item?.type === 'format_birth' || props.item?.type === 'format_death');
 

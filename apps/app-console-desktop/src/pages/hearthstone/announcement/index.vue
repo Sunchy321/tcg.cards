@@ -177,13 +177,13 @@
                     <UFormField label="卡牌ID">
                       <div class="flex items-center gap-1">
                         <div class="min-w-0 flex-1">
-                          <CardSearchSelect v-model="item.cardId" :search="searchCards" :format="item.format" :resolve="batchedResolveCardNames" />
+                          <HearthstoneCardSearchSelect v-model="item.cardId" :search="searchCards" :format="item.format" :resolve="batchedResolveCardNames" />
                         </div>
                         <UButton icon="i-lucide-list-plus" size="sm" variant="ghost" title="批量插入卡牌（按本条目配置）" @click="openBatchInsert(item)" />
                       </div>
                     </UFormField>
                     <UFormField label="关联卡牌">
-                      <CardSearchSelect v-model="item.relatedCardsStr" multiple :search="searchCards" :format="item.format" :resolve="batchedResolveCardNames" placeholder="搜索并选择关联卡牌" />
+                      <HearthstoneCardSearchSelect v-model="item.relatedCardsStr" multiple :search="searchCards" :format="item.format" :resolve="batchedResolveCardNames" placeholder="搜索并选择关联卡牌" />
                     </UFormField>
                     <UFormField label="分组">
                       <USelect :model-value="item.group || 'none'" :items="groupOptions" placeholder="无" class="w-full" @update:model-value="handleGroupSelect(item, $event)" />

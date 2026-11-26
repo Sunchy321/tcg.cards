@@ -170,7 +170,15 @@ const { data, pending } = useAsyncData(`announcement-${route.params.id}`, () => 
 
 // ── Layout ───────────────────────────────────────────────────────────────────
 
-const layout = computed(() => gameConfig.value.announcementLayout ?? 'compact');
+// Match the server-rendered layout before applying the saved browser preference.
+const mounted = ref(false);
+onMounted(() => {
+  mounted.value = true;
+});
+
+const layout = computed(() => mounted.value
+  ? gameConfig.value.announcementLayout ?? 'compact'
+  : 'compact');
 
 function cycleLayout() {
   setGameConfig('announcementLayout', layout.value === 'compact' ? 'full' : 'compact');
@@ -279,7 +287,7 @@ function toggleGroup(group: string) {
 
 const gridClass = computed(() => layout.value === 'compact'
   ? 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2'
-  : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3');
+  : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-3');
 
 useTitle(() => data.value?.name ?? t('hearthstone.announcement.$self'));
 </script>

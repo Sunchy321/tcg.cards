@@ -32,3 +32,28 @@ test('shows each scoring announcement while still grouping other changes by card
     ['missing', null],
   ]);
 });
+
+test('keeps the original type and status of each related change', () => {
+  const related = {
+    type:              'card_update',
+    format:            'standard',
+    relatedCards:      ['main'],
+    relatedCardNames:  ['Main Card'],
+    relatedCardHashes: ['main-hash'],
+    images:            [],
+  };
+
+  const cells = buildUpdateCells([
+    { ...related, id: 'stronger', cardId: 'first', cardName: 'First Card', status: 'buff' },
+    { ...related, id: 'weaker', cardId: 'second', cardName: 'Second Card', status: 'nerf' },
+    { ...related, id: 'unknown', cardId: 'third', cardName: 'Third Card', status: null, type: 'card_change' },
+  ]);
+
+  const entity = cells[0]?.entity;
+  assert.equal(entity?.status, 'tweak');
+  assert.deepEqual(entity?.updates.filter(update => update.parentId != null).map(update => update.change), [
+    { type: 'card_update', status: 'buff' },
+    { type: 'card_update', status: 'nerf' },
+    { type: 'card_change', status: null },
+  ]);
+});

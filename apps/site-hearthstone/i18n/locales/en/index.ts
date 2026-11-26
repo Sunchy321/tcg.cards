@@ -605,6 +605,12 @@ export default {
       sourceRelease:  'Set release',
       itemCountUnit:  'items',
       side:           { prev: 'Before', curr: 'After', base: 'Base' },
+      comparison:     {
+        related:     '{count} related card | {count} related cards',
+        view:        'View cards for {name}',
+        title:       'Card images',
+        unavailable: 'No card image',
+      },
     },
 
     timeline: {

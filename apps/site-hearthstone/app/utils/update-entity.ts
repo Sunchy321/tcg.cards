@@ -23,6 +23,8 @@ export interface EntityUpdate {
   parentId:   string | null;
   parentName: string | null;
   images:     AnnouncementSide[];
+  /** The original change shown for a related card, independent of the main card's combined status. */
+  change?:    Pick<UpdateSourceItem, 'type' | 'status'>;
 }
 
 export interface UpdateEntity {
@@ -93,7 +95,12 @@ export function transformUpdate(items: UpdateSourceItem[]): UpdateEntity[] {
 
     for (const item of contributing) {
       if (item.cardId === id) continue;
-      updates.push({ parentId: item.cardId, parentName: item.cardName, images: item.images });
+      updates.push({
+        parentId:   item.cardId,
+        parentName: item.cardName,
+        images:     item.images,
+        change:     { type: item.type, status: item.status },
+      });
     }
 
     return { id, type, name, status, updates };
