@@ -1,3 +1,5 @@
+import { analyzePowerLog, type PowerLogAnalysis } from './analysis';
+
 /** Identifies one of the two Power.log game-state streams. */
 export type LogStream = 'GameState' | 'PowerTaskList';
 
@@ -28,6 +30,7 @@ export interface ParsedPowerLog {
   buildNumber: string | null;
   games:       GameBoundary[];
   streams:     Record<LogStream, ParsedLogLine[]>;
+  analysis:    PowerLogAnalysis;
 }
 
 /** Holds one supported log header while the parser locates file metadata. */
@@ -206,5 +209,6 @@ export function parsePowerLog(text: string): ParsedPowerLog {
       GameState:     parsedLines.filter(line => line.stream === 'GameState'),
       PowerTaskList: parsedLines.filter(line => line.stream === 'PowerTaskList'),
     },
+    analysis: analyzePowerLog(lines, games),
   };
 }
