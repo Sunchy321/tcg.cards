@@ -6,23 +6,21 @@
     @dragleave.prevent="onDragLeave"
     @drop.prevent="onDrop"
   >
-    <header class="reader-header flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-6">
-      <div class="flex min-w-0 items-center gap-3">
-        <span class="brand-mark flex size-9 shrink-0 items-center justify-center rounded-md font-extrabold">HS</span>
-        <div class="min-w-0">
-          <h1 class="truncate text-sm font-semibold sm:text-base">{{ t('title') }}</h1>
-          <p class="log-mono text-xs text-[var(--hslog-text-faint)]">{{ t('subtitle') }}</p>
-        </div>
+    <header class="reader-header flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-2.5 py-1.5">
+      <div class="flex min-w-0 items-baseline gap-1.5">
+        <UIcon name="i:hearthstone-logo" class="size-4 shrink-0 self-center text-white" aria-hidden="true" />
+        <h1 class="truncate text-sm font-semibold">{{ t('title') }}</h1>
+        <p class="log-mono text-[11px] text-(--hslog-text-muted)">{{ t('subtitle') }}</p>
       </div>
 
-      <div class="ml-auto flex flex-wrap items-center gap-2">
-        <div class="hidden max-w-64 truncate rounded-full border px-3 py-1.5 text-xs text-[var(--hslog-text-muted)] sm:block">
-          {{ activeFile?.name ?? t('noFiles') }}
-        </div>
+      <div class="flex min-w-0 flex-wrap items-center gap-1.5 sm:ml-auto">
+        <span v-if="!files.length" class="hidden text-xs text-(--hslog-text-muted) sm:inline">
+          {{ t('noFiles') }}
+        </span>
         <select
           v-if="files.length"
           v-model="activeFileId"
-          class="reader-select max-w-48"
+          class="reader-select"
           :aria-label="t('openFiles')"
           @change="selectFile(activeFileId)"
         >
@@ -45,6 +43,7 @@
         </select>
         <UButton
           icon="lucide:folder-open"
+          size="xs"
           color="primary"
           variant="solid"
           @click="openFilePicker"
@@ -70,21 +69,18 @@
       {{ t('dropFiles') }}
     </div>
 
-    <main v-if="!files.length" class="flex flex-1 items-center justify-center px-4 py-10">
-      <div class="empty-panel w-full max-w-2xl rounded-xl border px-6 py-12 text-center sm:px-12">
-        <div class="empty-icon mx-auto mb-5 flex size-14 items-center justify-center rounded-xl">
-          <UIcon name="lucide:file-code-2" class="size-7" />
-        </div>
+    <main v-if="!files.length" class="flex flex-1 items-center justify-center px-4 py-6">
+      <div class="w-full max-w-lg text-center">
         <h2 class="text-lg font-semibold">{{ t('emptyTitle') }}</h2>
-        <p class="mx-auto mt-2 max-w-lg text-sm leading-6 text-[var(--hslog-text-muted)]">
+        <p class="mx-auto mt-2 max-w-lg text-sm leading-6 text-(--hslog-text-muted)">
           {{ t('emptyDescription') }}
         </p>
-        <p class="mt-3 text-xs text-[var(--hslog-text-faint)]">
+        <p class="mt-3 text-xs text-(--hslog-text-faint)">
           {{ t('localNotice') }}
         </p>
         <button
           type="button"
-          class="drop-zone mt-7 inline-flex min-h-24 w-full items-center justify-center rounded-lg border border-dashed px-5 text-sm transition"
+          class="drop-zone mt-4 inline-flex min-h-16 w-full items-center justify-center rounded-lg border border-dashed px-5 text-sm transition"
           @click="openFilePicker"
         >
           {{ t('dropFiles') }}
@@ -92,44 +88,43 @@
       </div>
     </main>
 
-    <main v-else class="reader-workspace flex min-h-0 flex-1 flex-col gap-3 px-3 py-3 sm:px-5">
-      <section class="reader-controls rounded-xl border p-3 sm:p-4">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <div class="min-w-0">
-            <p class="text-xs text-[var(--hslog-text-faint)]">
-              {{ t('gameCount', { count: actualGameCount }) }}
-              <span class="px-1">·</span>
-              <span v-if="activeFile?.buildNumber">{{ t('build', { number: activeFile.buildNumber }) }}</span>
-              <span v-else>{{ t('unknownBuild') }}</span>
-              <span v-if="activeGame" class="px-1">·</span>
-              <span v-if="activeGame">{{ t('lines', { count: activeGame.lineCounts.GameState + activeGame.lineCounts.PowerTaskList }) }}</span>
-            </p>
-            <h2 class="mt-1 truncate text-sm font-semibold sm:text-base">
-              {{ activeFile?.name }}
-            </h2>
+    <main v-else class="reader-workspace flex min-h-0 min-w-0 flex-1 flex-col">
+      <section class="reader-controls shrink-0 border-b">
+        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1">
+          <div class="stream-tabs flex shrink-0">
+            <button
+              v-for="stream in streams"
+              :key="stream"
+              type="button"
+              class="stream-tab flex items-center gap-1.5 px-2 py-1 text-xs whitespace-nowrap transition"
+              :class="{ selected: selectedStream === stream }"
+              @click="chooseStream(stream)"
+            >
+              <span>{{ stream === 'GameState' ? t('gameState') : t('powerTaskList') }}</span>
+              <span class="count-pill">{{ activeGame?.lineCounts[stream] ?? 0 }}</span>
+            </button>
           </div>
-          <p v-if="hasUnsupportedFiles" class="text-xs text-red-300">
+          <div class="game-tabs flex min-w-0 flex-1 gap-1 overflow-x-auto">
+            <button
+              v-for="(game, position) in activeFile?.games ?? []"
+              :key="game.index"
+              type="button"
+              class="game-tab shrink-0 rounded-sm px-2 py-1 text-xs transition"
+              :class="{ selected: selectedGameIndex === game.index }"
+              @click="selectGame(game)"
+            >
+              {{ game.preamble ? t('partialLog') : t('game', { number: gameNumber(position) }) }}
+            </button>
+          </div>
+          <p v-if="hasUnsupportedFiles" role="status" class="text-xs text-red-300">
             {{ t('unsupportedFiles') }}
           </p>
-          <p v-else-if="activeFile?.status === 'error'" class="text-xs text-red-300">
+          <p v-else-if="activeFile?.status === 'error'" role="status" class="text-xs text-red-300">
             {{ t('readFailed') }}
           </p>
         </div>
 
-        <div class="game-tabs mt-3 flex gap-1 overflow-x-auto border-b pb-2">
-          <button
-            v-for="(game, position) in activeFile?.games ?? []"
-            :key="game.index"
-            type="button"
-            class="game-tab shrink-0 rounded-md px-3 py-2 text-xs transition"
-            :class="{ selected: selectedGameIndex === game.index }"
-            @click="selectGame(game)"
-          >
-            {{ game.preamble ? t('partialLog') : t('game', { number: gameNumber(position) }) }}
-          </button>
-        </div>
-
-        <div class="reader-filter-grid mt-3">
+        <div class="reader-filters flex flex-wrap items-center gap-x-2 gap-y-1 border-t px-2.5 py-1">
           <label class="reader-field">
             <span>{{ t('search') }}</span>
             <input v-model="searchText" type="search" :placeholder="t('searchPlaceholder')">
@@ -148,10 +143,10 @@
                 @click="chooseEntity(entity.uid)"
               >
                 <span>{{ entity.name || entity.cardId || t('unknownEntity', { id: entity.id }) }}</span>
-                <span class="log-mono text-xs text-[var(--hslog-text-faint)]">#{{ entity.id }}</span>
+                <span class="log-mono text-xs text-(--hslog-text-faint)">#{{ entity.id }}</span>
               </button>
             </div>
-              <p v-else-if="entityQuery.trim().length >= 2 && !entitySearch.total && selectedEntityUid === null" class="entity-search-empty">
+            <p v-else-if="entityQuery.trim().length >= 2 && !entitySearch.total && selectedEntityUid === null" class="entity-search-empty">
               {{ t('noEntitiesMatch') }}
             </p>
           </div>
@@ -167,9 +162,6 @@
               <option value="core">{{ t('coreTagsOnly') }}</option>
             </select>
           </label>
-        </div>
-
-        <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
           <label class="reader-check">
             <input v-model="onlyUnmatched" type="checkbox">
             <span>{{ t('onlyUnmatched') }}</span>
@@ -178,8 +170,9 @@
             <input v-model="showMatches" type="checkbox">
             <span>{{ t('showMatches') }}</span>
           </label>
-          <div class="ml-auto flex items-center gap-2">
+          <div class="ml-auto flex items-center">
             <UButton
+              size="xs"
               color="neutral"
               variant="ghost"
               icon="lucide:download"
@@ -191,35 +184,16 @@
             </UButton>
           </div>
         </div>
-
-        <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hslog-line)] pt-3">
-          <div class="stream-tabs flex gap-2">
-            <button
-              v-for="stream in streams"
-              :key="stream"
-              type="button"
-              class="stream-tab flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition"
-              :class="{ selected: selectedStream === stream }"
-              @click="chooseStream(stream)"
-            >
-              <span>{{ stream === 'GameState' ? t('gameState') : t('powerTaskList') }}</span>
-              <span class="count-pill">{{ activeGame?.lineCounts[stream] ?? 0 }}</span>
-            </button>
-          </div>
-          <p v-if="analysis" class="text-xs text-[var(--hslog-text-faint)]">
-            {{ t('comparisonSummary', { matched: analysis.comparison.matched, gsOnly: analysis.comparison.gsOnly, ptOnly: analysis.comparison.ptOnly }) }}
-          </p>
-        </div>
       </section>
 
       <section class="reader-analysis-grid min-h-0 flex-1" :class="{ 'has-entity-panel': entityHistory }">
-        <aside class="reader-pane timeline-pane flex min-h-0 flex-col overflow-hidden rounded-xl border">
-          <div class="reader-pane-header flex items-center justify-between gap-3 border-b px-3 py-3">
+        <aside class="reader-pane timeline-pane flex min-h-0 flex-col overflow-hidden">
+          <div class="reader-pane-header flex shrink-0 items-center justify-between gap-2 border-b px-2.5 py-1">
             <div class="flex min-w-0 items-center gap-2">
               <h3 class="text-sm font-semibold">{{ t('timeline') }}</h3>
               <span class="count-pill">{{ visibleTimelineCount }}/{{ viewMode === 'group' ? analysis?.totalGroups ?? 0 : analysis?.totalEvents ?? 0 }}</span>
             </div>
-            <div class="reader-segment flex shrink-0 items-center rounded-md p-0.5">
+            <div class="reader-segment flex shrink-0 items-center rounded-sm">
               <button type="button" :class="{ selected: viewMode === 'group' }" @click="viewMode = 'group'">
                 {{ t('operations') }}
               </button>
@@ -235,54 +209,54 @@
           <div v-else-if="isLoadingAnalysis && !analysis" class="reader-empty flex flex-1 items-center justify-center px-5 text-center text-sm">
             {{ t('loadingPage') }}
           </div>
-          <div v-else-if="viewMode === 'group' && analysis?.groups.length" class="min-h-0 flex-1 overflow-auto p-2">
+          <div v-else-if="viewMode === 'group' && analysis?.groups.length" class="min-h-0 flex-1 overflow-auto">
             <section v-for="section in operationSections" :key="section.key" class="timeline-turn-section">
               <h4 class="timeline-turn-heading">{{ timelineTurnLabel(section.turn) }}</h4>
               <button
                 v-for="group in section.items"
                 :key="group.index"
                 type="button"
-                class="timeline-item w-full rounded-lg border px-3 py-3 text-left transition"
+                class="timeline-item w-full px-2.5 py-1 text-left transition"
                 :class="{ selected: group.eventIndices.includes(selectedEventIndex ?? -1) }"
                 @click="selectTimelineGroup(group)"
               >
                 <span class="timeline-marker log-mono">{{ String(group.index + 1).padStart(2, '0') }}</span>
                 <span class="timeline-content">
-                  <span v-if="group.step" class="block truncate text-xs text-[var(--hslog-text-faint)]">{{ group.step }}</span>
-                  <span class="mt-1 block truncate text-sm font-medium">
+                  <span class="block truncate text-xs font-medium">
                     {{ groupTitle(group) }}
                   </span>
-                  <span class="mt-1 flex items-center gap-2 text-xs text-[var(--hslog-text-faint)]">
+                  <span class="flex items-center gap-1.5 text-[11px] text-(--hslog-text-muted)">
                     <span>{{ t('eventCount', { count: group.eventIndices.length }) }}</span>
                     <span>·</span>
                     <span>{{ t('changeCount', { count: group.changeCount }) }}</span>
                     <span class="ml-auto log-mono">{{ eventTime(group.startEvent) }}</span>
                   </span>
+                  <span v-if="group.step" class="block truncate text-[10px] text-(--hslog-text-muted)">{{ group.step }}</span>
                 </span>
               </button>
             </section>
           </div>
-          <div v-else-if="viewMode === 'event' && analysis?.events.length" class="min-h-0 flex-1 overflow-auto p-2">
+          <div v-else-if="viewMode === 'event' && analysis?.events.length" class="min-h-0 flex-1 overflow-auto">
             <section v-for="section in eventSections" :key="section.key" class="timeline-turn-section">
               <h4 class="timeline-turn-heading">{{ timelineTurnLabel(section.turn) }}</h4>
               <button
                 v-for="event in section.items"
                 :key="event.index"
                 type="button"
-                class="timeline-item w-full rounded-lg border px-3 py-3 text-left transition"
+                class="timeline-item w-full px-2.5 py-1 text-left transition"
                 :class="{ selected: selectedEventIndex === event.index }"
                 @click="selectEvent(event.index)"
               >
                 <span class="timeline-marker log-mono">{{ String(event.index + 1).padStart(2, '0') }}</span>
                 <span class="timeline-content">
-                  <span v-if="event.step" class="block truncate text-xs text-[var(--hslog-text-faint)]">{{ event.step }}</span>
-                  <span class="mt-1 block truncate text-sm font-medium">
+                  <span class="block truncate text-xs font-medium">
                     {{ eventTitle(event) }}
                   </span>
-                  <span class="mt-1 flex items-center gap-2 text-xs text-[var(--hslog-text-faint)]">
+                  <span class="flex items-center gap-1.5 text-[11px] text-(--hslog-text-muted)">
                     <span>{{ t('changeCount', { count: event.changeIndices.length }) }}</span>
                     <span class="ml-auto log-mono">{{ event.timestamp.slice(0, 12) }}</span>
                   </span>
+                  <span v-if="event.step" class="block truncate text-[10px] text-(--hslog-text-muted)">{{ event.step }}</span>
                 </span>
               </button>
             </section>
@@ -292,9 +266,9 @@
           </div>
         </aside>
 
-        <section class="reader-pane detail-pane flex min-h-0 flex-col overflow-hidden rounded-xl border">
+        <section class="reader-pane detail-pane flex min-h-0 flex-col overflow-hidden">
           <template v-if="eventDetail">
-            <div class="reader-pane-header border-b px-4 py-3">
+            <div class="reader-pane-header shrink-0 border-b px-2.5 py-1.5">
               <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h3 class="text-sm font-semibold">{{ eventTitle(eventDetail.event) }}</h3>
                 <span class="detail-badge">{{ t('eventNumber', { number: eventDetail.event.index + 1 }) }}</span>
@@ -308,11 +282,11 @@
                 <span v-if="eventDetail.event.step" class="detail-badge">{{ eventDetail.event.step }}</span>
                 <span class="detail-badge">{{ t('changeCount', { count: eventDetail.totalChanges }) }}</span>
               </div>
-              <div v-if="selectedGroupEvents.length > 1" class="mt-3 flex items-center justify-between gap-2">
-                <span class="text-xs text-[var(--hslog-text-faint)]">
+              <div v-if="selectedGroupEvents.length > 1" class="mt-1 flex items-center justify-between gap-2">
+                <span class="text-xs text-(--hslog-text-faint)">
                   {{ t('eventsInOperation', { count: selectedGroupEvents.length }) }}
                 </span>
-                <div class="event-strip flex gap-1">
+                <div class="event-strip flex min-w-0 gap-1 overflow-x-auto">
                   <button
                     v-for="event in selectedGroupEvents"
                     :key="event.index"
@@ -327,7 +301,7 @@
               </div>
             </div>
 
-            <div class="reader-detail-tabs flex shrink-0 gap-1 border-b px-3 pt-2">
+            <div class="reader-detail-tabs flex shrink-0 border-b px-2">
               <button type="button" :class="{ selected: detailTab === 'structure' }" @click="detailTab = 'structure'">
                 {{ t('eventStructure') }}
               </button>
@@ -348,7 +322,7 @@
               </button>
             </div>
 
-            <div v-if="detailTab === 'structure'" class="min-h-0 flex-1 overflow-auto p-3">
+            <div v-if="detailTab === 'structure'" class="min-h-0 flex-1 overflow-auto p-2">
               <div v-if="eventTreeRows.length" class="event-tree">
                 <div
                   v-for="node in eventTreeRows"
@@ -366,11 +340,11 @@
                   >
                     {{ entityLabelByUid(node.entityUid) }}
                   </button>
-                  <span v-if="node.cardId" class="log-mono text-xs text-[var(--hslog-text-faint)]">{{ node.cardId }}</span>
+                  <span v-if="node.cardId" class="log-mono text-xs text-(--hslog-text-faint)">{{ node.cardId }}</span>
                   <span v-for="tag in visibleNodeTags(node)" :key="`${tag.tag}-${tag.value}`" class="tree-tag">
                     <span class="log-mono">{{ tag.tag }}</span><span>=</span><span>{{ tag.value }}</span>
                   </span>
-                  <span class="ml-auto log-mono text-[10px] text-[var(--hslog-text-faint)]">{{ node.lineIndex + 1 }}</span>
+                  <span class="ml-auto log-mono text-[10px] text-(--hslog-text-faint)">{{ node.lineIndex + 1 }}</span>
                 </div>
               </div>
               <p v-else class="reader-empty flex h-full min-h-40 items-center justify-center text-sm">
@@ -392,7 +366,7 @@
                 </thead>
                 <tbody>
                   <tr v-for="change in eventDetail.changes" :key="change.index">
-                    <td class="log-mono text-[var(--hslog-text-faint)]">{{ change.lineIndex + 1 }}</td>
+                    <td class="log-mono text-(--hslog-text-faint)">{{ change.lineIndex + 1 }}</td>
                     <td>
                       <button class="entity-link truncate" type="button" @click="selectEntity(change.entityUid)">
                         {{ entityLabel(change.entity) }}
@@ -414,7 +388,7 @@
               </div>
             </div>
 
-            <div v-else-if="detailTab === 'snapshot'" class="min-h-0 flex-1 overflow-auto p-3">
+            <div v-else-if="detailTab === 'snapshot'" class="min-h-0 flex-1 overflow-auto p-2">
               <div class="snapshot-players">
                 <section v-for="player in eventDetail.snapshot.players" :key="player.playerId" class="snapshot-player">
                   <header class="snapshot-player-header">
@@ -485,20 +459,20 @@ v-for="zone in [
               </div>
             </div>
 
-            <div v-else-if="detailTab === 'comparison'" class="min-h-0 flex-1 overflow-auto p-4">
-              <div v-if="analysis" class="comparison-card rounded-lg border p-4">
+            <div v-else-if="detailTab === 'comparison'" class="min-h-0 flex-1 overflow-auto p-2.5">
+              <div v-if="analysis" class="comparison-card rounded-sm border px-2.5 py-1.5">
                 <div class="flex items-center justify-between gap-3">
                   <div>
                     <p class="text-sm font-semibold">{{ t('comparisonTab') }}</p>
-                    <p class="mt-1 text-xs text-[var(--hslog-text-faint)]">{{ t('comparisonSummary', { matched: analysis.comparison.matched, gsOnly: analysis.comparison.gsOnly, ptOnly: analysis.comparison.ptOnly }) }}</p>
+                    <p class="mt-1 text-xs text-(--hslog-text-faint)">{{ t('comparisonSummary', { matched: analysis.comparison.matched, gsOnly: analysis.comparison.gsOnly, ptOnly: analysis.comparison.ptOnly }) }}</p>
                   </div>
                   <span class="match-summary">{{ Math.round(analysis.comparison.matched / Math.max(analysis.comparison.gsTotal, 1) * 100) }}%</span>
                 </div>
               </div>
-              <h4 class="mt-5 text-xs font-semibold uppercase tracking-wide text-[var(--hslog-text-faint)]">
+              <h4 class="mt-2 text-xs font-semibold uppercase tracking-wide text-(--hslog-text-faint)">
                 {{ t('onlyThisStream') }}
               </h4>
-              <table v-if="unmatchedChanges.length" class="change-table mt-2 w-full border-collapse text-left">
+              <table v-if="unmatchedChanges.length" class="change-table mt-1 w-full border-collapse text-left">
                 <thead>
                   <tr>
                     <th>{{ t('line') }}</th>
@@ -510,7 +484,7 @@ v-for="zone in [
                 </thead>
                 <tbody>
                   <tr v-for="change in unmatchedChanges" :key="change.index">
-                    <td class="log-mono text-[var(--hslog-text-faint)]">{{ change.lineIndex + 1 }}</td>
+                    <td class="log-mono text-(--hslog-text-faint)">{{ change.lineIndex + 1 }}</td>
                     <td><button class="entity-link" type="button" @click="selectEntity(change.entityUid)">{{ entityLabel(change.entity) }}</button></td>
                     <td class="log-mono tag-cell">{{ change.tag }}</td>
                     <td class="old-value">{{ change.known ? change.oldValue : '—' }}</td>
@@ -518,7 +492,7 @@ v-for="zone in [
                   </tr>
                 </tbody>
               </table>
-              <p v-else class="mt-3 text-sm text-[var(--hslog-text-faint)]">{{ t('noChanges') }}</p>
+              <p v-else class="mt-3 text-sm text-(--hslog-text-faint)">{{ t('noChanges') }}</p>
             </div>
 
             <div v-else-if="detailTab === 'raw'" class="min-h-0 flex-1 overflow-auto">
@@ -531,15 +505,15 @@ v-for="zone in [
               <p v-else class="reader-empty flex h-full min-h-40 items-center justify-center text-sm">
                 {{ t('noRawLines') }}
               </p>
-              <p v-if="eventDetail.clipped" class="border-t border-[var(--hslog-line)] px-4 py-2 text-xs text-[var(--hslog-text-faint)]">
+              <p v-if="eventDetail.clipped" class="border-t border-(--hslog-line) px-4 py-2 text-xs text-(--hslog-text-faint)">
                 {{ t('clippedLines', { count: eventDetail.rawRows.length }) }}
               </p>
             </div>
 
             <div v-else class="min-h-0 flex flex-1 flex-col overflow-hidden">
-              <div class="log-panel-header flex items-center justify-between border-b px-3 py-2">
-                <span class="log-mono text-xs text-[var(--hslog-blue)]">{{ selectedStream === 'GameState' ? t('gameState') : t('powerTaskList') }}</span>
-                <span class="text-xs text-[var(--hslog-text-faint)]">{{ t('lines', { count: page?.total ?? 0 }) }}</span>
+              <div class="log-panel-header flex items-center justify-between border-b px-2.5 py-1">
+                <span class="log-mono text-xs text-(--hslog-blue)">{{ selectedStream === 'GameState' ? t('gameState') : t('powerTaskList') }}</span>
+                <span class="text-xs text-(--hslog-text-faint)">{{ t('lines', { count: page?.total ?? 0 }) }}</span>
               </div>
               <div v-if="isLoadingPage" class="reader-empty flex flex-1 items-center justify-center text-sm">
                 {{ t('loadingPage') }}
@@ -548,19 +522,18 @@ v-for="zone in [
                 {{ t('emptyStream') }}
               </div>
               <div v-else class="min-h-0 flex-1 overflow-auto">
-                <div v-for="row in page.rows" :key="row.lineIndex" class="log-row grid min-w-max grid-cols-[4rem_7rem_1fr] gap-3 px-3 py-1.5">
-                  <span class="log-mono text-right text-[11px] text-[var(--hslog-text-faint)]">{{ row.lineIndex + 1 }}</span>
-                  <time class="log-mono text-[11px] text-[var(--hslog-text-muted)]">{{ row.timestamp }}</time>
+                <div v-for="row in page.rows" :key="row.lineIndex" class="log-row grid min-w-max grid-cols-[4rem_7rem_1fr] gap-2 px-2.5 py-0.5">
+                  <span class="log-mono text-right text-[11px] text-(--hslog-text-faint)">{{ row.lineIndex + 1 }}</span>
+                  <time class="log-mono text-[11px] text-(--hslog-text-muted)">{{ row.timestamp }}</time>
                   <code class="log-mono whitespace-pre text-xs">{{ row.rawLine }}</code>
                 </div>
               </div>
-              <div class="flex shrink-0 items-center justify-between border-t border-[var(--hslog-line)] px-3 py-2">
-                <span class="text-xs text-[var(--hslog-text-faint)]">{{ t('localNotice') }}</span>
+              <div class="flex shrink-0 items-center justify-between border-t border-(--hslog-line) px-3 py-2">
                 <div class="ml-auto flex items-center gap-2">
                   <UButton color="neutral" variant="ghost" size="xs" :disabled="currentPage <= 0 || isLoadingPage" @click="movePage(-1)">
                     {{ t('previous') }}
                   </UButton>
-                  <span class="min-w-24 text-center text-xs text-[var(--hslog-text-muted)]">
+                  <span class="min-w-24 text-center text-xs text-(--hslog-text-muted)">
                     {{ t('page', { current: currentPage + 1, total: pageCount }) }}
                   </span>
                   <UButton color="neutral" variant="ghost" size="xs" :disabled="currentPage + 1 >= pageCount || isLoadingPage" @click="movePage(1)">
@@ -575,25 +548,27 @@ v-for="zone in [
           </div>
         </section>
 
-        <aside v-if="entityHistory" class="reader-pane entity-pane flex min-h-0 flex-col overflow-hidden rounded-xl border">
-          <div class="reader-pane-header flex items-start justify-between gap-2 border-b px-3 py-3">
+        <aside v-if="entityHistory" class="reader-pane entity-pane flex min-h-0 flex-col overflow-hidden">
+          <div class="reader-pane-header flex shrink-0 items-start justify-between gap-2 border-b px-2.5 py-1.5">
             <div class="min-w-0">
-              <p class="text-xs text-[var(--hslog-text-faint)]">{{ t('entityProfile') }}</p>
-              <h3 class="mt-1 truncate text-sm font-semibold">{{ entityLabel(entityHistory.entity) }}</h3>
-              <p class="mt-1 log-mono text-xs text-[var(--hslog-text-faint)]">{{ t('entityId', { id: entityHistory.entity.id }) }}</p>
+              <p class="text-xs text-(--hslog-text-faint)">{{ t('entityProfile') }}</p>
+              <div class="flex flex-wrap items-baseline gap-x-2">
+                <h3 class="truncate text-sm font-semibold">{{ entityLabel(entityHistory.entity) }}</h3>
+                <p class="log-mono text-[11px] text-(--hslog-text-muted)">{{ t('entityId', { id: entityHistory.entity.id }) }}</p>
+              </div>
             </div>
             <button class="icon-button" type="button" :aria-label="t('close')" @click="closeEntityPanel">
               <UIcon name="lucide:x" class="size-4" />
             </button>
           </div>
-          <div class="entity-meta px-3 py-3 text-xs">
+          <div class="entity-meta shrink-0 px-2.5 py-1.5 text-xs">
             <p v-if="entityHistory.entity.cardId"><span>{{ t('cardId') }}</span> <code>{{ entityHistory.entity.cardId }}</code></p>
             <p v-if="entityHistory.entity.player"><span>{{ t('player', { number: entityHistory.entity.player }) }}</span></p>
             <p v-if="entityHistory.entity.zone"><span>{{ t('zone', { value: entityHistory.entity.zone }) }}</span></p>
             <p v-if="entityHistory.entity.cardType"><span>{{ t('cardType', { value: entityHistory.entity.cardType }) }}</span></p>
             <p v-if="entityHistory.entity.controller != null"><span>{{ t('controller', { number: entityHistory.entity.controller }) }}</span></p>
           </div>
-          <div class="entity-actions flex flex-wrap gap-2 px-3 pb-3">
+          <div class="flex shrink-0 flex-wrap gap-1 px-2.5 py-1">
             <UButton size="xs" color="primary" variant="soft" @click="focusEntity">
               {{ t('focusEntity') }}
             </UButton>
@@ -604,8 +579,8 @@ v-for="zone in [
               {{ t('firstChange') }}
             </UButton>
           </div>
-          <div class="flex min-h-0 flex-1 flex-col border-t border-[var(--hslog-line)]">
-            <div class="reader-pane-header flex items-center justify-between px-3 py-2">
+          <div class="flex min-h-0 flex-1 flex-col border-t border-(--hslog-line)">
+            <div class="reader-pane-header flex shrink-0 items-center justify-between px-2.5 py-1">
               <h4 class="text-xs font-semibold">{{ t('entityHistory') }}</h4>
               <span class="count-pill">{{ entityHistory.total }}</span>
             </div>
@@ -626,17 +601,19 @@ v-for="zone in [
               >
                 <span class="flex items-center justify-between gap-2">
                   <span class="text-xs font-medium">{{ t('eventNumber', { number: change.eventIndex + 1 }) }}</span>
-                  <span class="log-mono text-[10px] text-[var(--hslog-text-faint)]">{{ eventTime(change.eventIndex) }}</span>
+                  <span class="log-mono text-[10px] text-(--hslog-text-faint)">{{ eventTime(change.eventIndex) }}</span>
                 </span>
-                <span class="mt-1 block log-mono text-xs text-[var(--hslog-blue)]">{{ change.tag }}</span>
-                <span class="mt-1 block truncate text-xs">
-                  <span class="old-value">{{ change.known ? change.oldValue : '—' }}</span>
-                  <span class="px-1 text-[var(--hslog-text-faint)]">→</span>
-                  <span class="new-value">{{ change.value }}</span>
+                <span class="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[11px]">
+                  <span class="min-w-0 wrap-anywhere log-mono text-(--hslog-blue)">{{ change.tag }}</span>
+                  <span class="min-w-0 wrap-anywhere">
+                    <span class="old-value">{{ change.known ? change.oldValue : '—' }}</span>
+                    <span class="px-1 text-(--hslog-text-muted)">→</span>
+                    <span class="new-value">{{ change.value }}</span>
+                  </span>
                 </span>
               </button>
             </div>
-            <div v-if="entityHistory.total > entityHistory.changes.length" class="border-t border-[var(--hslog-line)] p-2">
+            <div v-if="entityHistory.total > entityHistory.changes.length" class="border-t border-(--hslog-line) p-2">
               <UButton class="w-full justify-center" size="xs" color="neutral" variant="ghost" @click="showAllHistory">
                 {{ t('showAllChanges', { count: entityHistory.total }) }}
               </UButton>
@@ -645,9 +622,13 @@ v-for="zone in [
         </aside>
       </section>
 
-      <footer class="flex items-center justify-between gap-3 px-1 text-xs text-[var(--hslog-text-faint)]">
+      <footer class="reader-status flex shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-t px-2.5 py-1 text-[11px] text-(--hslog-text-muted)">
         <span>{{ t('localNotice') }}</span>
-        <span>{{ analysis ? t('lines', { count: activeFile?.lineCount ?? 0 }) : '' }}</span>
+        <span>{{ t('gameCount', { count: actualGameCount }) }}</span>
+        <span v-if="activeFile?.buildNumber">{{ t('build', { number: activeFile.buildNumber }) }}</span>
+        <span v-else>{{ t('unknownBuild') }}</span>
+        <span v-if="analysis">{{ t('comparisonSummary', { matched: analysis.comparison.matched, gsOnly: analysis.comparison.gsOnly, ptOnly: analysis.comparison.ptOnly }) }}</span>
+        <span v-if="analysis" class="sm:ml-auto">{{ t('lines', { count: activeFile?.lineCount ?? 0 }) }}</span>
       </footer>
     </main>
   </div>
