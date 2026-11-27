@@ -263,6 +263,14 @@ A static, exportable card-domain fact that groups an entity with the entities it
 ### dbfId (炉石内部数字 ID)
 A Blizzard-internal numeric id carried by Hearthstone sources and imports. The import's dbf→set mapping depends on it, so it is an identity-bearing number for a set even though it is not the set's canonical id.
 
+## Hearthstone Power Logs (炉石 Power 日志)
+
+### GameState stream (GameState 日志流)
+The Power.log stream that records game-state updates as the client receives them. Its power-list markers delimit state-update batches.
+
+### PowerTaskList stream (PowerTaskList 任务流)
+The Power.log stream that records queued game work as it executes in the client. Each task list has an ID; `ParentID` links it to a parent task list, and `PreviousID` identifies a preceding task list. It can repeat state changes also recorded in GameState as those changes are processed for the client.
+
 ## Magic (万智牌)
 
 ### series display choice (系列展示选择)

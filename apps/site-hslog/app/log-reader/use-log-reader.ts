@@ -9,6 +9,7 @@ import type {
   ReaderEventDetail,
   ReaderStreamPage,
 } from './protocol';
+import { deleteSavedLog, readSavedLog, writeSavedLog } from './saved-log';
 import { createReaderWorkerClient } from './worker-client';
 
 /** Tracks one imported file while its contents remain inside the Worker. */
@@ -29,10 +30,21 @@ interface ReaderFileSummary {
 const pageSize = 160;
 const historyPageSize = 200;
 
+/** Identifies a user-visible problem while saving, restoring, or clearing the selected log. */
+export type ReaderPersistenceNoticeKind = 'restore' | 'save' | 'clear';
+
+/** Carries a storage notice to the page without exposing browser error details. */
+export interface ReaderPersistenceNotice {
+  kind: ReaderPersistenceNoticeKind;
+}
+
 /** Owns local file selection, filtering, event details, and export requests. */
 export function useLogReader() {
   const client = createReaderWorkerClient();
   const files = shallowRef<ReaderFileState[]>([]);
+  const isRestoringSavedFile = ref(true);
+  const hasSavedLog = ref(false);
+  const persistenceNotice = shallowRef<ReaderPersistenceNotice | null>(null);
   const activeFileId = ref<string | null>(null);
   const selectedGameIndex = ref<number | null>(null);
   const selectedStream = ref<LogStream>('GameState');
@@ -58,6 +70,9 @@ export function useLogReader() {
   const isLoadingHistory = ref(false);
   const isExporting = ref(false);
   const hasUnsupportedFiles = ref(false);
+  const sourceFiles = new Map<string, File>();
+  let persistenceQueue: Promise<void> = Promise.resolve();
+  let persistenceSequence = 0;
   let pageRequestSequence = 0;
   let analysisRequestSequence = 0;
   let eventRequestSequence = 0;
@@ -93,6 +108,59 @@ export function useLogReader() {
   /** Replaces one file's state without mutating the displayed file list. */
   function updateFile(fileId: string, update: (file: ReaderFileState) => ReaderFileState): void {
     files.value = files.value.map(file => file.id === fileId ? update(file) : file);
+  }
+
+  /** Reports a storage problem using a stable, localized notice category. */
+  function reportPersistenceNotice(kind: ReaderPersistenceNoticeKind): void {
+    persistenceNotice.value = { kind };
+  }
+
+  /** Replaces the current browser copy and keeps storage work in selection order. */
+  function saveSelectedFile(file: File): void {
+    const sequence = ++persistenceSequence;
+    const task = persistenceQueue.catch(() => undefined).then(async () => {
+      try {
+        await writeSavedLog(file);
+
+        if (sequence === persistenceSequence) {
+          hasSavedLog.value = true;
+          persistenceNotice.value = null;
+        }
+      } catch {
+        try {
+          await deleteSavedLog();
+        } catch {
+          // A failed write must not restore the previous selection on the next visit.
+        }
+
+        if (sequence === persistenceSequence) {
+          hasSavedLog.value = false;
+          reportPersistenceNotice('save');
+        }
+      }
+    });
+    persistenceQueue = task;
+  }
+
+  /** Removes the browser copy without closing files in the current session. */
+  async function forgetSavedLog(): Promise<void> {
+    const sequence = ++persistenceSequence;
+    persistenceQueue = persistenceQueue.catch(() => undefined).then(async () => {
+      try {
+        await deleteSavedLog();
+
+        if (sequence === persistenceSequence) {
+          hasSavedLog.value = false;
+          persistenceNotice.value = null;
+        }
+      } catch {
+        if (sequence === persistenceSequence) {
+          reportPersistenceNotice('clear');
+        }
+      }
+    });
+
+    await persistenceQueue;
   }
 
   /** Reads a page of raw lines from the active file and stream. */
@@ -334,10 +402,9 @@ export function useLogReader() {
   }
 
   /** Adds selected Power.log files and parses them one at a time. */
-  async function addFiles(selectedFiles: FileList | File[]): Promise<void> {
-    const allFiles = Array.from(selectedFiles);
-    const logFiles = allFiles.filter(file => /\.(?:log|txt)$/i.test(file.name));
-    hasUnsupportedFiles.value = logFiles.length !== allFiles.length;
+  async function addFilesInternal(selectedFiles: File[], persistSelection: boolean): Promise<void> {
+    const logFiles = selectedFiles.filter(file => /\.(?:log|txt)$/i.test(file.name));
+    hasUnsupportedFiles.value = logFiles.length !== selectedFiles.length;
 
     for (const file of logFiles) {
       const fileId = crypto.randomUUID();
@@ -351,12 +418,17 @@ export function useLogReader() {
         status:      'loading',
       };
 
+      sourceFiles.set(fileId, file);
       files.value = [...files.value, initialState];
       activeFileId.value = fileId;
       selectedGameIndex.value = null;
       selectedEventIndex.value = null;
       selectedEntityUid.value = null;
       clearSelectionData();
+
+      if (persistSelection) {
+        saveSelectedFile(file);
+      }
 
       try {
         const response = await client.send({
@@ -384,6 +456,31 @@ export function useLogReader() {
     }
   }
 
+  /** Restores the selected log copy before accepting new files. */
+  async function restoreSavedFile(): Promise<void> {
+    try {
+      const file = await readSavedLog();
+
+      if (file) {
+        hasSavedLog.value = true;
+        await addFilesInternal([file], false);
+      }
+    } catch {
+      reportPersistenceNotice('restore');
+    } finally {
+      isRestoringSavedFile.value = false;
+    }
+  }
+
+  const restorePromise = restoreSavedFile();
+
+  /** Adds new files after the previous selection has finished restoring. */
+  async function addFiles(selectedFiles: FileList | File[]): Promise<void> {
+    const filesToAdd = Array.from(selectedFiles);
+    await restorePromise;
+    await addFilesInternal(filesToAdd, true);
+  }
+
   /** Selects a file and resets its game, event, and entity views. */
   function selectFile(fileId: string | null): void {
     clearSelectionData();
@@ -396,6 +493,12 @@ export function useLogReader() {
     entitySearch.value = { entities: [], total: 0 };
     currentPage.value = 0;
     filters.value = { ...filters.value, entityUid: null };
+
+    const sourceFile = fileId ? sourceFiles.get(fileId) : undefined;
+
+    if (sourceFile) {
+      saveSelectedFile(sourceFile);
+    }
   }
 
   /** Selects one game boundary and clears event-specific selections. */
@@ -471,6 +574,9 @@ export function useLogReader() {
 
   return {
     files,
+    isRestoringSavedFile,
+    hasSavedLog,
+    persistenceNotice,
     activeFile,
     activeFileId,
     activeGame,
@@ -494,6 +600,7 @@ export function useLogReader() {
     isExporting,
     hasUnsupportedFiles,
     addFiles,
+    forgetSavedLog,
     loadEntityHistory,
     searchEntities,
     exportCsv,

@@ -50,6 +50,17 @@
         >
           {{ t('openFiles') }}
         </UButton>
+        <UButton
+          v-if="hasSavedLog"
+          icon="lucide:trash-2"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :disabled="isRestoringSavedFile"
+          @click="forgetSavedLog"
+        >
+          {{ t('clearSavedLog') }}
+        </UButton>
       </div>
     </header>
 
@@ -69,7 +80,11 @@
       {{ t('dropFiles') }}
     </div>
 
-    <main v-if="!files.length" class="flex flex-1 items-center justify-center px-4 py-6">
+    <main v-if="!files.length && isRestoringSavedFile" class="flex flex-1 items-center justify-center px-4 py-6">
+      <p class="text-sm text-(--hslog-text-muted)">{{ t('restoringLog') }}</p>
+    </main>
+
+    <main v-else-if="!files.length" class="flex flex-1 items-center justify-center px-4 py-6">
       <div class="w-full max-w-lg text-center">
         <h2 class="text-lg font-semibold">{{ t('emptyTitle') }}</h2>
         <p class="mx-auto mt-2 max-w-lg text-sm leading-6 text-(--hslog-text-muted)">
@@ -650,6 +665,9 @@ useHead(() => ({ title: t('title') }));
 
 const {
   files,
+  isRestoringSavedFile,
+  hasSavedLog,
+  persistenceNotice,
   activeFile,
   activeFileId,
   activeGame,
@@ -671,6 +689,7 @@ const {
   isExporting,
   hasUnsupportedFiles,
   addFiles,
+  forgetSavedLog,
   loadEntityHistory,
   searchEntities,
   exportCsv,
@@ -709,6 +728,19 @@ const operationSections = computed(() => groupTimelineByTurn(analysis.value?.gro
 const eventSections = computed(() => groupTimelineByTurn(analysis.value?.events ?? []));
 const unmatchedChanges = computed(() => eventDetail.value?.changes.filter(change => !change.matched) ?? []);
 const eventTreeRows = computed(() => flattenVisibleNodes(eventDetail.value?.nodes ?? []));
+
+watch(persistenceNotice, notice => {
+  if (!notice) {
+    return;
+  }
+
+  const message = notice.kind === 'restore'
+    ? 'restoreLogFailed'
+    : notice.kind === 'save'
+      ? 'saveLogFailed'
+      : 'clearSavedLogFailed';
+  toast.add({ title: t(message), color: 'error' });
+}, { immediate: true });
 
 /** Returns the displayed number for a non-preamble game segment. */
 function gameNumber(position: number): number {
