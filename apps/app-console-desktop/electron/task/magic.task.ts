@@ -120,6 +120,14 @@ registerLegacyTask({
 }, async () => (await import('../runtime/lib/magic/task/publish/definition')).magicPublishTaskDefinition);
 
 registerLegacyTask({
+  taskType:       'magic_purge',
+  label:          '清理万智牌数据',
+  version:        '2026-11-27:v1',
+  supportsResume: false,
+  scope:          () => ({ type: 'purge', key: 'magic:purge', snapshot: {} }),
+}, async () => (await import('../runtime/lib/magic/task/purge/definition')).magicPurgeTaskDefinition);
+
+registerLegacyTask({
   taskType:            'magic_reference_publish',
   label:               '参考数据发布',
   version:             '2026-10-17:v1',

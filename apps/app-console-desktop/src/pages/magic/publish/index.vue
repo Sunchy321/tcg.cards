@@ -57,14 +57,28 @@
               class="w-64"
             />
           </UFormField>
-          <UCheckbox v-model="dryRun" label="仅预览，不写入远端" :disabled="disabled" />
+          <UCheckbox v-model="dryRun" label="仅预览，不执行修改" :disabled="disabled" />
           <UCheckbox v-if="publishType === 'data'" v-model="force" label="忽略远端版本检查" :disabled="disabled" />
         </div>
       </template>
     </TaskController>
 
-    <UAlert v-if="publishError" color="error" title="发布失败" :description="publishError" />
-    <TaskResultCard v-if="taskResult" title="发布报告" :result="displayResult" :labels="RESULT_LABELS" />
+    <UAlert v-if="publishError" color="error" title="操作失败" :description="publishError" />
+    <TaskResultCard v-if="taskResult" :title="isPurgeResult ? '清理报告' : '发布报告'" :result="displayResult" :labels="RESULT_LABELS" />
+
+    <UModal
+      v-model:open="purgeOpen"
+      title="确认清理"
+      description="将永久清理本地已标记删除的万智牌数据。勾选“仅预览”时只统计记录，不会执行清理。此操作不可撤销。"
+      @update:open="onPurgeOpenChange"
+    >
+      <template #footer>
+        <div class="flex justify-end gap-2">
+          <UButton label="取消" color="neutral" variant="ghost" @click="cancelPurge" />
+          <UButton label="确认清理" color="error" @click="executePurge" />
+        </div>
+      </template>
+    </UModal>
   </div>
 </template>
 
@@ -87,28 +101,52 @@ const taskResult = ref<Record<string, unknown> | null>(null);
 const targetLocked = ref(false);
 const publishError = ref('');
 
-/** Product labels for the reference-data publishing report. */
+/** Product labels for publish and cleanup reports. */
 const RESULT_LABELS: Record<string, string> = {
-  formatCount:       '赛制',
-  setCount:          '系列',
-  localizationCount: '系列译名',
-  boosterCount:      '补充包类型',
-  sheetCount:        '卡池',
-  sheetCardCount:    '卡池中的卡牌',
-  packCount:         '配包组合',
-  packContentCount:  '配包内容',
-  totalRowCount:     '数据总数',
-  changedRowCount:   '本次发布数量',
-  dryRun:            '仅预览',
-  target:            '发布目标',
-  force:             '忽略版本检查',
-  announcementCount: '公告',
-  itemCount:         '公告条目',
-  documents:         '文章',
-  translations:      '译文',
-  revisions:         '保存版本',
-  nodes:             '文档条目',
-  releases:          '正式版本',
+  formatCount:                 '赛制',
+  setCount:                    '系列',
+  localizationCount:           '系列译名',
+  boosterCount:                '补充包类型',
+  sheetCount:                  '卡池',
+  sheetCardCount:              '卡池中的卡牌',
+  packCount:                   '配包组合',
+  packContentCount:            '配包内容',
+  totalRowCount:               '数据总数',
+  changedRowCount:             '本次发布数量',
+  dryRun:                      '仅预览',
+  target:                      '发布目标',
+  force:                       '忽略版本检查',
+  announcementCount:           '公告',
+  itemCount:                   '公告条目',
+  documents:                   '文章',
+  translations:                '译文',
+  revisions:                   '保存版本',
+  nodes:                       '文档条目',
+  releases:                    '正式版本',
+  deletedRowCount:             '清理行数',
+  cards:                       '卡牌',
+  cardLocalizations:           '卡牌译文',
+  cardParts:                   '卡牌分面',
+  cardPartLocalizations:       '分面译文',
+  prints:                      '印刷版本',
+  printParts:                  '印刷分面',
+  searchCards:                 '搜索卡牌资料',
+  searchCardParts:             '搜索分面资料',
+  searchCardPartLocalizations: '搜索分面译文',
+  searchCosts:                 '法术力费用资料',
+  scryfallCards:               'Scryfall 卡牌资料',
+  scryfallSets:                'Scryfall 系列资料',
+  scryfallRulings:             'Scryfall 裁定',
+  mtgchScryfallCards:          'MTGCH 卡牌关联',
+  mtgchZhsCards:               'MTGCH 卡牌译文',
+  mtgchZhsOracles:             'MTGCH 卡牌说明',
+  mtgchZhsFlavors:             'MTGCH 风味文字',
+  mtgchZhsRulings:             'MTGCH 裁定译文',
+  mtgchZhsSets:                'MTGCH 系列译名',
+  mtgchZhsTypes:               'MTGCH 牌张类别',
+  mtgjsonSets:                 'MTGJSON 系列资料',
+  nameRubies:                  '卡名注音',
+  localizationAuthorities:     '卡牌本地化资料',
 };
 const displayResult = computed(() => {
   const result = taskResult.value;
@@ -117,6 +155,7 @@ const displayResult = computed(() => {
     .filter(([key]) => key in RESULT_LABELS || key === 'counts')
     .map(([key, value]) => [key, key === 'dryRun' || key === 'force' ? (value ? '是' : '否') : value]));
 });
+const isPurgeResult = computed(() => taskResult.value?.resultKind === 'purge');
 
 const controller = ref<{ attach(snapshot: TaskPageSnapshot): void, currentTaskRunId: string | null }>();
 
@@ -133,6 +172,9 @@ const PUBLISH_TYPE_VALUES = ['data', 'reference', 'announcement', 'document'];
 const publishType = ref('data');
 let persistedTaskRunId: string | null = null;
 const route = useRoute();
+const purgeOpen = ref(false);
+let resolvePurgeCreate: ((value: TaskPageSnapshot | null) => void) | null = null;
+let rejectPurgeCreate: ((reason: Error) => void) | null = null;
 
 /** Restores the selected publication category and the task shown on this page. */
 function restorePublishType() {
@@ -208,7 +250,55 @@ const operations: TaskOperation[] = [
       });
     },
   },
+  {
+    key:    'purge',
+    label:  '清理已删除行',
+    icon:   'i-lucide-trash-2',
+    color:  'error',
+    create: async () => {
+      taskResult.value = null;
+      publishError.value = '';
+      return new Promise<TaskPageSnapshot | null>((resolve, reject) => {
+        resolvePurgeCreate = resolve;
+        rejectPurgeCreate = reject;
+        purgeOpen.value = true;
+      });
+    },
+  },
 ];
+
+/** Starts the confirmed Magic soft-delete cleanup task. */
+async function executePurge() {
+  purgeOpen.value = false;
+  const resolve = resolvePurgeCreate;
+  const reject = rejectPurgeCreate;
+  resolvePurgeCreate = null;
+  rejectPurgeCreate = null;
+  if (!resolve) return;
+
+  try {
+    resolve(await startDesktopTask('magic_purge', { dryRun: dryRun.value }));
+  } catch (error) {
+    reject?.(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
+/** Closes the cleanup confirmation without creating a task. */
+function cancelPurge() {
+  purgeOpen.value = false;
+  resolvePurgeCreate?.(null);
+  resolvePurgeCreate = null;
+  rejectPurgeCreate = null;
+}
+
+/** Treats closing the confirmation dialog as a canceled cleanup. */
+function onPurgeOpenChange(open: boolean) {
+  if (open) {
+    purgeOpen.value = true;
+    return;
+  }
+  cancelPurge();
+}
 
 /** Shows the completed publication report and allows another destination selection. */
 function onCompleted(snap: TaskPageSnapshot) {
@@ -231,9 +321,19 @@ function onStatusChange(status: TaskRunStatus) {
   targetLocked.value = !['completed', 'failed', 'canceled', 'abandoned'].includes(status);
 }
 
-/** Restores a retried document publication's original destination in the visible controls. */
+/** Restores a saved publication or cleanup task on this page. */
 function onSnapshot(snapshot: TaskPageSnapshot) {
   if (snapshot.pageTask.kind !== 'attached') return;
+  if (snapshot.pageTask.taskType === 'magic_purge') {
+    persistedTaskRunId = snapshot.pageTask.taskRunId;
+    persistPublishPageState();
+    onStatusChange(snapshot.pageTask.status);
+    if (targetLocked.value) {
+      publishError.value = '';
+      taskResult.value = null;
+    }
+    return;
+  }
   const typeByTask: Record<string, string> = {
     magic_publish:              'data',
     magic_reference_publish:    'reference',
