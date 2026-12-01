@@ -12,6 +12,7 @@ import {
   Card as HearthstoneCard,
   Entity as HearthstoneEntity,
   Format as HearthstoneFormat,
+  LatestEntity as HearthstoneLatestEntity,
   LatestCardEntityView,
   Set as HearthstoneSet,
 } from '@tcg-cards/db/schema/local/hearthstone';
@@ -26,6 +27,7 @@ import { convertLegalities } from '../magic/project/project-card';
 import { listFormats, readConfig, readStoredComparisonExceptions, readStoredPrintRules } from '../../orpc/legality';
 import {
   createLegalityBatchCalculator,
+  hearthstoneFormatFacts,
   magicFormatFacts,
   type BatchCalculation,
   type BatchCard,
@@ -166,8 +168,9 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     const rows = await database.select({
       formatId: HearthstoneFormat.formatId,
       sets:     HearthstoneFormat.sets,
+      banlist:  HearthstoneFormat.banlist,
     }).from(HearthstoneFormat).where(inArray(HearthstoneFormat.formatId, selectedFormats));
-    formatFacts = { formatSets: Object.fromEntries(rows.map(row => [row.formatId, row.sets])) };
+    formatFacts = hearthstoneFormatFacts(rows);
   }
   run.formatFacts = formatFacts;
 
@@ -433,6 +436,14 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
     .where(inArray(HearthstoneEntity.cardId, cardIds));
 
   trackQuery(run);
+  const latestEntities = await database.select({
+    cardId:      HearthstoneLatestEntity.cardId,
+    set:         HearthstoneLatestEntity.set,
+    collectible: HearthstoneLatestEntity.collectible,
+  }).from(HearthstoneLatestEntity)
+    .where(inArray(HearthstoneLatestEntity.cardId, cardIds));
+
+  trackQuery(run);
   const names = await database.select({
     cardId: LatestCardEntityView.cardId,
     lang:   LatestCardEntityView.lang,
@@ -449,13 +460,14 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
     }
   }
   const entitiesByCard = groupBy(entities, entity => entity.cardId);
+  const currentFactsByCard = new Map(latestEntities.map(entity => [entity.cardId, { set: entity.set, collectible: entity.collectible }]));
 
   return cards.map(card => ({
     cardId:     card.cardId,
     version:    '',
     name:       namesByCard.get(card.cardId)?.name ?? card.cardId,
     legalities: card.legalities,
-    facts:      {},
+    facts:      currentFactsByCard.get(card.cardId) ?? { set: null, collectible: false },
     prints:     (entitiesByCard.get(card.cardId) ?? []).map(entity => ({
       cardId:     card.cardId,
       version:    '',

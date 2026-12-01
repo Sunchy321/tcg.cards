@@ -5,9 +5,10 @@ import { ORPCError, os } from '@orpc/server';
 import { z } from 'zod';
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import { Announcement, AnnouncementItem, Entity } from '@tcg-cards/db/schema/local/hearthstone';
+import { Announcement, AnnouncementItem, Entity, Format as HearthstoneFormat } from '@tcg-cards/db/schema/local/hearthstone';
 
 import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { replayConstructedAnnouncements } from '../../../lib/hearthstone/announcement/apply-constructed';
 import { sortGlow } from '@tcg-cards/shared/hearthstone/glow';
 import { changeStatus, gameChangeType, group } from '@tcg-cards/model/hearthstone/schema/announcement';
 
@@ -230,6 +231,62 @@ const projectItems = os
     }
   });
 
+const applyConstructed = os
+  .route({
+    method:      'POST', description: 'Rebuild constructed formats from their announcement history',
+    tags:        ['Desktop', 'Hearthstone', 'Announcement'],
+  })
+  .input(z.object({ dryRun: z.boolean().optional() }))
+  .output(z.object({ warnings: z.string().array(), formatCount: z.number().int(), dryRun: z.boolean() }))
+  .handler(async ({ input }) => {
+    const db = getLocalDb();
+    const [formats, announcements, items] = await Promise.all([
+      db.select({ formatId: HearthstoneFormat.formatId }).from(HearthstoneFormat),
+      db.select().from(Announcement).orderBy(asc(Announcement.date), asc(Announcement.id)),
+      db.select().from(AnnouncementItem).orderBy(asc(AnnouncementItem.order), asc(AnnouncementItem.id)),
+    ]);
+    const itemsByAnnouncement = new Map<string, typeof items>();
+    for (const item of items) {
+      const announcementItems = itemsByAnnouncement.get(item.announcementId) ?? [];
+      announcementItems.push(item);
+      itemsByAnnouncement.set(item.announcementId, announcementItems);
+    }
+
+    const result = replayConstructedAnnouncements({
+      formatIds:     formats.map(format => format.formatId),
+      announcements: announcements.map(announcement => ({
+        id:            announcement.id,
+        date:          announcement.date,
+        effectiveDate: announcement.effectiveDate,
+        items:         (itemsByAnnouncement.get(announcement.id) ?? []).map(item => ({
+          order:         item.order,
+          type:          item.type,
+          effectiveDate: item.effectiveDate,
+          format:        item.format,
+          status:        item.status,
+          score:         item.score,
+          group:         item.group,
+          cardId:        item.cardId,
+          setId:         item.setId,
+        })),
+      })),
+      today: new Date().toISOString().slice(0, 10),
+    });
+
+    if (!input.dryRun) {
+      await db.transaction(async tx => {
+        for (const format of result.formats) {
+          await tx.update(HearthstoneFormat).set({
+            sets:    format.sets,
+            banlist: format.banlist,
+          }).where(eq(HearthstoneFormat.formatId, format.formatId));
+        }
+      });
+    }
+
+    return { warnings: result.warnings, formatCount: result.formats.length, dryRun: input.dryRun ?? false };
+  });
+
 export const announcementCrudRouter = {
   list,
   get,
@@ -237,4 +294,5 @@ export const announcementCrudRouter = {
   update,
   remove,
   project: projectItems,
+  apply:   applyConstructed,
 };

@@ -75,7 +75,7 @@ export const announcementRule = z.strictObject({
   kind: z.literal('announcement'),
 }).transform(value => ({ ...value, slug: value.slug ?? 'announcement' }));
 
-/** Stable identity for the single announcement rule in each Magic configuration. */
+/** Stable identity for the single announcement rule in each game configuration. */
 export const announcementRuleId = '00000000-0000-4000-8000-000000000003';
 
 /** Stable identity retained for the migrated Penny membership rule. */

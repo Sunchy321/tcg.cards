@@ -22,6 +22,7 @@
         <div class="flex shrink-0 items-center justify-between rounded-t-xl border-b border-slate-200 bg-white px-5 py-3">
           <span class="text-sm text-slate-500">编辑公告</span>
           <div class="flex items-center gap-2">
+            <UButton v-if="form.id" icon="i-lucide-play" label="应用" color="neutral" variant="ghost" size="sm" :loading="applying" @click="handleApply" />
             <UButton v-if="form.id" icon="i-lucide-wand" label="投影" color="neutral" variant="ghost" size="sm" :loading="projecting" @click="handleProject" />
             <USelect v-model="renderLang" :items="renderLangOptions" class="w-28" />
             <UButton
@@ -450,6 +451,7 @@ const selectedId = ref<string | null>(null);
 const isCreating = ref(false);
 const saving = ref(false);
 const projecting = ref(false);
+const applying = ref(false);
 const aiConfigured = ref(false);
 const crawling = ref(false);
 /** Link index whose streaming AI parse panel is open; null when none. */
@@ -1342,7 +1344,7 @@ function itemHasWarning(item: ItemForm): boolean {
 
 const toast = useToast();
 
-function showToast(title: string, description?: string, color?: 'error' | 'success') {
+function showToast(title: string, description?: string, color?: 'error' | 'success' | 'warning') {
   toast.add({ title, description, color });
 }
 
@@ -2043,6 +2045,23 @@ async function handleProject() {
     showToast('投影失败', e.message, 'error');
   } finally {
     projecting.value = false;
+  }
+}
+
+/** Rebuilds constructed format facts from the saved announcements. */
+async function handleApply() {
+  applying.value = true;
+  try {
+    const result = await crud.apply(false);
+    if (result.warnings.length > 0) {
+      showToast('应用完成(有警告)', result.warnings.slice(0, 3).join('; '), 'warning');
+    } else {
+      showToast('应用完成', `已更新 ${result.formatCount} 个赛制`, 'success');
+    }
+  } catch (e: any) {
+    showToast('应用失败', e.message, 'error');
+  } finally {
+    applying.value = false;
   }
 }
 

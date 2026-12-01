@@ -55,6 +55,17 @@
           class="min-w-40 flex-1"
           @update:model-value="changeValue($event ?? '')"
         />
+        <select
+          v-else-if="selectedField?.type === 'boolean'"
+          class="min-w-40 rounded border border-default bg-default px-2 py-1 text-xs"
+          :value="typeof modelValue.value === 'string' ? modelValue.value : ''"
+          aria-label="比较值"
+          @change="changeValue(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="" disabled>选择</option>
+          <option value="true">是</option>
+          <option value="false">否</option>
+        </select>
         <input
           v-else-if="!['lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets'].includes(modelValue.operator)"
           class="min-w-40 flex-1 rounded border border-default bg-default px-2 py-1 text-xs"
@@ -172,6 +183,9 @@ watch(() => props.modelValue.kind === 'compare' ? props.modelValue.value : undef
 }, { immediate: true });
 
 const operators = computed(() => {
+  if (selectedField.value?.type === 'boolean') {
+    return [{ value: 'eq', label: '等于' }, { value: 'ne', label: '不等于' }];
+  }
   if (selectedField.value?.type === 'list') {
     return [{ value: 'contains', label: '包含' }, { value: 'notContains', label: '不包含' }];
   }
@@ -183,7 +197,9 @@ const operators = computed(() => {
   }
   return [
     { value: 'eq', label: '等于' }, { value: 'ne', label: '不等于' }, { value: 'in', label: '属于' }, { value: 'notIn', label: '不属于' },
-    ...(selectedField.value?.id === 'print.set' && props.formatAllowed ? [{ value: 'inFormatSets', label: '属于当前赛制' }, { value: 'notInFormatSets', label: '不属于当前赛制' }] : []),
+    ...(['print.set', 'card.set'].includes(selectedField.value?.id ?? '') && props.formatAllowed
+      ? [{ value: 'inFormatSets', label: '属于当前赛制' }, { value: 'notInFormatSets', label: '不属于当前赛制' }]
+      : []),
   ];
 });
 
@@ -228,7 +244,12 @@ function changeStatusValue(status: string) {
 /** Resets an incompatible operator when the selected field changes. */
 function changeField(id: string) {
   const field = props.fields.find(item => item.id === id);
-  emit('update:modelValue', { kind: 'compare', field: id, operator: field?.type === 'list' ? 'contains' : 'eq', value: '' });
+  emit('update:modelValue', {
+    kind:     'compare',
+    field:    id,
+    operator: field?.type === 'list' ? 'contains' : 'eq',
+    value:    field?.type === 'boolean' ? 'true' : '',
+  });
 }
 
 /** Keeps multi-value comparisons as arrays in the saved condition. */
@@ -237,7 +258,11 @@ function changeOperator(operator: string) {
     return;
   }
   const multiple = operator === 'in' || operator === 'notIn';
-  emit('update:modelValue', { ...props.modelValue, operator: operator as Extract<Condition, { kind: 'compare' }>['operator'], value: multiple ? [''] : '' });
+  emit('update:modelValue', {
+    ...props.modelValue,
+    operator: operator as Extract<Condition, { kind: 'compare' }>['operator'],
+    value:    selectedField.value?.type === 'boolean' ? 'true' : multiple ? [''] : '',
+  });
 }
 
 /** Keeps the exact comma-separated text visible while a list value is being edited. */

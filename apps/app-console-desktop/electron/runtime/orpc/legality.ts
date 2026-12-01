@@ -3,7 +3,7 @@ import { os } from '@orpc/server';
 import { z } from 'zod';
 
 import { Card as MagicCard, CardPart as MagicCardPart, Print as MagicPrint, Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
-import { Card as HearthstoneCard, Entity as HearthstoneEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityConfig as HearthstoneConfig } from '@tcg-cards/db/schema/local/hearthstone';
+import { Card as HearthstoneCard, Entity as HearthstoneEntity, LatestEntity as HearthstoneLatestEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityConfig as HearthstoneConfig } from '@tcg-cards/db/schema/local/hearthstone';
 import { formats as hearthstoneFormatIds } from '@tcg-cards/model/hearthstone/schema/basic';
 import { comparisonException, comparisonExceptionList } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
@@ -20,7 +20,7 @@ import { ruleSlug } from '@tcg-cards/model/legality/slug';
 import { assertUniqueRuleSlugs, defaultRuleSlug } from '@tcg-cards/shared/legality/slug';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
-import { magicFormatFacts } from '../lib/legality/bulk';
+import { hearthstoneFormatFacts, magicFormatFacts } from '../lib/legality/bulk';
 import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
 import { loadPennySnapshot } from '../lib/legality/penny';
 import { magicFormatKeywordMap } from '../lib/magic/announcement/data/format-keywords';
@@ -171,11 +171,24 @@ async function readFacts(game: Game, cardId: string): Promise<Facts> {
   if (!cards[0]) {
     throw new Error('找不到这张卡牌');
   }
-  const prints = await db.select({ set: HearthstoneEntity.set, rarity: HearthstoneEntity.rarity, releaseDate: HearthstoneSet.releaseDate })
-    .from(HearthstoneEntity)
-    .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
-    .where(eq(HearthstoneEntity.cardId, cardId));
-  return { card: { id: cardId }, prints: prints.map(print => ({ ...print })) };
+  const [currentEntity, prints] = await Promise.all([
+    db.select({ set: HearthstoneLatestEntity.set, collectible: HearthstoneLatestEntity.collectible })
+      .from(HearthstoneLatestEntity)
+      .where(eq(HearthstoneLatestEntity.cardId, cardId))
+      .limit(1),
+    db.select({ set: HearthstoneEntity.set, rarity: HearthstoneEntity.rarity, releaseDate: HearthstoneSet.releaseDate })
+      .from(HearthstoneEntity)
+      .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
+      .where(eq(HearthstoneEntity.cardId, cardId)),
+  ]);
+  return {
+    card: {
+      id:          cardId,
+      set:         currentEntity[0]?.set ?? null,
+      collectible: currentEntity[0]?.collectible ?? false,
+    },
+    prints: prints.map(print => ({ ...print })),
+  };
 }
 
 /** One ordered rule stored in a typed row with JSONB content. */
@@ -621,7 +634,7 @@ export function createLegalityRouter(game: Game) {
     load: os.output(z.strictObject({
       formats:  z.array(formatItem),
       statuses: z.array(z.string()),
-      fields:   z.array(z.strictObject({ id: z.string(), label: z.string(), scope: z.enum(['card', 'print']), type: z.enum(['text', 'date', 'list', 'number']) })),
+      fields:   z.array(z.strictObject({ id: z.string(), label: z.string(), scope: z.enum(['card', 'print']), type: z.enum(['text', 'date', 'list', 'number', 'boolean']) })),
       config,
     })).handler(async () => {
       const formats = await listFormats(game);
@@ -722,10 +735,14 @@ export function createLegalityRouter(game: Game) {
           .where(inArray(MagicFormat.formatId, validatedConfig.formats));
         Object.assign(facts, magicFormatFacts(formatRows));
       } else {
-        const formatRows = await db.select({ formatId: HearthstoneFormat.formatId, sets: HearthstoneFormat.sets })
+        const formatRows = await db.select({
+          formatId: HearthstoneFormat.formatId,
+          sets:     HearthstoneFormat.sets,
+          banlist:  HearthstoneFormat.banlist,
+        })
           .from(HearthstoneFormat)
           .where(inArray(HearthstoneFormat.formatId, validatedConfig.formats));
-        facts.formatSets = Object.fromEntries(formatRows.map(row => [row.formatId, row.sets]));
+        Object.assign(facts, hearthstoneFormatFacts(formatRows));
       }
       if (game === 'magic') {
         const result = computeCardWithPrintRulesAndRuleTrace(

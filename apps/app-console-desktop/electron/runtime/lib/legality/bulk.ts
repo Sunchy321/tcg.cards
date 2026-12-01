@@ -81,6 +81,21 @@ export function magicFormatFacts(rows: {
   };
 }
 
+/** Indexes Hearthstone's replayed pools and announcement statuses by format. */
+export function hearthstoneFormatFacts(rows: {
+  formatId: string;
+  sets:     string[] | null;
+  banlist:  { cardId: string, status: string }[];
+}[]): FormatFacts {
+  return {
+    formatSets:    Object.fromEntries(rows.map(row => [row.formatId, row.sets])),
+    formatBanlist: Object.fromEntries(rows.map(row => [
+      row.formatId,
+      Object.fromEntries(row.banlist.map(item => [item.cardId, item.status])),
+    ])),
+  };
+}
+
 /** Inputs used to prepare the shared card calculator for one complete task. */
 export type BatchCalculatorInput = {
   game:                  Game;

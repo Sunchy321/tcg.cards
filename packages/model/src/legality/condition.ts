@@ -7,7 +7,7 @@ export type Field = {
   id:    string;
   label: string;
   scope: 'card' | 'print';
-  type:  'text' | 'date' | 'list' | 'number';
+  type:  'text' | 'date' | 'list' | 'number' | 'boolean';
 };
 
 /** Display names for groups used in Magic's banlist. */
@@ -36,6 +36,8 @@ export const fields: Record<Game, Field[]> = {
   ],
   hearthstone: [
     { id: 'card.id', label: '卡牌', scope: 'card', type: 'text' },
+    { id: 'card.collectible', label: '可收集', scope: 'card', type: 'boolean' },
+    { id: 'card.set', label: '当前系列', scope: 'card', type: 'text' },
     { id: 'print.set', label: '版本系列', scope: 'print', type: 'text' },
     { id: 'print.rarity', label: '版本稀有度', scope: 'print', type: 'text' },
     { id: 'print.releaseDate', label: '发行日期', scope: 'print', type: 'date' },
@@ -67,8 +69,8 @@ export const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion
 
 /** A card's registered facts and the print facts evaluated with it. */
 export type Facts = {
-  card:             Record<string, string | string[] | number | null>;
-  prints:           Array<Record<string, string | string[] | number | null>>;
+  card:             Record<string, string | string[] | number | boolean | null>;
+  prints:           Array<Record<string, string | string[] | number | boolean | null>>;
   today?:           string;
   formatSets?:      Record<string, string[] | null>;
   formatBanlist?:   Record<string, Record<string, string>>;

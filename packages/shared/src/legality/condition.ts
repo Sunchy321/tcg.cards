@@ -47,12 +47,13 @@ export function validateCondition(
   const list = field.type === 'list';
   const date = field.type === 'date';
   const numeric = field.type === 'number';
-  const scalar = date || numeric ? ['eq', 'ne', 'lt', 'lte', 'gt', 'gte'] : ['eq', 'ne', 'in', 'notIn'];
+  const boolean = field.type === 'boolean';
+  const scalar = date || numeric ? ['eq', 'ne', 'lt', 'lte', 'gt', 'gte'] : boolean ? ['eq', 'ne'] : ['eq', 'ne', 'in', 'notIn'];
   const allowed = list ? ['contains', 'notContains'] : scalar;
   if (date) {
     allowed.push('lteToday', 'gtToday');
   }
-  if (node.field === 'print.set') {
+  if (node.field === 'print.set' || (game === 'hearthstone' && node.field === 'card.set')) {
     allowed.push('inFormatSets', 'notInFormatSets');
   }
   if (!allowed.includes(node.operator)) {
@@ -72,6 +73,9 @@ export function validateCondition(
   }
   if (numeric && (typeof node.value !== 'string' || !node.value.trim() || !Number.isFinite(Number(node.value)))) {
     throw new Error('Numeric comparisons require a finite number');
+  }
+  if (boolean && (typeof node.value !== 'string' || !['true', 'false'].includes(node.value))) {
+    throw new Error('Boolean comparisons require true or false');
   }
 }
 
@@ -169,6 +173,13 @@ export function evaluateCondition(node: Condition, facts: Facts, print?: Facts['
     : node.field.startsWith('card.') ? facts.card[node.field.slice(5)] : print?.[node.field.slice(6)];
   if (value == null) {
     return false;
+  }
+  if (typeof value === 'boolean') {
+    if (typeof node.value !== 'string') {
+      return false;
+    }
+    const expected = node.value === 'true';
+    return node.operator === 'eq' ? value === expected : node.operator === 'ne' && value !== expected;
   }
   if (typeof value === 'number') {
     const threshold = Number(node.value);

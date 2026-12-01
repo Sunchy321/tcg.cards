@@ -6,12 +6,12 @@ import { assertUniqueRuleSlugs } from './slug';
 /** Validates a complete configuration against available formats and game statuses. */
 export function parseConfig(value: unknown, selectedGame: Game, availableFormats: string[]): Config {
   const parsed = config.parse(value);
-  const announcementRules = parsed.rules.filter((item): item is AnnouncementRule => 'kind' in item && item.kind === 'announcement');
   const normalizedRules = [...parsed.rules];
-  if (selectedGame === 'magic' && announcementRules.length === 0) {
+  if (!normalizedRules.some((item): item is AnnouncementRule => 'kind' in item && item.kind === 'announcement')) {
     normalizedRules.push({ id: announcementRuleId, slug: 'announcement', kind: 'announcement' });
   }
   const normalized = { ...parsed, rules: normalizedRules };
+  const normalizedAnnouncementRules = normalized.rules.filter((item): item is AnnouncementRule => 'kind' in item && item.kind === 'announcement');
   assertUniqueRuleSlugs([...normalized.overallRules, ...normalized.rules].map(item => item.slug));
   const allowedFormats = new Set(availableFormats);
   const allowedStatuses: ReadonlySet<string> = new Set(statuses[selectedGame]);
@@ -20,10 +20,8 @@ export function parseConfig(value: unknown, selectedGame: Game, availableFormats
     throw new Error('Selected formats contain an unknown or duplicate format');
   }
 
-  if (announcementRules.length > 1
-    || (announcementRules.length === 1 && announcementRules[0]!.id !== announcementRuleId)
-    || (selectedGame !== 'magic' && announcementRules.length > 0)) {
-    throw new Error('The announcement rule must be the single fixed rule for Magic');
+  if (normalizedAnnouncementRules.length !== 1 || normalizedAnnouncementRules[0]!.id !== announcementRuleId) {
+    throw new Error('The announcement rule must be the single fixed rule for each game');
   }
   const keywords = normalized.formatKeywords ?? [];
   if (selectedGame !== 'magic' && keywords.length > 0) {
