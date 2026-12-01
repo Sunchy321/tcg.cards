@@ -20,7 +20,9 @@ import { ruleSlug } from '@tcg-cards/model/legality/slug';
 import { assertUniqueRuleSlugs, defaultRuleSlug } from '@tcg-cards/shared/legality/slug';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
-import { hearthstoneFormatFacts, magicFormatFacts } from '../lib/legality/bulk';
+import { hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
+import type { HearthstoneEntityFact } from '../lib/legality/bulk';
+import { loadHearthstoneLegalityHistory } from '../lib/legality/hearthstone-history-data';
 import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
 import { loadPennySnapshot } from '../lib/legality/penny';
 import { magicFormatKeywordMap } from '../lib/magic/announcement/data/format-keywords';
@@ -117,8 +119,11 @@ function assertGlobalRuleSlugs(magicRows: StoredRuleRow[], hearthstoneRows: Stor
 /** Counts local database statements performed while preparing one calculation. */
 export type QueryTracking = { onQuery?: () => void };
 
+/** Card facts and Hearthstone entity rows loaded for one trial. */
+type CardFactSnapshot = { facts: Facts, hearthstoneEntities: HearthstoneEntityFact[] };
+
 /** Loads the same registered facts a future bulk run will pass to the calculator. */
-async function readFacts(game: Game, cardId: string): Promise<Facts> {
+async function readFacts(game: Game, cardId: string): Promise<CardFactSnapshot> {
   const db = getLocalDb();
   if (game === 'magic') {
     const cards = await db.select({ version: MagicCard.version, category: MagicCard.category, manaValue: MagicCard.manaValue })
@@ -153,16 +158,19 @@ async function readFacts(game: Game, cardId: string): Promise<Facts> {
     ]);
     const front = parts.find(part => part.partIndex === 0);
     return {
-      card: {
-        id:                         cardId,
-        category:                   card.category,
-        typeMain:                   [...new Set(parts.flatMap(part => part.typeMain))],
-        typeSub:                    [...new Set(parts.flatMap(part => part.typeSub ?? []))],
-        frontTypeMain:              front?.typeMain ?? [],
-        frontTypeSub:               front?.typeSub ?? [],
-        maxCharacteristicManaValue: maxCharacteristicManaValue(card.manaValue, parts),
+      facts: {
+        card: {
+          id:                         cardId,
+          category:                   card.category,
+          typeMain:                   [...new Set(parts.flatMap(part => part.typeMain))],
+          typeSub:                    [...new Set(parts.flatMap(part => part.typeSub ?? []))],
+          frontTypeMain:              front?.typeMain ?? [],
+          frontTypeSub:               front?.typeSub ?? [],
+          maxCharacteristicManaValue: maxCharacteristicManaValue(card.manaValue, parts),
+        },
+        prints: prints.map(print => ({ ...print })),
       },
-      prints: prints.map(print => ({ ...print })),
+      hearthstoneEntities: [],
     };
   }
 
@@ -171,23 +179,33 @@ async function readFacts(game: Game, cardId: string): Promise<Facts> {
   if (!cards[0]) {
     throw new Error('找不到这张卡牌');
   }
-  const [currentEntity, prints] = await Promise.all([
+  const [currentEntity, entities] = await Promise.all([
     db.select({ set: HearthstoneLatestEntity.set, collectible: HearthstoneLatestEntity.collectible })
       .from(HearthstoneLatestEntity)
       .where(eq(HearthstoneLatestEntity.cardId, cardId))
       .limit(1),
-    db.select({ set: HearthstoneEntity.set, rarity: HearthstoneEntity.rarity, releaseDate: HearthstoneSet.releaseDate })
+    db.select({
+      cardId:      HearthstoneEntity.cardId,
+      version:     HearthstoneEntity.version,
+      set:         HearthstoneEntity.set,
+      collectible: HearthstoneEntity.collectible,
+      rarity:      HearthstoneEntity.rarity,
+      releaseDate: HearthstoneSet.releaseDate,
+    })
       .from(HearthstoneEntity)
       .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
       .where(eq(HearthstoneEntity.cardId, cardId)),
   ]);
   return {
-    card: {
-      id:          cardId,
-      set:         currentEntity[0]?.set ?? null,
-      collectible: currentEntity[0]?.collectible ?? false,
+    facts: {
+      card: {
+        id:          cardId,
+        set:         currentEntity[0]?.set ?? null,
+        collectible: currentEntity[0]?.collectible ?? false,
+      },
+      prints: entities.map(entity => ({ set: entity.set, rarity: entity.rarity, releaseDate: entity.releaseDate })),
     },
-    prints: prints.map(print => ({ ...print })),
+    hearthstoneEntities: entities,
   };
 }
 
@@ -723,7 +741,8 @@ export function createLegalityRouter(game: Game) {
       const formats = await listFormats(game);
       const availableFormats = formats.map(format => format.formatId);
       const validatedConfig = parseConfig(input.config, game, availableFormats);
-      const facts = await readFacts(game, input.cardId);
+      const factSnapshot = await readFacts(game, input.cardId);
+      const facts = factSnapshot.facts;
       const db = getLocalDb();
       const usesPennyList = validatedConfig.rules.some(rule => !('kind' in rule) && conditionReferencesPennyList(rule.payload.condition));
       const pennySnapshot = game === 'magic' && usesPennyList && validatedConfig.formats.includes('penny')
@@ -735,14 +754,19 @@ export function createLegalityRouter(game: Game) {
           .where(inArray(MagicFormat.formatId, validatedConfig.formats));
         Object.assign(facts, magicFormatFacts(formatRows));
       } else {
-        const formatRows = await db.select({
-          formatId: HearthstoneFormat.formatId,
-          sets:     HearthstoneFormat.sets,
-          banlist:  HearthstoneFormat.banlist,
-        })
-          .from(HearthstoneFormat)
-          .where(inArray(HearthstoneFormat.formatId, validatedConfig.formats));
-        Object.assign(facts, hearthstoneFormatFacts(formatRows));
+        const history = await loadHearthstoneLegalityHistory(db, validatedConfig.formats);
+        Object.assign(facts, history.formatFacts);
+        const formatFactsByFormat = hearthstoneFactsAtPatches(
+          input.cardId,
+          history.patchByFormat,
+          history.formatFacts,
+          factSnapshot.hearthstoneEntities,
+        );
+        return {
+          ...computeCardWithRuleTrace(game, input.cardId, validatedConfig, availableFormats, facts, format => formatFactsByFormat[format] ?? facts),
+          pennyList: null,
+          prints:    [],
+        };
       }
       if (game === 'magic') {
         const result = computeCardWithPrintRulesAndRuleTrace(

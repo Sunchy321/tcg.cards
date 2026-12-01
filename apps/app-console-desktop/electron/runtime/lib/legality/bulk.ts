@@ -21,13 +21,14 @@ export type BatchPrint = {
 
 /** Card facts and its current state, with all print rows from one database batch. */
 export type BatchCard = {
-  cardId:              string;
-  version:             string;
-  name:                string;
-  legalities:          LegalitiesValue;
-  scryfallLegalities?: Record<string, string> | null;
-  facts:               Facts['card'];
-  prints:              BatchPrint[];
+  cardId:               string;
+  version:              string;
+  name:                 string;
+  legalities:           LegalitiesValue;
+  scryfallLegalities?:  Record<string, string> | null;
+  facts:                Facts['card'];
+  formatFactsByFormat?: Record<string, Facts>;
+  prints:               BatchPrint[];
 };
 
 /** One card state change ready for a batch update. */
@@ -59,6 +60,39 @@ export type BatchCalculation = {
 
 /** Format facts shared by card preview and bulk calculation. */
 export type FormatFacts = Pick<Facts, 'formatSets' | 'formatBanlist' | 'formatBanGroups'>;
+
+/** Hearthstone entity fields retained for one imported patch. */
+export type HearthstoneEntityFact = {
+  cardId:      string;
+  version:     number[];
+  set:         string;
+  collectible: boolean;
+  rarity:      string | null;
+  releaseDate: string | null;
+};
+
+/** Builds one card's rule facts from the entity rows present at each format cutoff. */
+export function hearthstoneFactsAtPatches(
+  cardId: string,
+  buildNumbers: Record<string, number>,
+  formatFacts: FormatFacts,
+  entities: HearthstoneEntityFact[],
+): Record<string, Facts> {
+  return Object.fromEntries(Object.entries(buildNumbers).map(([formatId, buildNumber]) => {
+    const rows = entities.filter(entity => entity.cardId === cardId && entity.version.includes(buildNumber));
+    const entity = rows[0];
+    return [formatId, {
+      ...formatFacts,
+      card: {
+        id:          cardId,
+        set:         entity?.set ?? null,
+        collectible: entity?.collectible ?? false,
+      },
+      prints:           rows.map(row => ({ set: row.set, rarity: row.rarity, releaseDate: row.releaseDate })),
+      formatCardExists: { [formatId]: entity != null },
+    } satisfies Facts];
+  }));
+}
 
 /** Indexes announcement-derived statuses and group restrictions by format and card. */
 export function magicFormatFacts(rows: {
@@ -161,7 +195,7 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         printLegalities = computed.printLegalities;
         fallbackFormats = computed.fallbackFormats;
       } else {
-        const computed = calculator.computeCard(card.cardId, facts);
+        const computed = calculator.computeCard(card.cardId, facts, format => card.formatFactsByFormat?.[format] ?? facts);
         legalities = computed.legalities;
         fallbackFormats = computed.fallbackFormats;
       }

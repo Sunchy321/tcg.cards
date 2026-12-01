@@ -27,7 +27,7 @@ export type PrintLegalities = string | Record<string, string>;
 
 /** Reuses validated rules for single-card and batch calculations. */
 export interface LegalityCalculator {
-  computeCard(cardId: string, facts?: Facts): Result;
+  computeCard(cardId: string, facts?: Facts, formatFactsForFormat?: (format: string) => Facts): Result;
   computeCardWithPrintRules(cardId: string, facts: Facts): Result & { printLegalities: PrintLegalities[] };
 }
 
@@ -48,8 +48,8 @@ export function createLegalityCalculator(
   const validatedPrintRules = game === 'magic' ? parsePrintRules(printRules, game, availableFormats) : [];
 
   return {
-    computeCard(cardId, facts = { card: {}, prints: [] }) {
-      return computeCardValidated(game, cardId, validated, facts, undefined, options);
+    computeCard(cardId, facts = { card: {}, prints: [] }, formatFactsForFormat) {
+      return computeCardValidated(game, cardId, validated, facts, formatFactsForFormat, options);
     },
     computeCardWithPrintRules(cardId, facts) {
       if (game !== 'magic') {
@@ -81,11 +81,12 @@ export function computeCardWithRuleTrace(
   config: Config,
   availableFormats: string[],
   facts: Facts = { card: {}, prints: [] },
+  formatFactsForFormat?: (format: string) => Facts,
   options: LegalityCalculatorOptions = {},
 ): Result & { ruleMatchTrace: RuleMatchTrace } {
   const validated = parseConfig(config, game, availableFormats);
   const ruleMatchTrace: RuleMatchTrace = { overall: null, formats: {} };
-  const result = computeCardValidated(game, cardId, validated, facts, undefined, options, ruleMatchTrace);
+  const result = computeCardValidated(game, cardId, validated, facts, formatFactsForFormat, options, ruleMatchTrace);
   return { ...result, ruleMatchTrace };
 }
 
@@ -125,6 +126,18 @@ function computeCardValidated(
     }
     calculating.add(format);
 
+    const formatInput = formatFactsForFormat?.(format) ?? facts;
+    if (formatInput.formatCardExists?.[format] === false) {
+      const status = 'unavailable';
+      if (ruleMatchTrace != null) {
+        ruleMatchTrace.formats[format] = { source: 'default', slug: 'default' };
+      }
+      calculating.delete(format);
+      legalities[format] = status;
+      formatStatuses[format] = game === 'magic' ? legalityStatus(status) : status;
+      return formatStatuses[format]!;
+    }
+
     for (const rule of validated.rules) {
       if ('kind' in rule || (rule.formats.length > 0 && !rule.formats.includes(format)) || !rule.payload.condition) {
         continue;
@@ -134,7 +147,6 @@ function computeCardValidated(
       }
     }
 
-    const formatInput = formatFactsForFormat?.(format) ?? facts;
     const formatCardFacts: Facts = {
       ...formatInput,
       card:           { ...formatInput.card, id: cardId },
@@ -143,7 +155,7 @@ function computeCardValidated(
     };
     const match = validated.rules.find(rule => {
       if ('kind' in rule) {
-        return facts.formatBanlist?.[format]?.[cardId] != null;
+        return formatInput.formatBanlist?.[format]?.[cardId] != null;
       }
 
       return (rule.formats.length === 0 || rule.formats.includes(format))
@@ -159,7 +171,7 @@ function computeCardValidated(
         ruleMatchTrace.formats[format] = { source: 'default', slug: 'default' };
       }
     } else if ('kind' in match) {
-      status = facts.formatBanlist![format]![cardId]!;
+      status = formatInput.formatBanlist![format]![cardId]!;
       if (ruleMatchTrace != null) {
         ruleMatchTrace.formats[format] = { source: 'announcement', slug: match.slug };
       }

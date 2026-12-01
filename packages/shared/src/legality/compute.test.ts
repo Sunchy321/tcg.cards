@@ -108,6 +108,61 @@ function cases(game: Game, extension: string) {
 cases('magic', 'restricted');
 cases('hearthstone', 'minor');
 
+test('a card absent at a format cutoff stays unavailable unless an overall rule matches', () => {
+  const format = 'classic';
+  const config: Config = {
+    formats:      [format],
+    overallRules: [],
+    rules:        [{ id: first, slug: 'allow-card', formats: [format], cardIds: ['card-a'], status: 'legal', payload: {} }],
+  };
+  const facts = { card: {}, prints: [], formatCardExists: { [format]: false } };
+
+  expect(computeCard('hearthstone', 'card-a', config, [format], facts).legalities).toEqual({ [format]: 'unavailable' });
+  expect(computeCard('hearthstone', 'card-a', {
+    ...config,
+    overallRules: [{ id: second, slug: 'global-override', cardIds: ['card-a'], status: 'minor', payload: {} }],
+  }, [format], facts).legalities).toBe('minor');
+});
+
+test('evaluates a format rule against card facts from that format cutoff', () => {
+  const format = 'classic';
+  const config: Config = {
+    formats:      [format],
+    overallRules: [],
+    rules:        [{
+      id:      first,
+      slug:    'classic-set',
+      formats: [format],
+      cardIds: ['card-a'],
+      status:  'legal',
+      payload: { condition: { kind: 'compare', field: 'card.set', operator: 'eq', value: 'OLD_SET' } },
+    }],
+  };
+  const currentFacts = { card: { set: 'NEW_SET' }, prints: [] };
+
+  expect(computeCard('hearthstone', 'card-a', config, [format], currentFacts, () => ({
+    card:             { set: 'OLD_SET' },
+    prints:           [],
+    formatCardExists: { [format]: true },
+  })).legalities).toEqual({ [format]: 'legal' });
+});
+
+test('reads announcement status from the selected format facts', () => {
+  const format = 'classic';
+  const config: Config = {
+    formats:      [format],
+    overallRules: [],
+    rules:        [{ id: announcementRuleId, slug: 'announcement', kind: 'announcement' }],
+  };
+  const currentFacts = { card: {}, prints: [], formatBanlist: { [format]: { 'card-a': 'legal' } } };
+
+  expect(computeCard('hearthstone', 'card-a', config, [format], currentFacts, () => ({
+    card:          {},
+    prints:        [],
+    formatBanlist: { [format]: { 'card-a': 'banned' } },
+  })).legalities).toEqual({ [format]: 'banned' });
+});
+
 describe('announcement format rule', () => {
   const formats = ['standard'];
   const announcement = { id: announcementRuleId, slug: 'announcement', kind: 'announcement' as const };

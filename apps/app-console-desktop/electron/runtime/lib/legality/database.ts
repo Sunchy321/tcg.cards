@@ -11,7 +11,6 @@ import {
   BaseCard as HearthstoneBaseCard,
   Card as HearthstoneCard,
   Entity as HearthstoneEntity,
-  Format as HearthstoneFormat,
   LatestEntity as HearthstoneLatestEntity,
   LatestCardEntityView,
   Set as HearthstoneSet,
@@ -27,13 +26,14 @@ import { convertLegalities } from '../magic/project/project-card';
 import { listFormats, readConfig, readStoredComparisonExceptions, readStoredPrintRules } from '../../orpc/legality';
 import {
   createLegalityBatchCalculator,
-  hearthstoneFormatFacts,
+  hearthstoneFactsAtPatches,
   magicFormatFacts,
   type BatchCalculation,
   type BatchCard,
   type FallbackWarning,
   type FormatFacts,
 } from './bulk';
+import { loadHearthstoneLegalityHistory } from './hearthstone-history-data';
 import { loadPennySnapshot } from './penny';
 import { maxCharacteristicManaValue } from './magic-mana-value';
 import { oldSchoolComparisonStatus } from './old-school-comparison';
@@ -51,6 +51,7 @@ export type LegalityRun = {
   totalCards:           number;
   calculator:           ReturnType<typeof createLegalityBatchCalculator>;
   formatFacts:          FormatFacts;
+  formatPatchByFormat:  Record<string, number>;
   comparisonExceptions: ComparisonException[];
   formats:              { formatId: string, name: string }[];
   cursor:               LegalityCursor;
@@ -113,6 +114,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     totalCards:           0,
     calculator:           null as unknown as ReturnType<typeof createLegalityBatchCalculator>,
     formatFacts:          {},
+    formatPatchByFormat:  {},
     comparisonExceptions: [],
     formats:              [] as { formatId: string, name: string }[],
     cursor:               null,
@@ -164,13 +166,9 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     }).from(MagicFormat).where(inArray(MagicFormat.formatId, selectedFormats));
     formatFacts = magicFormatFacts(rows);
   } else {
-    trackQuery(run);
-    const rows = await database.select({
-      formatId: HearthstoneFormat.formatId,
-      sets:     HearthstoneFormat.sets,
-      banlist:  HearthstoneFormat.banlist,
-    }).from(HearthstoneFormat).where(inArray(HearthstoneFormat.formatId, selectedFormats));
-    formatFacts = hearthstoneFormatFacts(rows);
+    const history = await loadHearthstoneLegalityHistory(database, selectedFormats, tracking);
+    formatFacts = history.formatFacts;
+    run.formatPatchByFormat = history.patchByFormat;
   }
   run.formatFacts = formatFacts;
 
@@ -428,7 +426,9 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
   trackQuery(run);
   const entities = await database.select({
     cardId:      HearthstoneEntity.cardId,
+    version:     HearthstoneEntity.version,
     set:         HearthstoneEntity.set,
+    collectible: HearthstoneEntity.collectible,
     rarity:      HearthstoneEntity.rarity,
     releaseDate: HearthstoneSet.releaseDate,
   }).from(HearthstoneEntity)
@@ -463,12 +463,18 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
   const currentFactsByCard = new Map(latestEntities.map(entity => [entity.cardId, { set: entity.set, collectible: entity.collectible }]));
 
   return cards.map(card => ({
-    cardId:     card.cardId,
-    version:    '',
-    name:       namesByCard.get(card.cardId)?.name ?? card.cardId,
-    legalities: card.legalities,
-    facts:      currentFactsByCard.get(card.cardId) ?? { set: null, collectible: false },
-    prints:     (entitiesByCard.get(card.cardId) ?? []).map(entity => ({
+    cardId:              card.cardId,
+    version:             '',
+    name:                namesByCard.get(card.cardId)?.name ?? card.cardId,
+    legalities:          card.legalities,
+    facts:               currentFactsByCard.get(card.cardId) ?? { set: null, collectible: false },
+    formatFactsByFormat: hearthstoneFactsAtPatches(
+      card.cardId,
+      run.formatPatchByFormat,
+      run.formatFacts,
+      entitiesByCard.get(card.cardId) ?? [],
+    ),
+    prints: (entitiesByCard.get(card.cardId) ?? []).map(entity => ({
       cardId:     card.cardId,
       version:    '',
       set:        entity.set,

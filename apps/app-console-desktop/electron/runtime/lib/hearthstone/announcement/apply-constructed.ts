@@ -36,9 +36,10 @@ export type ConstructedReplayAnnouncement = {
 
 /** Complete source data and cutoff used to rebuild constructed format facts. */
 export type ConstructedReplayInput = {
-  formatIds:     string[];
-  announcements: ConstructedReplayAnnouncement[];
-  today:         string;
+  formatIds:      string[];
+  announcements:  ConstructedReplayAnnouncement[];
+  today:          string;
+  formatCutoffs?: Record<string, string>;
 };
 
 /** One replayed per-card status preserved for the shared legality rules. */
@@ -107,7 +108,8 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
       const targets = resolveConstructedTargets(item.format, availableFormats);
       const effectiveDate = item.effectiveDate ?? announcement.effectiveDate ?? announcement.date;
       for (const [targetOrder, formatId] of targets.entries()) {
-        if (effectiveDate <= input.today) {
+        const cutoff = input.formatCutoffs?.[formatId] ?? input.today;
+        if (effectiveDate <= cutoff) {
           events.push({ announcement, item, formatId, effectiveDate, targetOrder });
         }
       }

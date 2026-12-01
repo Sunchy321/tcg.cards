@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 
 import { announcementRuleId, type Config, type PrintRule } from '@tcg-cards/model/legality/config';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
-import { computeLegalityBatch, magicFormatFacts } from './bulk';
+import { computeCard } from '@tcg-cards/shared/legality/compute';
+import { computeLegalityBatch, hearthstoneFactsAtPatches, magicFormatFacts } from './bulk';
 
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
@@ -41,6 +42,77 @@ describe('batch legality calculation', () => {
       fallbackWarnings: [],
       comparison:       { covered: 0, missing: 1, same: 0, explained: [], unresolved: [] },
     });
+  });
+
+  test('uses terminal format facts consistently for an old card and a later release', () => {
+    const format = 'classic';
+    const formatConfig: Config = {
+      formats:      [format],
+      overallRules: [],
+      rules:        [{
+        id:      first,
+        slug:    'classic-card',
+        formats: [format],
+        cardIds: ['old-card'],
+        status:  'legal',
+        payload: { condition: { kind: 'compare', field: 'card.set', operator: 'eq', value: 'CLASSIC_SET' } },
+      }, {
+        id:      second,
+        slug:    'after-classic',
+        formats: [format],
+        cardIds: ['new-card'],
+        status:  'legal',
+        payload: {},
+      }],
+    };
+    const cards = [
+      {
+        cardId:              'old-card',
+        version:             '',
+        name:                'Old Card',
+        legalities:          {},
+        facts:               { set: 'CURRENT_SET', collectible: true },
+        formatFactsByFormat: hearthstoneFactsAtPatches('old-card', { [format]: 900 }, {}, [
+          { cardId: 'other-card', version: [900], set: 'WRONG_SET', collectible: false, rarity: null, releaseDate: null },
+          { cardId: 'old-card', version: [900], set: 'CLASSIC_SET', collectible: true, rarity: 'legendary', releaseDate: '2020-01-01' },
+          { cardId: 'old-card', version: [1000], set: 'CURRENT_SET', collectible: true, rarity: 'legendary', releaseDate: '2024-01-01' },
+        ]),
+        prints: [],
+      },
+      {
+        cardId:              'new-card',
+        version:             '',
+        name:                'New Card',
+        legalities:          {},
+        facts:               { set: 'CURRENT_SET', collectible: true },
+        formatFactsByFormat: hearthstoneFactsAtPatches('new-card', { [format]: 900 }, {}, [
+          { cardId: 'new-card', version: [1000], set: 'FUTURE_SET', collectible: true, rarity: 'legendary', releaseDate: '2024-01-01' },
+        ]),
+        prints: [],
+      },
+    ];
+    const batch = computeLegalityBatch({
+      game:             'hearthstone',
+      config:           formatConfig,
+      availableFormats: [format],
+      formatNames:      { [format]: 'Classic' },
+      formatFacts:      {},
+      cards,
+    });
+
+    expect(batch.cardChanges.map(({ cardId, legalities }) => ({ cardId, legalities }))).toEqual([
+      { cardId: 'old-card', legalities: { [format]: 'legal' } },
+      { cardId: 'new-card', legalities: { [format]: 'unavailable' } },
+    ]);
+    for (const card of cards) {
+      const currentFacts = { card: card.facts, prints: [] };
+      const change = batch.cardChanges.find(item => item.cardId === card.cardId);
+      if (!change) {
+        throw new Error(`Expected a result for ${card.cardId}`);
+      }
+      expect(computeCard('hearthstone', card.cardId, formatConfig, [format], currentFacts, currentFormat => card.formatFactsByFormat?.[currentFormat] ?? currentFacts).legalities)
+        .toEqual(change.legalities);
+    }
   });
 
   test('writes announcement points and updates cards whose points changed', () => {

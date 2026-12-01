@@ -69,12 +69,13 @@ export const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion
 
 /** A card's registered facts and the print facts evaluated with it. */
 export type Facts = {
-  card:             Record<string, string | string[] | number | boolean | null>;
-  prints:           Array<Record<string, string | string[] | number | boolean | null>>;
-  today?:           string;
-  formatSets?:      Record<string, string[] | null>;
-  formatBanlist?:   Record<string, Record<string, string>>;
-  formatBanGroups?: Record<string, Record<string, string>>;
-  formatStatuses?:  Record<string, string>;
-  pennyCardIds?:    ReadonlySet<string>;
+  card:              Record<string, string | string[] | number | boolean | null>;
+  prints:            Array<Record<string, string | string[] | number | boolean | null>>;
+  today?:            string;
+  formatSets?:       Record<string, string[] | null>;
+  formatBanlist?:    Record<string, Record<string, string>>;
+  formatBanGroups?:  Record<string, Record<string, string>>;
+  formatCardExists?: Record<string, boolean>;
+  formatStatuses?:   Record<string, string>;
+  pennyCardIds?:     ReadonlySet<string>;
 };
