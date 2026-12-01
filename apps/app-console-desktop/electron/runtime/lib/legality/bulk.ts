@@ -64,12 +64,16 @@ export type FormatFacts = Pick<Facts, 'formatSets' | 'formatBanlist' | 'formatBa
 export function magicFormatFacts(rows: {
   formatId: string;
   sets:     string[] | null;
-  banlist:  { cardId: string, status: string, group: string | null }[];
+  banlist:  { cardId: string, status: string, score: number | null, group: string | null }[];
 }[]): FormatFacts {
   return {
     formatSets:    Object.fromEntries(rows.map(row => [row.formatId, row.sets])),
     formatBanlist: Object.fromEntries(rows.map(row => [
-      row.formatId, Object.fromEntries(row.banlist.map(item => [item.cardId, item.status])),
+      row.formatId,
+      Object.fromEntries(row.banlist.map(item => [
+        item.cardId,
+        item.status === 'score' && item.score != null ? `score-${item.score}` : item.status,
+      ])),
     ])),
     formatBanGroups: Object.fromEntries(rows.map(row => [
       row.formatId, Object.fromEntries(row.banlist.flatMap(item => item.status === 'banned' && item.group != null ? [[item.cardId, item.group]] : [])),

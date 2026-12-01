@@ -1,4 +1,5 @@
 import { comparisonExceptionList, type ComparisonCard, type ComparisonException, type ComparisonFormat, type ComparisonReport, type ParsedComparisonException } from '@tcg-cards/model/legality/comparison';
+import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
 import { evaluateCondition, validateCondition } from './condition';
 import { assertUniqueRuleSlugs } from './slug';
 
@@ -39,15 +40,16 @@ export function compareCardLegalities(
   const facts = { ...card.facts, card: { ...card.facts.card, id: card.cardId } };
 
   for (const format of formats) {
-    const computedStatus = typeof card.computed === 'string' ? card.computed : card.computed[format.formatId];
+    const computedValue = typeof card.computed === 'string' ? card.computed : card.computed[format.formatId];
     const sourceStatus = card.scryfall?.[format.formatId];
 
-    if (computedStatus == null || sourceStatus == null) {
+    if (computedValue == null || sourceStatus == null) {
       report.missing += 1;
       continue;
     }
 
     report.covered += 1;
+    const computedStatus = legalityStatus(computedValue);
     // Scryfall uses restricted for commander-only bans in these formats.
     const hasCommanderRestrictions = format.formatId === 'duelcommander' || format.formatId === 'tiny-leader-reborn';
     const comparableStatus = hasCommanderRestrictions && sourceStatus === 'restricted'

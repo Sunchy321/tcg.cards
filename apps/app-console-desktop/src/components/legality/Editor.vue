@@ -671,6 +671,7 @@ import type { AnnouncementRule, Config, Game, OverallRule, Rule } from '@tcg-car
 import { scryfallStatus } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonDifference, ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
+import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
 import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
 import type { TaskPageSnapshot, TaskRunStatus } from '@tcg-cards/model/task';
 
@@ -969,7 +970,7 @@ function toggleConditionEditor(id: string) {
 
 /** Returns the product label for one status. */
 function statusName(status: string) {
-  return labels[status] ?? status;
+  return labels[legalityStatus(status)] ?? status;
 }
 
 /** Describes the configured rule or default that produced one preview status. */

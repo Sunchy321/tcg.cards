@@ -1,4 +1,5 @@
 import type { Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
+import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
 import { parseConfig, parsePrintRules } from './config';
 import { evaluateCondition, formatStatusReferences } from './condition';
 import type { Facts } from '@tcg-cards/model/legality/condition';
@@ -150,26 +151,28 @@ function computeCardValidated(
         && (!rule.payload.condition || evaluateCondition(rule.payload.condition, formatCardFacts, undefined, format));
     });
 
+    let status: string;
     if (!match) {
-      formatStatuses[format] = 'unavailable';
+      status = 'unavailable';
       fallbackFormats.push(format);
       if (ruleMatchTrace != null) {
         ruleMatchTrace.formats[format] = { source: 'default', slug: 'default' };
       }
     } else if ('kind' in match) {
-      formatStatuses[format] = facts.formatBanlist![format]![cardId]!;
+      status = facts.formatBanlist![format]![cardId]!;
       if (ruleMatchTrace != null) {
         ruleMatchTrace.formats[format] = { source: 'announcement', slug: match.slug };
       }
     } else {
-      formatStatuses[format] = match.status;
+      status = match.status;
       if (ruleMatchTrace != null) {
         ruleMatchTrace.formats[format] = { source: 'format', slug: match.slug };
       }
     }
 
     calculating.delete(format);
-    legalities[format] = formatStatuses[format]!;
+    legalities[format] = status;
+    formatStatuses[format] = game === 'magic' ? legalityStatus(status) : status;
     return formatStatuses[format]!;
   };
 

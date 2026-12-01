@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { Config, PrintRule } from '@tcg-cards/model/legality/config';
+import { announcementRuleId, type Config, type PrintRule } from '@tcg-cards/model/legality/config';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
-import { computeLegalityBatch } from './bulk';
+import { computeLegalityBatch, magicFormatFacts } from './bulk';
 
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
@@ -41,6 +41,59 @@ describe('batch legality calculation', () => {
       fallbackWarnings: [],
       comparison:       { covered: 0, missing: 1, same: 0, explained: [], unresolved: [] },
     });
+  });
+
+  test('writes announcement points and updates cards whose points changed', () => {
+    const formats = ['canadianhighlander', 'standard'];
+    const banlist = [
+      { cardId: 'card-a', status: 'score', score: 4, group: null },
+      { cardId: 'card-b', status: 'score', score: null, group: null },
+      { cardId: 'card-c', status: 'score', score: 2, group: null },
+    ];
+    const result = computeLegalityBatch({
+      game:   'magic',
+      config: {
+        formats,
+        overallRules: [],
+        rules:        [
+          { id: first, slug: 'override-card-c', formats: ['canadianhighlander'], cardIds: ['card-c'], status: 'banned', payload: {} },
+          { id: announcementRuleId, slug: 'announcement', kind: 'announcement' },
+          {
+            id:      second,
+            slug:    'scored-card',
+            formats: ['standard'],
+            cardIds: [],
+            status:  'legal',
+            payload: { condition: { kind: 'formatStatus', format: 'canadianhighlander', status: 'score' } },
+          },
+        ],
+      },
+      availableFormats:     formats,
+      formatNames,
+      formatFacts:          magicFormatFacts([{ formatId: 'canadianhighlander', sets: null, banlist }]),
+      comparisonExceptions: [{ id: first, slug: 'scored-is-legal', computedStatus: 'score', scryfallStatus: 'legal', payload: {} }],
+      cards:                [
+        {
+          cardId:             'card-a',
+          version:            '',
+          name:               'Card A',
+          legalities:         { canadianhighlander: 'score-3', standard: 'legal' },
+          scryfallLegalities: { canadianhighlander: 'legal' },
+          facts:              {},
+          prints:             [],
+        },
+        { cardId: 'card-b', version: '', name: 'Card B', legalities: {}, facts: {}, prints: [] },
+        { cardId: 'card-c', version: '', name: 'Card C', legalities: {}, facts: {}, prints: [] },
+      ],
+    });
+
+    expect(result.cardChanges).toEqual([
+      { cardId: 'card-a', version: '', legalities: { canadianhighlander: 'score-4', standard: 'legal' } },
+      { cardId: 'card-b', version: '', legalities: { canadianhighlander: 'score', standard: 'legal' } },
+      { cardId: 'card-c', version: '', legalities: { canadianhighlander: 'banned', standard: 'unavailable' } },
+    ]);
+    expect(result.comparison.explained).toMatchObject([{ cardId: 'card-a', computedStatus: 'score' }]);
+    expect(result.comparison.unresolved).toEqual([]);
   });
 
   test('records each unmatched card and format as a warning', () => {
