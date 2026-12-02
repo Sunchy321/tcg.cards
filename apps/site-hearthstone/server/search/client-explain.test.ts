@@ -33,6 +33,13 @@ test('explains the new boolean commands and their negation in product language',
   expect(explain.explain('-elite:true', (key, args) => translateFrom(zhs, key, args))).toEqual({ type: 'result', text: '非精英卡牌' });
 });
 
+test('explains the default format status as legal and honors negation', () => {
+  const i18n = searchExplainI18n(en, 'en');
+
+  expect(explain.explain('format:classic', i18n)).toEqual({ type: 'result', text: 'status is Legal in Classic' });
+  expect(explain.explain('format!:classic', i18n)).toEqual({ type: 'result', text: 'status is not Legal in Classic' });
+});
+
 test('recognizes the cooldown command with its localized field caption', () => {
   const result = explain.explain('cooldown>=2', (key, args) => translateFrom(zhs, key, args));
   expect(result.type).toBe('result');

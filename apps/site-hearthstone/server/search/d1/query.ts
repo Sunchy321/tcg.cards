@@ -3,7 +3,7 @@ import type { TextCondition } from '#search/regex';
 import { and, eq, exists, gt, gte, inArray, isNotNull, lt, lte, ne, not, or, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
-import { classes, locale, race, rarity, spellSchool, types } from '@tcg-cards/model/hearthstone/schema/basic';
+import { classes, formats, locale, race, rarity, spellSchool, types } from '@tcg-cards/model/hearthstone/schema/basic';
 import type { Locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { mercenaryFaction, mercenaryRole, rune } from '@tcg-cards/model/hearthstone/schema/entity';
 import { TAG_ID } from '@tcg-cards/model/hearthstone/constant/tag';
@@ -24,6 +24,7 @@ import type {
 } from '#search/logical';
 import { describeLogicalCommand } from '#search/command/semantics';
 import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
+import { parseFormatFilter } from '../../../shared/search/format-filter';
 import { matchesHearthstoneText, normalizeHearthstoneQuery } from '../../../shared/search/game-text';
 import type { CommonServerCommand } from '#search/server/command';
 import * as commands from '../command-list';
@@ -411,6 +412,9 @@ function findNodeGap(query: LogicalQuery, lang: Locale): CapabilityGap | null {
   if (id === 'ambit' && !['primary', 'additional', 'full'].includes(command.value.toLowerCase())) {
     return gap('The ambit value requires the original validator.');
   }
+  if (id === 'format' && !formats.includes(parseFormatFilter(command.value).format)) {
+    return gap('Overall legality is expanded only for formats in the snapshot catalog.');
+  }
   return null;
 }
 
@@ -511,7 +515,7 @@ function compileCommand(command: ResolvedCommand, db: SearchDrizzle, lang: Local
     );
   }
   case 'format': {
-    const [format, status] = value.split('=');
+    const { format, status } = parseFormatFilter(value);
     // A scalar subquery returns NULL for a missing format, preserving PG NOT semantics.
     const stored = sql`(${db
       .select({ status: SearchCardLegality.status })
@@ -519,11 +523,10 @@ function compileCommand(command: ResolvedCommand, db: SearchDrizzle, lang: Local
       .where(
         and(
           eq(SearchCardLegality.cardId, SearchCard.cardId),
-          eq(SearchCardLegality.format, format!),
+          eq(SearchCardLegality.format, format),
         ),
       )})`;
-    const match
-      = status == null ? inArray(stored, ['derived', 'legal', 'minor']) : eq(stored, status);
+    const match = eq(stored, status);
     return negated ? not(match) : match;
   }
   default:

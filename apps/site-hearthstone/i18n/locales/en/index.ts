@@ -337,7 +337,6 @@ export default {
         'order':                    'order by {value}',
         'order-ascending':          'order by {value} ascending',
         'order-descending':         'order by {value} descending',
-        'format-available':         'available in {format}',
         'format-with-status':       'status is {status} in {format}',
         'format-with-status-not':   'status is not {status} in {format}',
         'collectible':              'showing {value} cards',

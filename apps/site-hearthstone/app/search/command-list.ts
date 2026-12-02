@@ -6,6 +6,7 @@ import { defaultTranslate } from '#search/client/translate';
 import * as builtin from '#search/client/command/builtin';
 
 import { model } from '#model/hearthstone/search';
+import { parseFormatFilter } from '../../shared/search/format-filter';
 
 const cc = create
   .with(model)
@@ -172,21 +173,12 @@ export const format = cc
   .commands.format
   .explain((args, i18n) => {
     const { value, qualifier } = args;
+    const { format, status } = parseFormatFilter(String(value));
+    const formatText = i18n(`#.format.${format}`) ?? format;
+    const statusText = i18n(`#.legality.${status}`) ?? status;
 
-    if (typeof value === 'string' && value.includes('=')) {
-      const [fmt, status] = value.split('=');
-      const formatText = i18n(`#.format.${fmt}`) ?? fmt;
-      const statusText = i18n(`#.legality.${status}`) ?? status;
-
-      if (!qualifier.includes('!')) {
-        return i18n('$.full-command.format-with-status', { format: formatText, status: statusText });
-      }
-
-      return i18n('$.full-command.format-with-status-not', { format: formatText, status: statusText });
-    }
-
-    const formatText = i18n(`#.format.${value}`) ?? value;
-    return i18n('$.full-command.format-available', { format: formatText });
+    const key = qualifier.includes('!') ? 'format-with-status-not' : 'format-with-status';
+    return i18n(`$.full-command.${key}`, { format: formatText, status: statusText });
   });
 
 export const order = cc

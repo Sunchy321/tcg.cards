@@ -635,11 +635,23 @@ const copyHash = async (label: string, hash: string) => {
   }
 };
 
-const legalityEntries = computed(() =>
-  typeof data.value?.legalities === 'string'
-    ? [['all-formats', data.value.legalities] as const]
-    : Object.entries(data.value?.legalities ?? {}),
+const { data: endedFormats } = await useAsyncData(
+  'hearthstone-ended-formats',
+  () => $orpc.hearthstone.format.ended(),
 );
+
+const legalityEntries = computed(() => {
+  const legalities = data.value?.legalities;
+  if (typeof legalities === 'string') {
+    return [['all-formats', legalities] as const];
+  }
+  if (legalities == null || endedFormats.value == null) {
+    return [];
+  }
+
+  const ended = new Set(endedFormats.value);
+  return Object.entries(legalities).filter(([format]) => !ended.has(format));
+});
 const bannedLegalities = new Set(['banned', 'banned_in_card_pool', 'banned_in_deck']);
 
 /** Applies the shared emphasis colors to legal and banned card rows. */

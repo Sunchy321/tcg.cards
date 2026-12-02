@@ -106,7 +106,8 @@ describe('hearthstone search semantics', () => {
     expect(query.sql).toContain('jsonb_typeof("latest_card_entity_view"."legalities") = \'string\'');
     expect(query.sql).toContain('#>>');
     expect(query.sql).toContain('->>');
-    expect(query.params).toContain('standard');
+    expect(query.params).toEqual(['standard', 'legal']);
+    expect(compile('format:"classic=derived"').params).toEqual(['classic', 'derived']);
   });
 
   test('bare | in a value means or', () => {

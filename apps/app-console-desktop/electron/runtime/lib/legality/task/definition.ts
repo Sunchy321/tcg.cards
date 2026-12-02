@@ -5,6 +5,8 @@ import type { Game } from '@tcg-cards/model/legality/config';
 import { poolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import { missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 
+import { getLocalDb } from '../../hearthstone/hsdata-local-db';
+import { rebuildHearthstoneSearchData } from '../../hearthstone/search-data';
 import {
   finishLegalityRun,
   prepareLegalityRun,
@@ -93,9 +95,13 @@ function createLegalityTask(game: Game, taskType: string) {
       const next: BlockInput = { cursor: page.cursor };
       return page.done ? done(next) : next;
     })
-    .exit(({ ctx }) => {
+    .exit(async ({ ctx }) => {
       if (!ctx.run) {
         throw new Error('Availability task has no result');
+      }
+      if (game === 'hearthstone') {
+        // The local projection must reflect every page before the task reports success.
+        await rebuildHearthstoneSearchData(getLocalDb());
       }
       return finishLegalityRun(ctx.run);
     })

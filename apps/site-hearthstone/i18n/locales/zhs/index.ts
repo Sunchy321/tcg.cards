@@ -338,7 +338,6 @@ export default {
         'order':                    '按{value}排序',
         'order-ascending':          '按{value}升序排序',
         'order-descending':         '按{value}降序排序',
-        'format-available':         '在{format}模式中可用',
         'format-with-status':       '在{format}模式中的状态为{status}',
         'format-with-status-not':   '在{format}模式中的状态不为{status}',
         'collectible':              '显示{value}卡牌',

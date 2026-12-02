@@ -8,7 +8,7 @@ import { simplify } from '#search/parser/simplify';
 import { resolveQueryRequest } from '#search/server/logical';
 import type { CommonServerCommand } from '#search/server/command';
 import type { EssentialCardSearchItem } from '@tcg-cards/model/hearthstone/schema/search';
-import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
+import { formats, locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import type { Locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { setHearthstoneSearchDataset } from '../accelerated-adapter';
 import type { SearchOption } from '../action';
@@ -183,7 +183,10 @@ function insertFixture(
           database.exec(`INSERT INTO hearthstone_search_card_values VALUES (${literal(card.cardId)}, ${literal(field)}, ${position}, ${literal(value)})`);
         }
       }
-      for (const [format, status] of Object.entries(legalities)) {
+      const entries = typeof legalities === 'string'
+        ? formats.map(format => [format, legalities] as const)
+        : Object.entries(legalities);
+      for (const [format, status] of entries) {
         database.exec(`INSERT INTO hearthstone_search_card_legalities VALUES (${literal(card.cardId)}, ${literal(format)}, ${literal(status)})`);
       }
     }
@@ -385,6 +388,32 @@ describe('Hearthstone D1 essential search', () => {
     expect((await search('-in-tavern:false')).result.map(row => row.cardId)).toEqual(['B']);
     expect((await search('cost>=4 -attack:4')).result).toHaveLength(0);
   });
+  test('defaults to legal and searches exact statuses in ended formats for both legality shapes', async () => {
+    load([
+      card('A', { legalities: { classic: 'legal' } }),
+      card('B', { legalities: { classic: 'derived' } }),
+      card('C', { legalities: 'legal' }),
+      card('D', { legalities: 'minor' }),
+      card('E', { legalities: {} }),
+      card('F', { legalities: { classic: 'minor' } }),
+      card('G', { legalities: 'derived' }),
+    ]);
+
+    for (const [dsl, ids] of [
+      ['format:classic', ['A', 'C']],
+      ['format:"classic=legal"', ['A', 'C']],
+      ['format:"classic=derived"', ['B', 'G']],
+      ['format:"classic=minor"', ['D', 'F']],
+      ['format!:classic', ['B', 'D', 'F', 'G']],
+    ] as const) {
+      expect((await search(dsl)).result.map(row => row.cardId)).toEqual([...ids]);
+    }
+  });
+
+  test('leaves formats outside the snapshot catalog to PostgreSQL', () => {
+    expect(reader.plan(request('format:"custom=legal"')).type).toBe('original');
+  });
+
   test('uses body trigram candidates and exact literals without combining sources', async () => {
     load([
       card('A', {

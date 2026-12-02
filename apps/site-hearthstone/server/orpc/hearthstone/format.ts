@@ -1,6 +1,6 @@
 import { os } from '@orpc/server';
 import { z } from 'zod';
-import { eq } from 'drizzle-orm';
+import { eq, lte } from 'drizzle-orm';
 
 import { db } from '#db/db';
 import { Format } from '#schema/shared/hearthstone';
@@ -28,10 +28,31 @@ const get = os
     return row ?? null;
   });
 
+/** Lists formats whose end date has arrived, using the same UTC day as the calculation. */
+const ended = os
+  .output(z.array(z.string()))
+  .handler(async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const rows = await db
+      .select({ formatId: Format.formatId })
+      .from(Format)
+      .where(lte(Format.deathdate, today))
+      .catch(error => {
+        if (isMissingTable(error)) {
+          return [];
+        }
+        throw error;
+      });
+
+    return rows.map(row => row.formatId);
+  });
+
 export const formatTrpc = {
   get,
+  ended,
 };
 
+/** Recognizes older databases without the format table. */
 function isMissingTable(error: unknown): boolean {
   if (typeof error !== 'object' || error == null) return false;
   if ('code' in error && error.code === '42P01') return true;

@@ -15,6 +15,7 @@ import { BaseEntityLocalization, LatestCardEntityView } from '#schema/shared/hea
 import { TAG_SLUG, TAG_ID } from '#model/hearthstone/constant/tag';
 import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
 import { pgRegexSource } from '#search/regex';
+import { parseFormatFilter } from '../../shared/search/format-filter';
 import {
   hasHearthstoneRawCardTermTextFallback,
   resolveHearthstoneRawCardTerm,
@@ -509,31 +510,15 @@ export const change = cs
 export const format = cs
   .commands.format
   .handler(({ value, qualifier }, { table }) => {
-    /** Reads the overall value for every format and otherwise selects its map entry. */
-    const stored = (format: string) => sql`CASE
+    const { format, status } = parseFormatFilter(value);
+
+    // An overall status applies to every format, including ended formats.
+    const stored = sql`CASE
       WHEN jsonb_typeof(${table.legalities}) = 'string' THEN ${table.legalities} #>> '{}'
       ELSE ${table.legalities} ->> ${format}
     END`;
-
-    if (value.includes('=')) {
-      const [formatName, status] = value.split('=');
-
-      if (formatName == null || status == null) {
-        throw new QueryError({ type: 'invalid-query' });
-      }
-
-      if (!qualifier.includes('!')) {
-        return eq(stored(formatName), status);
-      }
-
-      return not(eq(stored(formatName), status));
-    }
-
-    if (!qualifier.includes('!')) {
-      return inArray(stored(value), ['derived', 'legal', 'minor']);
-    }
-
-    return notInArray(stored(value), ['derived', 'legal', 'minor']);
+    const match = eq(stored, status);
+    return qualifier.includes('!') ? not(match) : match;
   });
 
 export const order = cs
