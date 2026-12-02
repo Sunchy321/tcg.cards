@@ -271,6 +271,9 @@ export async function processLegalityPage(run: LegalityRun, cursor: LegalityCurs
   }
 
   const calculation = run.calculator(cards);
+  if (run.game === 'hearthstone') {
+    await resolveHearthstoneReportNames(database, run, calculation);
+  }
   const changed = run.game === 'magic'
     ? await writeMagicChanges(database, run, calculation)
     : await writeHearthstoneChanges(database, run, calculation);
@@ -507,22 +510,6 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
     .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
     .where(inArray(HearthstoneEntity.cardId, cardIds));
 
-  trackQuery(run);
-  const names = await database.select({
-    cardId: LatestCardEntityView.cardId,
-    lang:   LatestCardEntityView.lang,
-    name:   sql<string>`${LatestCardEntityView.localization.name}`,
-  }).from(LatestCardEntityView)
-    .where(inArray(LatestCardEntityView.cardId, cardIds))
-    .orderBy(asc(LatestCardEntityView.cardId), asc(LatestCardEntityView.lang));
-
-  const namesByCard = new Map<string, { lang: string, name: string }>();
-  for (const item of names) {
-    const current = namesByCard.get(item.cardId);
-    if (item.lang === 'zhs' || (!current || (current.lang !== 'zhs' && item.lang === 'en'))) {
-      namesByCard.set(item.cardId, { lang: item.lang, name: item.name });
-    }
-  }
   const entitiesByCard = groupBy(entities, entity => entity.cardId);
   const comparisonBuilds = [...new Set(run.hearthstoneComparisonBuilds.values())]
     .filter((build): build is number => build != null);
@@ -557,7 +544,7 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
     return {
       cardId:                card.cardId,
       version:               '',
-      name:                  namesByCard.get(card.cardId)?.name ?? card.cardId,
+      name:                  card.cardId,
       legalities:            card.legalities,
       facts:                 attachedFacts.facts.card,
       classificationPoolIds: attachedFacts.facts.classificationPoolIds,
@@ -581,6 +568,39 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
       })),
     };
   });
+}
+
+/** Resolves names only for cards that appear in warnings or direct pool differences. */
+async function resolveHearthstoneReportNames(database: LocalDb, run: LegalityRun, calculation: BatchCalculation) {
+  const entries = [
+    ...calculation.fallbackWarnings,
+    ...(calculation.hearthstoneComparison?.explained ?? []),
+    ...(calculation.hearthstoneComparison?.unresolved ?? []),
+  ];
+  if (entries.length === 0) {
+    return;
+  }
+
+  const cardIds = [...new Set(entries.map(entry => entry.cardId))];
+  trackQuery(run);
+  const names = await database.select({
+    cardId: LatestCardEntityView.cardId,
+    lang:   LatestCardEntityView.lang,
+    name:   sql<string>`${LatestCardEntityView.localization.name}`,
+  }).from(LatestCardEntityView)
+    .where(inArray(LatestCardEntityView.cardId, cardIds))
+    .orderBy(asc(LatestCardEntityView.cardId), asc(LatestCardEntityView.lang));
+
+  const namesByCard = new Map<string, { lang: string, name: string }>();
+  for (const item of names) {
+    const current = namesByCard.get(item.cardId);
+    if (item.lang === 'zhs' || (!current || (current.lang !== 'zhs' && item.lang === 'en'))) {
+      namesByCard.set(item.cardId, { lang: item.lang, name: item.name });
+    }
+  }
+  for (const entry of entries) {
+    entry.cardName = namesByCard.get(entry.cardId)?.name ?? entry.cardId;
+  }
 }
 
 /** Groups database rows by a stable key. */
