@@ -52,6 +52,7 @@ const output = z.strictObject({
   elapsedMs:        z.number().int().nonnegative(),
   databaseCalls:    z.number().int().nonnegative(),
   fallbackWarnings: z.array(fallbackWarning),
+  unusedMechanics:  z.array(z.string()).optional(),
   comparison,
   pennyList,
 });

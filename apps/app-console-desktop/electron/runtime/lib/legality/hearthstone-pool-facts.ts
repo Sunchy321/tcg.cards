@@ -1,48 +1,94 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 
 import { ExtractedCard, ExtractedCardTag, LegalityClassificationPoolMember } from '@tcg-cards/db/schema/local/hearthstone';
 import { Tag } from '@tcg-cards/db/schema/shared/hearthstone/tag';
 
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
 
-const battlegroundsTagNames = ['IS_BACON_POOL_SPELL', 'BACON_HERO_CAN_BE_DRAFTED'] as const;
+const trinketPoolTagName = 'BACON_TRINKET';
+const battlegroundsTagFields = new Map<string, keyof BattlegroundsMarkers>([
+  ['IS_BACON_POOL_SPELL', 'battlegroundsTavernSpell'],
+  ['BACON_HERO_CAN_BE_DRAFTED', 'battlegroundsHeroDraftable'],
+  [trinketPoolTagName, 'battlegroundsTrinketInPool'],
+]);
+
+// The client uses a separate unnamed tag for Battlegrounds Dark Gifts.
+const battlegroundsDarkGiftTagId = 4855;
+
+const noBattlegroundsMarkers = {
+  battlegroundsTavernSpell:   false,
+  battlegroundsHeroDraftable: false,
+  battlegroundsTrinketInPool: false,
+  battlegroundsDarkGift:      false,
+};
+
+/** Boolean import markers for one card in one Battlegrounds patch. */
+type BattlegroundsMarkers = typeof noBattlegroundsMarkers;
 
 /** One imported raw tag used to identify a Battlegrounds client pool. */
 export type BattlegroundsPoolTagRow = {
-  cardId:   string;
-  tagName:  string | null;
-  tagValue: number;
+  cardId:         string;
+  tagName:        string | null;
+  tagId?:         number;
+  tagValue:       number;
+  isReferenceTag: boolean;
 };
 
-/** Direct Battlegrounds client markers and current manual-list membership for one card. */
-export type HearthstonePoolCardFact = {
-  battlegroundsTavernSpell:   boolean;
-  battlegroundsHeroDraftable: boolean;
-  classificationPoolIds:      ReadonlySet<string>;
+/** Battlegrounds client markers and current manual-list membership for one card. */
+export type HearthstonePoolCardFact = BattlegroundsMarkers & {
+  classificationPoolIds: ReadonlySet<string>;
 };
 
 /** Normalizes imported tag rows into boolean rule fields, defaulting absent markers to false. */
 export function battlegroundsPoolFacts(
   rows: BattlegroundsPoolTagRow[],
   cardIds: Iterable<string> = [],
-): Record<string, Pick<HearthstonePoolCardFact, 'battlegroundsTavernSpell' | 'battlegroundsHeroDraftable'>> {
-  const factsByCard = Object.fromEntries([...new Set(cardIds)].map(cardId => [cardId, {
-    battlegroundsTavernSpell:   false,
-    battlegroundsHeroDraftable: false,
-  }])) as Record<string, Pick<HearthstonePoolCardFact, 'battlegroundsTavernSpell' | 'battlegroundsHeroDraftable'>>;
+): Record<string, BattlegroundsMarkers> {
+  const factsByCard = Object.fromEntries([...new Set(cardIds)].map(cardId => [cardId, { ...noBattlegroundsMarkers }]));
 
   for (const row of rows) {
-    if (row.tagName !== battlegroundsTagNames[0] && row.tagName !== battlegroundsTagNames[1]) {
+    // Selection placeholders can reference a pool tag without belonging to that pool.
+    if (row.isReferenceTag) {
       continue;
     }
-    const facts = factsByCard[row.cardId] ??= { battlegroundsTavernSpell: false, battlegroundsHeroDraftable: false };
-    if (row.tagName === battlegroundsTagNames[0]) {
-      facts.battlegroundsTavernSpell = row.tagValue === 1;
-    } else {
-      facts.battlegroundsHeroDraftable = row.tagValue === 1;
+    const field = row.tagId === battlegroundsDarkGiftTagId
+      ? 'battlegroundsDarkGift'
+      : battlegroundsTagFields.get(row.tagName ?? '');
+    if (field == null) {
+      continue;
     }
+    const facts = factsByCard[row.cardId] ??= { ...noBattlegroundsMarkers };
+    facts[field] = row.tagValue === 1;
   }
   return factsByCard;
+}
+
+/** Collects unique trinkets using the same marker interpretation as card calculations. */
+export function trinketPoolMemberIds(rows: BattlegroundsPoolTagRow[]): string[] {
+  return Object.entries(battlegroundsPoolFacts(rows))
+    .filter(([, facts]) => facts.battlegroundsTrinketInPool)
+    .map(([cardId]) => cardId)
+    .sort();
+}
+
+/** Reads a filtered set of client tags from one imported build. */
+function readBattlegroundsPoolTags(db: LocalDb, buildNumber: number, filter: SQL | undefined) {
+  return db.select({
+    cardId:         ExtractedCard.cardId,
+    tagName:        Tag.rawName,
+    tagId:          ExtractedCardTag.tagId,
+    tagValue:       ExtractedCardTag.tagValue,
+    isReferenceTag: ExtractedCardTag.isReferenceTag,
+  }).from(ExtractedCardTag)
+    .innerJoin(ExtractedCard, eq(ExtractedCard.id, ExtractedCardTag.snapshotId))
+    .innerJoin(Tag, eq(Tag.enumId, ExtractedCardTag.tagId))
+    .where(and(sql`${ExtractedCard.buildNumbers} @> ARRAY[${buildNumber}]::integer[]`, filter));
+}
+
+/** Loads the complete trinket list for the supplied build. */
+export async function loadTrinketPoolMemberIds(db: LocalDb, buildNumber: number): Promise<string[]> {
+  const rows = await readBattlegroundsPoolTags(db, buildNumber, eq(Tag.rawName, trinketPoolTagName));
+  return trinketPoolMemberIds(rows);
 }
 
 /** Loads current list membership and one selected patch's Battlegrounds markers for a card batch. */
@@ -59,18 +105,10 @@ export async function loadHearthstonePoolFacts(
   let tagRows: BattlegroundsPoolTagRow[] = [];
   if (buildNumber != null) {
     onQuery?.();
-    tagRows = await db.select({
-      cardId:   ExtractedCard.cardId,
-      tagName:  Tag.rawName,
-      tagValue: ExtractedCardTag.tagValue,
-    }).from(ExtractedCardTag)
-      .innerJoin(ExtractedCard, eq(ExtractedCard.id, ExtractedCardTag.snapshotId))
-      .innerJoin(Tag, eq(Tag.enumId, ExtractedCardTag.tagId))
-      .where(and(
-        inArray(ExtractedCard.cardId, cardIds),
-        sql`${ExtractedCard.buildNumbers} @> ARRAY[${buildNumber}]::integer[]`,
-        inArray(Tag.rawName, [...battlegroundsTagNames]),
-      ));
+    tagRows = await readBattlegroundsPoolTags(db, buildNumber, and(
+      inArray(ExtractedCard.cardId, cardIds),
+      or(inArray(Tag.rawName, [...battlegroundsTagFields.keys()]), eq(ExtractedCardTag.tagId, battlegroundsDarkGiftTagId)),
+    ));
   }
 
   const directFacts = battlegroundsPoolFacts(tagRows, cardIds);

@@ -109,6 +109,13 @@
           title="Penny 名单"
           :description="`本次使用 ${bulkReport.pennyList.fileName}，有 ${bulkReport.pennyList.unmatchedCount.toLocaleString()} 个名称未匹配。`"
         />
+        <UAlert
+          v-if="bulkReport.unusedMechanics?.length"
+          color="warning"
+          variant="soft"
+          title="有战棋机制已开启，但尚未配置可用性规则"
+          :description="unusedMechanicsDescription(bulkReport.unusedMechanics)"
+        />
 
         <div v-if="hasBulkReportItems" class="grid gap-3 border-t border-default pt-4 sm:grid-cols-2 xl:grid-cols-3">
           <UFormField label="赛制">
@@ -342,7 +349,7 @@
                     </div>
 
                     <USelect
-                      v-if="item.kind !== 'announcement'"
+                      v-if="item.kind === 'overall' || item.kind === 'format'"
                       v-model="item.rule.status"
                       :items="statusOptions"
                       value-key="value"
@@ -352,7 +359,7 @@
                     />
                   </div>
 
-                  <div v-if="item.kind !== 'announcement' && editingConditions.has(item.rule.id)" class="space-y-2 border-t border-default/70 pt-3">
+                  <div v-if="(item.kind === 'overall' || item.kind === 'format') && editingConditions.has(item.rule.id)" class="space-y-2 border-t border-default/70 pt-3">
                     <p class="text-sm leading-6 text-highlighted">{{ conditionDescription(item.rule.payload.condition) }}</p>
                     <div class="flex justify-end">
                       <UButton
@@ -373,7 +380,8 @@
                       :format-allowed="item.kind === 'format'"
                       :format-status-allowed="item.kind === 'format'"
                       :penny-list-allowed="item.kind === 'format' && item.rule.formats.length === 1 && item.rule.formats[0] === 'penny'"
-                      :classification-pools="classificationPools"
+                      :classification-pools="ruleClassificationPools"
+                      :mechanic-allowed="game === 'hearthstone' && item.kind === 'format' && (item.rule.formats.length === 0 || item.rule.formats.includes('battlegrounds'))"
                       :formats="item.kind === 'format' ? dependencyFormats(item.rule) : []"
                       :statuses="statusOptions"
                       :search="search"
@@ -383,7 +391,7 @@
                   </div>
                 </div>
                 <UButton
-                  v-if="item.kind !== 'announcement'"
+                  v-if="item.kind === 'overall' || item.kind === 'format'"
                   icon="i-lucide-trash-2"
                   :aria-label="item.kind === 'overall' ? '删除整体规则' : '删除赛制规则'"
                   color="error"
@@ -631,6 +639,13 @@
               title="Penny 名单"
               :description="`本次使用 ${result.pennyList.fileName}，有 ${result.pennyList.unmatchedCount.toLocaleString()} 个名称未匹配。`"
             />
+            <UAlert
+              v-if="result.unusedMechanics?.length"
+              color="warning"
+              variant="soft"
+              title="有战棋机制已开启，但尚未配置可用性规则"
+              :description="unusedMechanicsDescription(result.unusedMechanics)"
+            />
             <div v-if="typeof result.legalities === 'string'" class="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
               <span>卡牌状态</span>
               <span class="flex flex-wrap items-center justify-end gap-2">
@@ -692,7 +707,8 @@ import { VueDraggable, type MoveEvent } from 'vue-draggable-plus';
 import type { AnnouncementRule, Config, Game, OverallRule, Rule } from '@tcg-cards/model/legality/config';
 import { scryfallStatus } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonDifference, ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
-import { magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
+import { battlegroundsTrinketPool, magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
+import { battlegroundsMechanics } from '@tcg-cards/model/hearthstone/schema/announcement';
 import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
 import { classificationPoolMissingMessage } from '@tcg-cards/shared/legality/condition';
 import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
@@ -739,6 +755,7 @@ type BulkReport = {
   elapsedMs:        number;
   databaseCalls:    number;
   fallbackWarnings: BulkFallbackWarning[];
+  unusedMechanics?: string[];
   comparison?:      ComparisonReport;
   pennyList?:       { fileName: string, unmatchedCount: number } | null;
 };
@@ -779,6 +796,9 @@ const formats = ref<{ formatId: string, name: string }[]>([]);
 const statuses = ref<string[]>([]);
 const fields = ref<Field[]>([]);
 const classificationPools = ref<Array<{ id: string, name: string, cardIds: string[] }>>([]);
+const ruleClassificationPools = computed(() => props.game === 'hearthstone'
+  ? [...classificationPools.value, battlegroundsTrinketPool]
+  : classificationPools.value);
 const poolManagerOpen = ref(false);
 const editingConditions = ref(new Set<string>());
 const cardNames = ref<Record<string, string>>({});
@@ -810,11 +830,12 @@ const cardId = ref('');
 const previewing = ref(false);
 const previewError = ref('');
 const result = ref<{
-  legalities:      string | Record<string, string>;
-  fallbackFormats: string[];
-  ruleMatchTrace:  PreviewRuleMatchTrace;
-  pennyList?:      { fileName: string, unmatchedCount: number } | null;
-  prints:          PreviewPrint[];
+  legalities:       string | Record<string, string>;
+  fallbackFormats:  string[];
+  ruleMatchTrace:   PreviewRuleMatchTrace;
+  unusedMechanics?: string[];
+  pennyList?:       { fileName: string, unmatchedCount: number } | null;
+  prints:           PreviewPrint[];
 } | null>(null);
 const bulkReport = ref<BulkReport | null>(null);
 const bulkPanelVisible = ref(false);
@@ -933,6 +954,16 @@ function readableValue(field: string, value: string): string {
   return valueLabels[value] ?? value;
 }
 
+/** Describes unused mechanics with localized names and a count for other toggles. */
+function unusedMechanicsDescription(mechanics: string[]): string {
+  const names: string[] = battlegroundsMechanics.filter(option => mechanics.includes(option.value)).map(option => option.label);
+  const otherCount = mechanics.length - names.length;
+  if (otherCount > 0) {
+    names.push(`${otherCount} 项其他机制`);
+  }
+  return names.join('、');
+}
+
 /** Describes nested conditions in the same order they are evaluated. */
 function conditionDescription(node: Condition | undefined): string {
   if (!node) {
@@ -957,7 +988,11 @@ function conditionDescription(node: Condition | undefined): string {
     return '卡牌在 Penny 名单中';
   }
   if (node.kind === 'poolMember') {
-    return `卡牌属于名单“${poolMemberConditionLabel(node, classificationPools.value)}”`;
+    return `卡牌属于名单“${poolMemberConditionLabel(node, ruleClassificationPools.value)}”`;
+  }
+  if (node.kind === 'mechanicEnabled') {
+    const mechanic = battlegroundsMechanics.find(option => option.value === node.mechanic);
+    return `${mechanic?.label ?? '战棋机制'}已开启`;
   }
   const field = fields.value.find(item => item.id === node.field)?.label ?? '所选内容';
   const comparison = comparisonLabels[node.operator];
@@ -979,7 +1014,7 @@ function conditionCardIds(node: Condition | undefined): string[] {
   if (node.kind === 'not' || node.kind === 'anyPrint' || node.kind === 'allPrint') {
     return conditionCardIds(node.child);
   }
-  if (node.kind === 'formatStatus' || node.kind === 'poolMember' || node.kind === 'pennyList') {
+  if (node.kind !== 'compare') {
     return [];
   }
   return node.field === 'card.id' ? (Array.isArray(node.value) ? node.value : [node.value]).filter(Boolean) : [];
@@ -1447,7 +1482,7 @@ function removeOverallRule(id: string) {
 
 /** Opens a confirmation dialog for one rule. */
 function requestDelete(item: OrderedRule) {
-  if (item.kind === 'announcement') {
+  if (item.kind !== 'overall' && item.kind !== 'format') {
     return;
   }
   deleteTarget.value = { kind: item.kind, id: item.rule.id };

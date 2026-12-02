@@ -43,6 +43,13 @@ export const changeStatus = z.enum([
 export type GameChangeType = z.infer<typeof gameChangeType>;
 export type ChangeStatus = z.infer<typeof changeStatus>;
 
+/** Display names for Battlegrounds mechanics supported by the rule editor. */
+export const battlegroundsMechanics = [
+  { value: 'trinket', label: '饰品' },
+  { value: 'anomaly', label: '畸变' },
+  { value: 'dark-gift', label: '黑暗之赐' },
+] as const;
+
 /** Allowed statuses and the fallback status per change type (see game-change). */
 export const changeStatusByType: ChangeStatusByTypeMap<GameChangeType, ChangeStatus> = {
   card_update: {

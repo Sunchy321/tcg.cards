@@ -19,6 +19,7 @@ import {
 } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Game, PrintRule } from '@tcg-cards/model/legality/config';
 import { assertClassificationPoolsExist, conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
+import { parseConfig } from '@tcg-cards/shared/legality/config';
 import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
 
@@ -37,6 +38,7 @@ import {
   type FormatFacts,
 } from './bulk';
 import { loadHearthstoneLegalityHistory } from './hearthstone-history-data';
+import { unusedBattlegroundsMechanics } from './hearthstone-history';
 import { loadPennySnapshot } from './penny';
 import { maxCharacteristicManaValue } from './magic-mana-value';
 import { oldSchoolComparisonStatus } from './old-school-comparison';
@@ -66,6 +68,7 @@ export type LegalityRun = {
   cardsChanged:                number;
   printsChanged:               number;
   fallbackWarnings:            FallbackWarning[];
+  unusedMechanics?:            string[];
   comparison:                  ComparisonReport;
   pennyList:                   { fileName: string, unmatchedCount: number } | null;
   databaseCalls:               number;
@@ -89,6 +92,7 @@ export type LegalityReport = {
   elapsedMs:        number;
   databaseCalls:    number;
   fallbackWarnings: FallbackWarning[];
+  unusedMechanics?: string[];
   comparison:       ComparisonReport;
   pennyList?:       { fileName: string, unmatchedCount: number } | null;
 };
@@ -138,10 +142,12 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   const tracking = { onQuery: () => trackQuery(run) };
   const database = getLocalDb();
 
-  const [config, formats] = await Promise.all([
+  const [storedConfig, formats] = await Promise.all([
     readConfig(game, tracking),
     listFormats(game, tracking),
   ]);
+  const availableFormats = formats.map(format => format.formatId);
+  const config = parseConfig(storedConfig, game, availableFormats);
   run.formats = formats;
   if (game === 'hearthstone') {
     trackQuery(run);
@@ -194,6 +200,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   } else {
     const history = await loadHearthstoneLegalityHistory(database, selectedFormats, tracking);
     formatFacts = history.formatFacts;
+    run.unusedMechanics = unusedBattlegroundsMechanics(config, formatFacts.enabledMechanics);
     run.formatPatchByFormat = history.patchByFormat;
     run.latestImportedBuildNumber = history.latestImportedBuildNumber;
   }
@@ -211,7 +218,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   run.calculator = createLegalityBatchCalculator({
     game,
     config,
-    availableFormats:     formats.map(format => format.formatId),
+    availableFormats,
     formatNames:          Object.fromEntries(formats.map(format => [format.formatId, format.name])),
     formatFacts,
     printRules,
@@ -270,6 +277,7 @@ export function finishLegalityRun(run: LegalityRun): LegalityReport {
     elapsedMs:        Math.max(0, Math.round(performance.now() - run.startedAt)),
     databaseCalls:    run.databaseCalls,
     fallbackWarnings: run.fallbackWarnings,
+    unusedMechanics:  run.unusedMechanics,
     comparison:       run.comparison,
     pennyList:        run.pennyList,
   };

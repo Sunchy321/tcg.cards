@@ -1,6 +1,6 @@
 import type { Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
 import { createLegalityCalculator, type LegalityCalculatorOptions, type PrintLegalities } from '@tcg-cards/shared/legality/compute';
-import type { Facts } from '@tcg-cards/model/legality/condition';
+import { battlegroundsTrinketPool, type Facts } from '@tcg-cards/model/legality/condition';
 import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { compareCardLegalities, emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
 import type { HearthstonePoolCardFact } from './hearthstone-pool-facts';
@@ -61,7 +61,7 @@ export type BatchCalculation = {
 };
 
 /** Format facts shared by card preview and bulk calculation. */
-export type FormatFacts = Pick<Facts, 'formatSets' | 'formatBanlist' | 'formatBanGroups'>;
+export type FormatFacts = Pick<Facts, 'formatSets' | 'formatBanlist' | 'formatBanGroups' | 'enabledMechanics'>;
 
 /** Hearthstone entity fields retained for one imported patch. */
 export type HearthstoneEntityFact = {
@@ -100,25 +100,30 @@ export function hearthstoneFactsAtPatches(
   }));
 }
 
-/** Adds saved list membership and the current Battlegrounds markers to shared card facts. */
+/** Adds saved and patch-derived list membership alongside the Battlegrounds markers. */
 export function attachHearthstonePoolFacts(
   facts: Facts,
   formatFactsByFormat: Record<string, Facts>,
   poolFacts: HearthstonePoolCardFact,
 ): { facts: Facts, formatFactsByFormat: Record<string, Facts> } {
-  const sharedFacts: Facts = { ...facts, classificationPoolIds: poolFacts.classificationPoolIds };
-  const byFormat = Object.fromEntries(Object.entries(formatFactsByFormat).map(([formatId, formatFacts]) => [
+  const classificationPoolIds = new Set(poolFacts.classificationPoolIds);
+  if (poolFacts.battlegroundsTrinketInPool) {
+    classificationPoolIds.add(battlegroundsTrinketPool.id);
+  }
+  const sharedFacts: Facts = { ...facts, classificationPoolIds };
+  const byFormat: Record<string, Facts> = Object.fromEntries(Object.entries(formatFactsByFormat).map(([formatId, formatFacts]) => [
     formatId,
-    { ...formatFacts, classificationPoolIds: poolFacts.classificationPoolIds },
+    { ...formatFacts, classificationPoolIds },
   ]));
   const battlegroundsFacts = byFormat.battlegrounds ?? sharedFacts;
   byFormat.battlegrounds = {
     ...battlegroundsFacts,
-    classificationPoolIds: poolFacts.classificationPoolIds,
-    card:                  {
+    card: {
       ...battlegroundsFacts.card,
       battlegroundsTavernSpell:   poolFacts.battlegroundsTavernSpell,
       battlegroundsHeroDraftable: poolFacts.battlegroundsHeroDraftable,
+      battlegroundsTrinketInPool: poolFacts.battlegroundsTrinketInPool,
+      battlegroundsDarkGift:      poolFacts.battlegroundsDarkGift,
     },
   };
   return { facts: sharedFacts, formatFactsByFormat: byFormat };
@@ -226,7 +231,10 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         printLegalities = computed.printLegalities;
         fallbackFormats = computed.fallbackFormats;
       } else {
-        const computed = calculator.computeCard(card.cardId, facts, format => card.formatFactsByFormat?.[format] ?? facts);
+        const computed = calculator.computeCard(card.cardId, facts, format => {
+          const formatFacts = card.formatFactsByFormat?.[format];
+          return formatFacts == null ? facts : { ...input.formatFacts, ...formatFacts };
+        });
         legalities = computed.legalities;
         fallbackFormats = computed.fallbackFormats;
       }

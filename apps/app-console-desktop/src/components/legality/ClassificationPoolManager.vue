@@ -2,7 +2,7 @@
   <UModal
     :open="open"
     title="管理卡牌名单"
-    description="创建可在炉石可用性规则中使用的卡牌名单。"
+    description="查看或管理炉石可用性规则可使用的卡牌名单。"
     class="sm:max-w-4xl"
     :dismissible="!dirty && !saving"
     @update:open="requestOpenChange"
@@ -14,7 +14,16 @@
             <h2 class="text-sm font-medium">名单</h2>
             <UButton label="新增" icon="i-lucide-plus" size="xs" color="neutral" variant="soft" :disabled="saving" @click="addPool" />
           </div>
-          <div v-if="draftPools.length" class="max-h-[55vh] space-y-1 overflow-y-auto rounded-lg border border-default p-1">
+          <div class="max-h-[55vh] space-y-1 overflow-y-auto rounded-lg border border-default p-1">
+            <button
+              type="button"
+              class="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors"
+              :class="trinketPoolSelected ? 'bg-primary/10 text-highlighted' : 'text-muted hover:bg-elevated hover:text-default'"
+              @click="selectedKey = battlegroundsTrinketPool.id"
+            >
+              <span class="min-w-0 truncate">{{ battlegroundsTrinketPool.name }}</span>
+              <span v-if="trinketMembers" class="shrink-0 text-xs text-dimmed">{{ trinketMembers.length }}</span>
+            </button>
             <button
               v-for="pool in draftPools"
               :key="pool.key"
@@ -27,10 +36,22 @@
               <span class="shrink-0 text-xs text-dimmed">{{ pool.cardIds.length }}</span>
             </button>
           </div>
-          <p v-else class="rounded-lg border border-dashed border-default px-3 py-5 text-center text-sm text-muted">还没有名单。</p>
         </aside>
 
-        <section v-if="currentPool" class="min-w-0 space-y-4 rounded-lg border border-default p-4">
+        <section v-if="trinketPoolSelected" class="min-w-0 space-y-3 rounded-lg border border-default p-4">
+          <h2 class="font-medium">{{ battlegroundsTrinketPool.name }}</h2>
+          <p class="text-xs text-muted">成员随已导入的最新补丁更新。</p>
+          <UAlert v-if="trinketMembersError" color="error" variant="soft" title="无法读取当前饰品池" />
+          <p v-else-if="trinketMembers === null" role="status" class="text-sm text-muted">正在读取饰品…</p>
+          <p v-else-if="trinketMembers.length === 0" class="text-sm text-muted">当前名单为空。</p>
+          <ul v-else class="max-h-[46vh] divide-y divide-default overflow-y-auto rounded-lg border border-default">
+            <li v-for="card in trinketMembers" :key="card.cardId" class="px-3 py-2 text-sm">
+              {{ card.name }}
+            </li>
+          </ul>
+        </section>
+
+        <section v-else-if="currentPool" class="min-w-0 space-y-4 rounded-lg border border-default p-4">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 class="font-medium">名单内容</h2>
@@ -93,7 +114,7 @@
 
     <template #footer>
       <div class="flex w-full flex-wrap items-center justify-between gap-3">
-        <span class="text-xs text-muted">{{ draftPools.length }} 份名单<span v-if="dirty"> · 有未保存修改</span></span>
+        <span class="text-xs text-muted">{{ draftPools.length + 1 }} 份名单<span v-if="dirty"> · 有未保存修改</span></span>
         <div class="flex gap-2">
           <UButton label="关闭" color="neutral" variant="ghost" :disabled="saving" @click="requestOpenChange(false)" />
           <UButton label="保存修改" icon="i-lucide-save" :loading="saving" :disabled="saving || !dirty" @click="handleSaveChanges" />
@@ -119,6 +140,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 
+import { battlegroundsTrinketPool } from '@tcg-cards/model/legality/condition';
 import type { Config } from '@tcg-cards/model/legality/config';
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import { classificationPoolRuleReferenceCount } from './pool-condition';
@@ -157,8 +179,11 @@ const deleteTarget = ref<string | null>(null);
 const unsavedOpen = ref(false);
 const saving = ref(false);
 const error = ref('');
+const trinketMembers = ref<{ cardId: string, name: string }[] | null>(null);
+const trinketMembersError = ref(false);
 let newPoolIndex = 0;
 
+const trinketPoolSelected = computed(() => selectedKey.value === battlegroundsTrinketPool.id);
 const currentPool = computed(() => draftPools.value.find(pool => pool.key === selectedKey.value));
 const currentMembers = computed({
   get: () => currentPool.value?.cardIds.join(', ') ?? '',
@@ -176,17 +201,34 @@ const currentReferenceCount = computed(() => {
 const dirty = computed(() => draftPools.value.some(poolIsDirty)
   || savedPools.value.some(pool => !draftPools.value.some(draft => draft.id === pool.id)));
 
-watch(() => props.open, open => {
-  if (open) {
-    resetDrafts();
+watch(() => props.open, async (open, _previous, onCleanup) => {
+  if (!open) {
+    return;
   }
-});
+  resetDrafts();
+  trinketMembers.value = null;
+  trinketMembersError.value = false;
+  let cancelled = false;
+  onCleanup(() => {
+    cancelled = true;
+  });
+  try {
+    const members = await orpc.hearthstone.legality.loadTrinketPoolMembers();
+    if (!cancelled) {
+      trinketMembers.value = members;
+    }
+  } catch {
+    if (!cancelled) {
+      trinketMembersError.value = true;
+    }
+  }
+}, { immediate: true });
 
 /** Copies persisted pools into an isolated editing snapshot. */
 function resetDrafts() {
   savedPools.value = props.pools.map(pool => ({ ...pool, cardIds: [...pool.cardIds] }));
   draftPools.value = savedPools.value.map(pool => ({ ...pool, key: pool.id, cardIds: [...pool.cardIds] }));
-  selectedKey.value = draftPools.value[0]?.key ?? '';
+  selectedKey.value = draftPools.value[0]?.key ?? battlegroundsTrinketPool.id;
   deleteTarget.value = null;
   error.value = '';
 }
@@ -278,7 +320,7 @@ async function deletePool() {
     await orpc.hearthstone.legality.deleteClassificationPool({ id });
     draftPools.value = draftPools.value.filter(item => item.id !== id);
     savedPools.value = savedPools.value.filter(item => item.id !== id);
-    selectedKey.value = draftPools.value[0]?.key ?? '';
+    selectedKey.value = draftPools.value[0]?.key ?? battlegroundsTrinketPool.id;
     deleteTarget.value = null;
     publishSavedPools();
   } catch (cause) {

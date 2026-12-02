@@ -2,6 +2,12 @@ import { z } from 'zod';
 
 import type { Game } from './config';
 
+/** The patch-derived trinket list available to Hearthstone rule authors. */
+export const battlegroundsTrinketPool = {
+  id:   '8f5181e4-2ea5-4347-a071-b87e80c5e2c8',
+  name: '当前饰品池',
+} as const;
+
 /** A field exposed to rule authors with its value shape and fact scope. */
 export type Field = {
   id:    string;
@@ -41,6 +47,8 @@ export const fields: Record<Game, Field[]> = {
     { id: 'card.inBobsTavern', label: '随从在酒馆牌池中', scope: 'card', type: 'boolean' },
     { id: 'card.battlegroundsTavernSpell', label: '酒馆法术在牌池中', scope: 'card', type: 'boolean' },
     { id: 'card.battlegroundsHeroDraftable', label: '英雄可供选择', scope: 'card', type: 'boolean' },
+    { id: 'card.battlegroundsTrinketInPool', label: '饰品在当前牌池中', scope: 'card', type: 'boolean' },
+    { id: 'card.battlegroundsDarkGift', label: '战棋黑暗之赐', scope: 'card', type: 'boolean' },
     { id: 'card.set', label: '当前系列', scope: 'card', type: 'text' },
     { id: 'print.set', label: '版本系列', scope: 'print', type: 'text' },
     { id: 'print.rarity', label: '版本稀有度', scope: 'print', type: 'text' },
@@ -57,6 +65,7 @@ export type Condition
     | { kind: 'allPrint', child: Condition }
     | { kind: 'formatStatus', format: string, status: string }
     | { kind: 'poolMember', poolId: string }
+    | { kind: 'mechanicEnabled', mechanic: string }
     | { kind: 'pennyList' }
     | { kind: 'compare', field: string, operator: 'eq' | 'ne' | 'in' | 'notIn' | 'contains' | 'notContains' | 'lt' | 'lte' | 'gt' | 'gte' | 'lteToday' | 'gtToday' | 'inFormatSets' | 'notInFormatSets', value: string | string[] };
 
@@ -69,6 +78,7 @@ export const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion
   z.strictObject({ kind: z.literal('allPrint'), child: condition }),
   z.strictObject({ kind: z.literal('formatStatus'), format: z.string().min(1), status: z.string().min(1) }),
   z.strictObject({ kind: z.literal('poolMember'), poolId: z.uuid() }),
+  z.strictObject({ kind: z.literal('mechanicEnabled'), mechanic: z.string().min(1) }),
   z.strictObject({ kind: z.literal('pennyList') }),
   z.strictObject({ kind: z.literal('compare'), field: z.string(), operator: z.enum(['eq', 'ne', 'in', 'notIn', 'contains', 'notContains', 'lt', 'lte', 'gt', 'gte', 'lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets']), value: z.union([z.string(), z.array(z.string()).min(1)]) }),
 ]));
@@ -85,5 +95,7 @@ export type Facts = {
   formatStatuses?:        Record<string, string>;
   /** Active classification-list IDs containing this card. */
   classificationPoolIds?: ReadonlySet<string>;
+  /** Battlegrounds mechanics currently enabled by effective announcements. */
+  enabledMechanics?:      ReadonlySet<string>;
   pennyCardIds?:          ReadonlySet<string>;
 };

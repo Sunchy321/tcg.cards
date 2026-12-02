@@ -245,6 +245,9 @@ function conditionDescription(node: Condition | undefined): string {
   if (node.kind === 'poolMember') {
     return '名单不存在';
   }
+  if (node.kind === 'mechanicEnabled') {
+    return '战棋机制已开启';
+  }
 
   const field = printFields.value.find(item => item.id === node.field)?.label ?? '印张';
   const comparison: Record<string, string> = {

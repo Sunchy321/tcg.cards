@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { announcementRuleId, type Config, type Game, type PrintRule, type Rule } from '@tcg-cards/model/legality/config';
+import { battlegroundsTrinketPool } from '@tcg-cards/model/legality/condition';
 import { parseConfig, parsePrintRules } from './config';
 import * as conditionHelpers from './condition';
 import { computeCard, computeCardWithPrintRules, createLegalityCalculator } from './compute';
@@ -653,4 +654,17 @@ describe('prepared legality calculator', () => {
       formats: ['unknown'],
     }, formats, [])).toThrow();
   });
+});
+
+test('does not assign a status to an automatically classified trinket without a configured rule', () => {
+  const config: Config = { formats: ['battlegrounds'], overallRules: [], rules: [] };
+  const facts = {
+    card:                  { battlegroundsTrinketInPool: true },
+    prints:                [],
+    enabledMechanics:      new Set(['trinket']),
+    classificationPoolIds: new Set([battlegroundsTrinketPool.id]),
+  };
+
+  expect(parseConfig(config, 'hearthstone', config.formats).rules).toHaveLength(1);
+  expect(computeCard('hearthstone', 'trinket', config, config.formats, facts).legalities).toEqual({ battlegrounds: 'unavailable' });
 });

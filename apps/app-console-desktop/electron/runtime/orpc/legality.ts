@@ -21,10 +21,12 @@ import { ruleSlug } from '@tcg-cards/model/legality/slug';
 import { assertUniqueRuleSlugs, defaultRuleSlug } from '@tcg-cards/shared/legality/slug';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { resolveCardNames } from '../lib/hearthstone/card-search';
 import { attachHearthstonePoolFacts, hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
 import type { HearthstoneEntityFact } from '../lib/legality/bulk';
-import { loadHearthstonePoolFacts } from '../lib/legality/hearthstone-pool-facts';
-import { loadHearthstoneLegalityHistory } from '../lib/legality/hearthstone-history-data';
+import { loadHearthstonePoolFacts, loadTrinketPoolMemberIds } from '../lib/legality/hearthstone-pool-facts';
+import { loadHearthstoneLegalityHistory, loadImportedHearthstonePatches } from '../lib/legality/hearthstone-history-data';
+import { latestImportedBuildNumber, unusedBattlegroundsMechanics } from '../lib/legality/hearthstone-history';
 import { classificationPoolValidationError, updateExistingClassificationPoolName } from '../lib/legality/classification-pool-rpc';
 import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
 import { loadPennySnapshot } from '../lib/legality/penny';
@@ -71,7 +73,7 @@ const storedFormatRuleContent = z.union([
   z.strictObject({
     position: z.number().int().nonnegative(),
     slug:     ruleSlug.optional(),
-    source:   z.literal('announcement'),
+    source:   z.enum(['announcement', 'trinket']),
   }),
   z.strictObject({
     position: z.number().int().nonnegative(),
@@ -301,6 +303,10 @@ function toConfig(scope: { content: Record<string, unknown> } | undefined, rows:
     if ('source' in value) {
       if (value.source === 'announcement') {
         rules.push({ id, slug: value.slug ?? 'announcement', kind: 'announcement' });
+        continue;
+      }
+      if (value.source === 'trinket') {
+        // Drop the obsolete rule entry while preserving all authored rules and their order.
         continue;
       }
 
@@ -757,6 +763,19 @@ function createClassificationPoolProcedures() {
   return {
     loadClassificationPools: os.output(z.strictObject({ pools: z.array(classificationPool) }))
       .handler(readClassificationPools),
+    loadTrinketPoolMembers: os.output(z.array(z.strictObject({
+      cardId: z.string(),
+      name:   z.string(),
+    }))).handler(async () => {
+      const db = getLocalDb();
+      const buildNumber = latestImportedBuildNumber(await loadImportedHearthstonePatches(db));
+      if (buildNumber == null) {
+        return [];
+      }
+      const ids = await loadTrinketPoolMemberIds(db, buildNumber);
+      const names = new Map((await resolveCardNames(db, ids)).map(card => [card.cardId, card.nameZh ?? card.nameEn]));
+      return ids.map(cardId => ({ cardId, name: names.get(cardId) ?? cardId }));
+    }),
     saveClassificationPool: os.input(saveClassificationPoolInput).output(classificationPool)
       .handler(async ({ input }) => saveClassificationPool(input)),
     deleteClassificationPool: os.input(deleteClassificationPoolInput).output(z.strictObject({ deleted: z.literal(true) }))
@@ -857,6 +876,7 @@ function createBaseLegalityRouter(game: Game) {
       legalities:      z.union([z.string(), z.record(z.string(), z.string())]),
       fallbackFormats: z.array(z.string()),
       ruleMatchTrace:  previewRuleMatchTrace,
+      unusedMechanics: z.array(z.string()).optional(),
       pennyList:       z.strictObject({ fileName: z.string(), unmatchedCount: z.number().int().nonnegative() }).nullable().optional(),
       prints:          z.array(z.strictObject({
         set:        z.string(),
@@ -909,8 +929,9 @@ function createBaseLegalityRouter(game: Game) {
             attachedFacts.facts,
             format => attachedFacts.formatFactsByFormat[format] ?? attachedFacts.facts,
           ),
-          pennyList: null,
-          prints:    [],
+          unusedMechanics: unusedBattlegroundsMechanics(validatedConfig, history.formatFacts.enabledMechanics),
+          pennyList:       null,
+          prints:          [],
         };
       }
       if (game === 'magic') {

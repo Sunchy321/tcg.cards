@@ -1,4 +1,4 @@
-import { fields, type Condition, type Facts } from '@tcg-cards/model/legality/condition';
+import { battlegroundsTrinketPool, fields, type Condition, type Facts } from '@tcg-cards/model/legality/condition';
 import type { Config } from '@tcg-cards/model/legality/config';
 import type { Game } from '@tcg-cards/model/legality/config';
 
@@ -38,6 +38,12 @@ export function validateCondition(
   if (node.kind === 'poolMember') {
     if (scope === 'print' || game !== 'hearthstone') {
       throw new Error('Classification pool conditions are available only to Hearthstone card rules');
+    }
+    return;
+  }
+  if (node.kind === 'mechanicEnabled') {
+    if (scope === 'print' || game !== 'hearthstone' || !formatAllowed) {
+      throw new Error('Mechanic conditions are available only to Hearthstone format rules');
     }
     return;
   }
@@ -127,7 +133,7 @@ export function classificationPoolRuleReferences(config: Config): Map<string, Se
 
 /** Rejects a configuration that still refers to a deleted classification list. */
 export function assertClassificationPoolsExist(config: Config, activePoolIds: ReadonlySet<string>): void {
-  if ([...classificationPoolRuleReferences(config).keys()].some(poolId => !activePoolIds.has(poolId))) {
+  if ([...classificationPoolRuleReferences(config).keys()].some(poolId => poolId !== battlegroundsTrinketPool.id && !activePoolIds.has(poolId))) {
     throw new Error(classificationPoolMissingMessage);
   }
 }
@@ -191,6 +197,9 @@ function assertPrintFields(node: Condition, game: Game): void {
 
 /** Evaluates a validated condition with ordinary empty-collection semantics. */
 export function evaluateCondition(node: Condition, facts: Facts, print?: Facts['prints'][number], format?: string): boolean {
+  if (node.kind === 'mechanicEnabled') {
+    return format === 'battlegrounds' && facts.enabledMechanics?.has(node.mechanic) === true;
+  }
   if (node.kind === 'pennyList') {
     if (format !== 'penny') {
       return false;

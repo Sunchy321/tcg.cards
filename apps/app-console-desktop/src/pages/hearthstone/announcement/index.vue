@@ -123,15 +123,15 @@
                   <span v-if="itemHasWarning(item)" class="shrink-0 text-amber-500" title="待处理">
                     <UIcon name="i-lucide-triangle-alert" class="size-3.5" />
                   </span>
-                  <span class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium" :class="typeColor(item.type).pill">{{ item.type }}</span>
+                  <span class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium" :class="typeColor(item.type).pill">{{ mechanicChangeLabel(item) ? '战棋机制' : item.type }}</span>
                   <span class="truncate text-sm font-medium">{{ tileTitle(item) }}</span>
-                  <span v-if="item.cardId || item.setId || item.ruleId" class="shrink-0 text-xs text-slate-500">{{ item.cardId || item.setId || item.ruleId }}</span>
+                  <span v-if="(item.cardId || item.setId || item.ruleId) && !mechanicChangeLabel(item)" class="shrink-0 text-xs text-slate-500">{{ item.cardId || item.setId || item.ruleId }}</span>
                   <span class="ml-auto flex shrink-0 items-center gap-2">
                     <span v-if="idKindOf(item.type) === 'card' && itemEditState(item) !== 'none'" class="shrink-0" :title="versionDeltaTooltip(item)">
                       <UIcon name="i-lucide-tag" class="size-3.5" :class="itemEditState(item) === 'delta' ? 'text-amber-500' : 'text-primary-500'" />
                     </span>
                     <span v-if="item.status" class="text-xs text-slate-600">{{ item.status }}</span>
-                    <span v-if="item.format" class="text-xs text-slate-500">{{ item.format }}</span>
+                    <span v-if="item.format" class="text-xs text-slate-500">{{ mechanicChangeLabel(item) ? '酒馆战棋' : item.format }}</span>
                     <span v-if="item.group" class="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-700 dark:text-slate-200">{{ groupLabel(item.group) }}</span>
                     <UButton icon="i-lucide-plus" color="neutral" variant="ghost" size="xs" title="在当前条目后添加" @click.stop="addItemAfter(index)" />
                     <UButton icon="i-lucide-chevron-up" color="neutral" variant="ghost" size="xs" :disabled="index === 0" @click.stop="moveItem(index, -1)" />
@@ -170,7 +170,20 @@
                       <UButton icon="i-lucide-list-plus" size="sm" variant="ghost" title="批量插入系列（按本条目配置）" @click="openBatchInsert(item)" />
                     </div>
                   </UFormField>
-                  <UFormField v-else-if="idKindOf(item.type) === 'rule'" label="规则ID"><UInput v-model="item.ruleId" autocomplete="off" autocapitalize="none" spellcheck="false" /></UFormField>
+                  <template v-else-if="idKindOf(item.type) === 'rule'">
+                    <UFormField v-if="item.format === 'battlegrounds'" label="机制启停">
+                      <USelect
+                        :model-value="mechanicChangeLabel(item) ? item.ruleId : undefined"
+                        :items="mechanicChangeOptions"
+                        placeholder="选择机制和操作"
+                        class="w-full"
+                        @update:model-value="item.ruleId = $event"
+                      />
+                    </UFormField>
+                    <UFormField v-if="!mechanicChangeLabel(item)" :label="item.format === 'battlegrounds' ? '其他规则变更' : '规则ID'">
+                      <UInput v-model="item.ruleId" autocomplete="off" autocapitalize="none" spellcheck="false" />
+                    </UFormField>
+                  </template>
 
                   <!-- Card types: identity, glow, and previews -->
                   <template v-if="idKindOf(item.type) === 'card'">
@@ -408,7 +421,7 @@ import { useAnnouncementCrud } from '~/composables/useAnnouncementCrud';
 import { provideAnnouncementForm } from '~/composables/useAnnouncementForm';
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { VueDraggable } from 'vue-draggable-plus';
-import { changeStatusByType, glowPart, group as groupEnum } from '@tcg-cards/model/hearthstone/schema/announcement';
+import { battlegroundsMechanics, changeStatusByType, glowPart, group as groupEnum } from '@tcg-cards/model/hearthstone/schema/announcement';
 import type { ChangeStatus, GameChangeType, GlowEntry } from '@tcg-cards/model/hearthstone/schema/announcement';
 import type { ImageRequestOverride } from '#model/hearthstone/schema/data/image';
 import type { RenderModel } from '@tcg-cards/model/hearthstone/schema/entity';
@@ -1163,6 +1176,19 @@ const itemTypeOptions = [
   { label: 'format_birth', value: 'format_birth' }, { label: 'format_death', value: 'format_death' },
 ];
 
+const mechanicChangeOptions = battlegroundsMechanics.flatMap(({ value, label }) => [
+  { value: `${value}:on`, label: `开启${label}` },
+  { value: `${value}:off`, label: `关闭${label}` },
+]);
+
+/** Formats a known Battlegrounds toggle for announcement authors. */
+function mechanicChangeLabel(item: ItemForm): string | undefined {
+  if (item.type === 'rule_change' && item.format === 'battlegrounds') {
+    return mechanicChangeOptions.find(option => option.value === item.ruleId)?.label;
+  }
+  return undefined;
+}
+
 const formatOptions = [
   { label: '全部格式', value: '__all__' },
   { label: '构筑 constructed', value: 'constructed' },
@@ -1806,7 +1832,12 @@ function typeColor(type: string) {
   return typeColors[type] ?? defaultTypeColor;
 }
 
+/** Shows the affected card or the readable announcement change. */
 function tileTitle(item: ItemForm): string {
+  const mechanic = mechanicChangeLabel(item);
+  if (mechanic) {
+    return mechanic;
+  }
   const name = item.cardId ? cardMetas[item.cardId]?.name : null;
   if (name) return name;
   return item.cardId || item.setId || item.ruleId || item.type || '未命名条目';

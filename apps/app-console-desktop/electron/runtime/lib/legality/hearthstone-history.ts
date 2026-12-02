@@ -1,3 +1,7 @@
+import { legality } from '@tcg-cards/model/hearthstone/schema/legality';
+import type { Condition } from '@tcg-cards/model/legality/condition';
+import type { Config } from '@tcg-cards/model/legality/config';
+
 /** One imported Hearthstone patch with a known effective date. */
 export type HearthstonePatchOption = {
   buildNumber: number;
@@ -11,4 +15,124 @@ export function selectHearthstoneTerminalPatch(
 ): HearthstonePatchOption | null {
   const candidates = patches.filter(patch => patch.releaseDate != null && patch.releaseDate <= deathdate);
   return candidates.sort((left, right) => right.releaseDate!.localeCompare(left.releaseDate!) || right.buildNumber - left.buildNumber)[0] ?? null;
+}
+
+/** Returns the newest build that has completed its Hearthstone entity import. */
+export function latestImportedBuildNumber(patches: { buildNumber: number }[]): number | undefined {
+  return patches.reduce<number | undefined>((latest, patch) => latest == null || patch.buildNumber > latest
+    ? patch.buildNumber
+    : latest, undefined);
+}
+
+/** One authored card change or mechanic toggle for Battlegrounds. */
+type BattlegroundsReplayItem = {
+  order:         number;
+  type:          string;
+  effectiveDate: string | null;
+  format:        string | null;
+  status:        string | null;
+  cardId:        string | null;
+  ruleId?:       string | null;
+};
+
+/** A dated announcement grouping Battlegrounds changes. */
+type BattlegroundsReplayAnnouncement = {
+  id:            string;
+  date:          string;
+  effectiveDate: string | null;
+  items:         BattlegroundsReplayItem[];
+};
+
+/** Replays effective Battlegrounds card changes and mechanic toggles independently. */
+export function replayBattlegroundsAnnouncements(input: {
+  today:         string;
+  formatCutoff?: string;
+  announcements: BattlegroundsReplayAnnouncement[];
+}): { banlist: { cardId: string, status: string }[], enabledMechanics: ReadonlySet<string>, warnings: string[] } {
+  const cutoff = input.formatCutoff ?? input.today;
+  const events = input.announcements.flatMap(announcement => announcement.items.flatMap(item => {
+    if (item.format !== 'battlegrounds' || (item.type !== 'card_change' && item.type !== 'rule_change')) {
+      return [];
+    }
+    const effectiveDate = item.effectiveDate ?? announcement.effectiveDate ?? announcement.date;
+    return effectiveDate <= cutoff ? [{ announcement, item, effectiveDate }] : [];
+  })).sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate)
+    || left.announcement.date.localeCompare(right.announcement.date)
+    || left.announcement.id.localeCompare(right.announcement.id)
+    || left.item.order - right.item.order);
+
+  const statuses = new Map<string, string>();
+  const enabledMechanics = new Set<string>();
+  const warnings: string[] = [];
+  for (const { announcement, item } of events) {
+    if (item.type === 'rule_change') {
+      const toggle = item.ruleId?.match(/^(.+):(on|off)$/);
+      if (toggle?.[2] === 'on') {
+        enabledMechanics.add(toggle[1]!);
+      } else if (toggle?.[2] === 'off') {
+        enabledMechanics.delete(toggle[1]!);
+      }
+      continue;
+    }
+    if (item.cardId == null || item.cardId.length === 0 || item.cardId.startsWith('#') || item.cardId.startsWith('@')) {
+      warnings.push(`公告“${announcement.date}”的战棋卡牌调整缺少有效卡牌，未应用。`);
+      continue;
+    }
+    if (item.status === 'unavailable') {
+      statuses.set(item.cardId, 'unavailable');
+      continue;
+    }
+    if (item.status == null || !legality.safeParse(item.status).success) {
+      warnings.push(`公告“${announcement.date}”中卡牌 ${item.cardId} 的状态无法用于可用性计算。`);
+      continue;
+    }
+    statuses.set(item.cardId, item.status);
+  }
+
+  return {
+    banlist: [...statuses].map(([cardId, status]) => ({ cardId, status })).sort((left, right) => left.cardId.localeCompare(right.cardId)),
+    enabledMechanics,
+    warnings,
+  };
+}
+
+/** Reads the mechanic names referenced anywhere in a rule condition. */
+function mechanicReferences(condition: Condition | undefined): string[] {
+  switch (condition?.kind) {
+  case 'mechanicEnabled':
+    return [condition.mechanic];
+  case 'and':
+  case 'or':
+    return condition.children.flatMap(mechanicReferences);
+  case 'not':
+    return mechanicReferences(condition.child);
+  default:
+    return [];
+  }
+}
+
+/** Lists enabled mechanics that no rule reads in the selected Battlegrounds format. */
+export function unusedBattlegroundsMechanics(config: Config, enabled?: ReadonlySet<string>): string[] {
+  if (enabled == null || !config.formats.includes('battlegrounds')) {
+    return [];
+  }
+  const referenced = new Set(config.rules.flatMap(rule => {
+    if ('kind' in rule || (rule.formats.length > 0 && !rule.formats.includes('battlegrounds'))) {
+      return [];
+    }
+    return mechanicReferences(rule.payload.condition);
+  }));
+  return [...enabled].filter(mechanic => !referenced.has(mechanic)).sort();
+}
+
+/** Overlays replayed Battlegrounds changes on the format's saved baseline statuses. */
+export function mergeBattlegroundsBanlist(
+  baseline: { cardId: string, status: string }[],
+  replayed: { cardId: string, status: string }[],
+): { cardId: string, status: string }[] {
+  const statuses = new Map(baseline.map(item => [item.cardId, item.status]));
+  for (const item of replayed) {
+    statuses.set(item.cardId, item.status);
+  }
+  return [...statuses].map(([cardId, status]) => ({ cardId, status })).sort((left, right) => left.cardId.localeCompare(right.cardId));
 }

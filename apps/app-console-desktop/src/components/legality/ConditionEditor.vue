@@ -10,6 +10,7 @@
         <option v-if="scope === 'card'" value="allPrint">每个印张都符合</option>
         <option v-if="scope === 'card' && formatStatusAllowed && formats.length > 0" value="formatStatus">其他赛制状态</option>
         <option v-if="scope === 'card' && (classificationPools.length > 0 || modelValue.kind === 'poolMember')" value="poolMember">卡牌名单</option>
+        <option v-if="(scope === 'card' && mechanicAllowed) || modelValue.kind === 'mechanicEnabled'" value="mechanicEnabled">战棋机制已开启</option>
         <option v-if="scope === 'card' && pennyListAllowed" value="pennyList">Penny 名单</option>
       </select>
       <UButton v-if="removable" icon="i-lucide-x" aria-label="移除条件" color="neutral" variant="ghost" size="xs" @click="$emit('remove')" />
@@ -116,6 +117,16 @@
       </select>
       <span v-if="poolMemberMissing" class="text-xs text-muted">请改选有效名单，或先创建名单。</span>
     </div>
+    <select
+      v-else-if="modelValue.kind === 'mechanicEnabled'"
+      class="min-w-40 rounded border border-default bg-default px-2 py-1 text-xs"
+      :value="modelValue.mechanic"
+      aria-label="战棋机制"
+      @change="$emit('update:modelValue', { kind: 'mechanicEnabled', mechanic: ($event.target as HTMLSelectElement).value })"
+    >
+      <option v-if="!knownMechanic" :value="modelValue.mechanic" disabled>请选择战棋机制</option>
+      <option v-for="mechanic in battlegroundsMechanics" :key="mechanic.value" :value="mechanic.value">{{ mechanic.label }}</option>
+    </select>
     <template v-else-if="modelValue.kind === 'formatStatus'">
       <div class="flex flex-wrap gap-2">
         <select class="min-w-40 rounded border border-default bg-default px-2 py-1 text-xs" :value="modelValue.format" aria-label="其他赛制" @change="changeStatusFormat(($event.target as HTMLSelectElement).value)">
@@ -138,6 +149,7 @@
         :format-status-allowed="formatStatusAllowed"
         :penny-list-allowed="pennyListAllowed"
         :classification-pools="classificationPools"
+        :mechanic-allowed="mechanicAllowed"
         :formats="formats"
         :statuses="statuses"
         :search="search"
@@ -157,6 +169,7 @@
       :format-status-allowed="formatStatusAllowed"
       :penny-list-allowed="pennyListAllowed"
       :classification-pools="classificationPools"
+      :mechanic-allowed="mechanicAllowed"
       :formats="formats"
       :statuses="statuses"
       :search="search"
@@ -170,6 +183,7 @@
 import { computed, ref, watch } from 'vue';
 
 import { magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
+import { battlegroundsMechanics } from '@tcg-cards/model/hearthstone/schema/announcement';
 import type { Types as HearthstoneType } from '@tcg-cards/model/hearthstone/schema/basic';
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import { hearthstoneTypeOptions, type ClassificationPoolOption } from './pool-condition';
@@ -194,6 +208,7 @@ const props = withDefaults(defineProps<{
   formatStatusAllowed?: boolean;
   pennyListAllowed?:    boolean;
   classificationPools?: ClassificationPoolOption[];
+  mechanicAllowed?:     boolean;
   formats?:             { formatId: string, name: string }[];
   statuses?:            { value: string, label: string }[];
   removable?:           boolean;
@@ -212,6 +227,10 @@ const selectedField = computed(() => props.fields.find(field => field.id === (pr
 const poolMemberId = computed(() => props.modelValue.kind === 'poolMember' ? props.modelValue.poolId : '');
 const poolMemberMissing = computed(() => poolMemberId.value !== ''
   && !props.classificationPools.some(pool => pool.id === poolMemberId.value));
+const knownMechanic = computed(() => {
+  const node = props.modelValue;
+  return node.kind === 'mechanicEnabled' && battlegroundsMechanics.some(option => option.value === node.mechanic);
+});
 const banGroupOptions = Object.entries(magicBanGroupLabels).map(([value, label]) => ({ value, label }));
 const hearthstoneTypeIds = new Set<string>(hearthstoneTypeOptions.map(option => option.value));
 const comparisonValueDraft = ref('');
@@ -282,6 +301,8 @@ function changeKind(kind: string) {
     emit('update:modelValue', { kind });
   } else if (kind === 'poolMember' && props.scope === 'card' && props.classificationPools.length > 0) {
     emit('update:modelValue', { kind, poolId: props.classificationPools[0]!.id });
+  } else if (kind === 'mechanicEnabled' && props.scope === 'card' && props.mechanicAllowed) {
+    emit('update:modelValue', { kind, mechanic: battlegroundsMechanics[0].value });
   }
 }
 

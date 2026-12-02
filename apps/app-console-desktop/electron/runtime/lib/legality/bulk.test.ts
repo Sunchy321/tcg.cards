@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { announcementRuleId, type Config, type PrintRule } from '@tcg-cards/model/legality/config';
-import type { Facts } from '@tcg-cards/model/legality/condition';
+import { battlegroundsTrinketPool, type Facts } from '@tcg-cards/model/legality/condition';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
 import { computeCard } from '@tcg-cards/shared/legality/compute';
 import { computeLegalityBatch, hearthstoneFactsAtPatches, magicFormatFacts } from './bulk';
@@ -123,8 +123,8 @@ describe('batch legality calculation', () => {
     const poolId = '00000000-0000-4000-8000-000000000010';
     const formats = [format];
     const directFacts = battlegroundsPoolFacts([
-      { cardId: 'spell-a', tagName: 'IS_BACON_POOL_SPELL', tagValue: 1 },
-      { cardId: 'blocked-hero', tagName: 'BACON_HERO_CAN_BE_DRAFTED', tagValue: 1 },
+      { cardId: 'spell-a', tagName: 'IS_BACON_POOL_SPELL', tagValue: 1, isReferenceTag: false },
+      { cardId: 'blocked-hero', tagName: 'BACON_HERO_CAN_BE_DRAFTED', tagValue: 1, isReferenceTag: false },
     ], ['minion-a', 'spell-a', 'blocked-hero', 'manual-hero']);
     const config: Config = {
       formats,
@@ -520,6 +520,8 @@ describe('batch legality calculation', () => {
     const poolFacts = {
       battlegroundsTavernSpell:   false,
       battlegroundsHeroDraftable: false,
+      battlegroundsTrinketInPool: true,
+      battlegroundsDarkGift:      false,
       classificationPoolIds:      new Set(['00000000-0000-4000-8000-000000000010']),
     };
 
@@ -530,11 +532,15 @@ describe('batch legality calculation', () => {
         inBobsTavern:               true,
         battlegroundsTavernSpell:   false,
         battlegroundsHeroDraftable: false,
+        battlegroundsTrinketInPool: true,
+        battlegroundsDarkGift:      false,
       },
       formatBanlist: { battlegrounds: { 'card-a': 'unavailable' } },
     });
-    expect(attached.facts.classificationPoolIds).toEqual(poolFacts.classificationPoolIds);
-    expect(attached.formatFactsByFormat.battlegrounds.classificationPoolIds).toEqual(poolFacts.classificationPoolIds);
+    const expectedPoolIds = new Set([...poolFacts.classificationPoolIds, battlegroundsTrinketPool.id]);
+    expect(attached.facts.classificationPoolIds).toEqual(expectedPoolIds);
+    expect(attached.formatFactsByFormat.battlegrounds.classificationPoolIds).toEqual(expectedPoolIds);
+    expect(poolFacts.classificationPoolIds.has(battlegroundsTrinketPool.id)).toBe(false);
   });
 
   test('retains Hearthstone entity type at a historical format cutoff', () => {

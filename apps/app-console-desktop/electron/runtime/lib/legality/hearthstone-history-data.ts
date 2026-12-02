@@ -6,12 +6,16 @@ import {
   Format as HearthstoneFormat,
   PatchView,
 } from '@tcg-cards/db/schema/local/hearthstone';
-import { legality } from '@tcg-cards/model/hearthstone/schema/legality';
 
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
 import { replayConstructedAnnouncements } from '../hearthstone/announcement/apply-constructed';
 import { hearthstoneFormatFacts } from './bulk';
-import { selectHearthstoneTerminalPatch } from './hearthstone-history';
+import {
+  latestImportedBuildNumber,
+  mergeBattlegroundsBanlist,
+  replayBattlegroundsAnnouncements,
+  selectHearthstoneTerminalPatch,
+} from './hearthstone-history';
 import type { FormatFacts } from './bulk';
 
 /** Announcement and patch facts captured for one legality calculation. */
@@ -22,85 +26,17 @@ export type HearthstoneLegalityHistory = {
   replayWarnings:             string[];
 };
 
-/** Returns the newest build that has completed its Hearthstone entity import. */
-export function latestImportedBuildNumber(patches: { buildNumber: number }[]): number | undefined {
-  return patches.reduce<number | undefined>((latest, patch) => latest == null || patch.buildNumber > latest
-    ? patch.buildNumber
-    : latest, undefined);
-}
-
-type BattlegroundsReplayItem = {
-  order:         number;
-  type:          string;
-  effectiveDate: string | null;
-  format:        string | null;
-  status:        string | null;
-  cardId:        string | null;
-};
-
-type BattlegroundsReplayAnnouncement = {
-  id:            string;
-  date:          string;
-  effectiveDate: string | null;
-  items:         BattlegroundsReplayItem[];
-};
-
-/** Replays effective Battlegrounds card changes while preserving unavailable overrides. */
-export function replayBattlegroundsAnnouncements(input: {
-  today:         string;
-  formatCutoff?: string;
-  announcements: BattlegroundsReplayAnnouncement[];
-}): { banlist: { cardId: string, status: string }[], warnings: string[] } {
-  const cutoff = input.formatCutoff ?? input.today;
-  const events = input.announcements.flatMap(announcement => announcement.items.flatMap(item => {
-    if (item.type !== 'card_change' || item.format !== 'battlegrounds') {
-      return [];
-    }
-    const effectiveDate = item.effectiveDate ?? announcement.effectiveDate ?? announcement.date;
-    return effectiveDate <= cutoff ? [{ announcement, item, effectiveDate }] : [];
-  })).sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate)
-    || left.announcement.date.localeCompare(right.announcement.date)
-    || left.announcement.id.localeCompare(right.announcement.id)
-    || left.item.order - right.item.order);
-
-  const statuses = new Map<string, string>();
-  const warnings: string[] = [];
-  for (const { announcement, item } of events) {
-    if (item.cardId == null || item.cardId.length === 0 || item.cardId.startsWith('#') || item.cardId.startsWith('@')) {
-      warnings.push(`公告“${announcement.date}”的战棋卡牌调整缺少有效卡牌，未应用。`);
-      continue;
-    }
-    if (item.status === 'unavailable') {
-      statuses.set(item.cardId, 'unavailable');
-      continue;
-    }
-    if (item.status == null || !legality.safeParse(item.status).success) {
-      warnings.push(`公告“${announcement.date}”中卡牌 ${item.cardId} 的状态无法用于可用性计算。`);
-      continue;
-    }
-    statuses.set(item.cardId, item.status);
-  }
-
-  return {
-    banlist: [...statuses].map(([cardId, status]) => ({ cardId, status })).sort((left, right) => left.cardId.localeCompare(right.cardId)),
-    warnings,
-  };
-}
-
-/** Overlays replayed Battlegrounds changes on the format's saved baseline statuses. */
-export function mergeBattlegroundsBanlist(
-  baseline: { cardId: string, status: string }[],
-  replayed: { cardId: string, status: string }[],
-): { cardId: string, status: string }[] {
-  const statuses = new Map(baseline.map(item => [item.cardId, item.status]));
-  for (const item of replayed) {
-    statuses.set(item.cardId, item.status);
-  }
-  return [...statuses].map(([cardId, status]) => ({ cardId, status })).sort((left, right) => left.cardId.localeCompare(right.cardId));
-}
-
 /** Counts local database statements performed while preparing one calculation. */
 export type HistoryQueryTracking = { onQuery?: () => void };
+
+/** Loads patches whose client data and card projections are both ready. */
+export function loadImportedHearthstonePatches(database: LocalDb) {
+  return database.select({
+    buildNumber: PatchView.buildNumber,
+    releaseDate: PatchView.releaseDate,
+  }).from(PatchView)
+    .where(and(eq(PatchView.importStatus, 'completed'), eq(PatchView.projectionStatus, 'completed')));
+}
 
 /** Loads format-specific announcement and patch facts for preview or batch calculation. */
 export async function loadHearthstoneLegalityHistory(
@@ -127,13 +63,7 @@ export async function loadHearthstoneLegalityHistory(
     .orderBy(asc(AnnouncementItem.order), asc(AnnouncementItem.id));
 
   tracking?.onQuery?.();
-  const patchPromise = database.select({
-    buildNumber:      PatchView.buildNumber,
-    releaseDate:      PatchView.releaseDate,
-    importStatus:     PatchView.importStatus,
-    projectionStatus: PatchView.projectionStatus,
-  }).from(PatchView)
-    .where(and(eq(PatchView.importStatus, 'completed'), eq(PatchView.projectionStatus, 'completed')));
+  const patchPromise = loadImportedHearthstonePatches(database);
 
   const [formats, announcements, items, importedPatches] = await Promise.all([
     formatPromise,
@@ -192,6 +122,7 @@ export async function loadHearthstoneLegalityHistory(
         format:        item.format,
         status:        item.status,
         cardId:        item.cardId,
+        ruleId:        item.ruleId,
       })),
     })),
   });
@@ -209,6 +140,7 @@ export async function loadHearthstoneLegalityHistory(
       sets:     format.sets,
       banlist:  format.banlist,
     }));
+  formatFacts.enabledMechanics = battlegroundsReplay.enabledMechanics;
   const availablePatches = importedPatches.flatMap(patch => patch.releaseDate == null
     ? []
     : [{ buildNumber: patch.buildNumber, releaseDate: patch.releaseDate }]);
