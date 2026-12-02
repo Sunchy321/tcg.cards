@@ -5,6 +5,8 @@ import { battlegroundsTrinketPool } from '@tcg-cards/model/legality/condition';
 import { assertClassificationPoolsExist } from '@tcg-cards/shared/legality/condition';
 import { computeCard } from '@tcg-cards/shared/legality/compute';
 import { parseConfig } from '@tcg-cards/shared/legality/config';
+import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import { loadHearthstoneLegalityHistory } from './hearthstone-history-data';
 import { attachHearthstonePoolFacts, createLegalityBatchCalculator, hearthstoneFormatFacts } from './bulk';
 import {
   latestImportedBuildNumber,
@@ -218,4 +220,26 @@ test('replays effective Battlegrounds card changes and retains unavailable statu
     battlegrounds: 'unavailable',
     standard:      'minor',
   });
+});
+
+test('keeps replayed Battlegrounds adjustments when no format metadata has been saved', async () => {
+  const resultSets = [
+    [],
+    [{ id: 'patch-notes', name: 'Patch notes', effectiveDate: null, date: '2026-11-01' }],
+    [{
+      announcementId: 'patch-notes', order:          0, cardId:         'hero-a', type:           'card_change', format:         'battlegrounds',
+      effectiveDate:  null, status:         'unavailable',
+    }],
+    [{ buildNumber: 256589, releaseDate: '2026-11-03' }],
+  ];
+  const database = {
+    select() {
+      const rows = Promise.resolve(resultSets.shift());
+      return { from: () => Object.assign(rows, { orderBy: () => rows, where: () => rows }) };
+    },
+  };
+  const history = await loadHearthstoneLegalityHistory(database as unknown as LocalDb, ['battlegrounds'], undefined, '2026-11-03');
+  expect(history.formatFacts.formatBanlist?.battlegrounds).toEqual({ 'hero-a': 'unavailable' });
+  expect(history.cardAnnouncementSources?.battlegrounds?.get('hero-a'))
+    .toEqual({ id: 'patch-notes', effectiveDate: '2026-11-01', name: 'Patch notes' });
 });

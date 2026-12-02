@@ -1,4 +1,5 @@
 import { legality } from '@tcg-cards/model/hearthstone/schema/legality';
+import type { PoolAnnouncementSources } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import type { Legality } from '@tcg-cards/model/hearthstone/schema/legality';
 
 /** Constructed Hearthstone formats whose pools are rebuilt from announcements. */
@@ -60,8 +61,9 @@ export type ConstructedFormatState = {
 
 /** Rebuilt constructed facts and authored-data warnings. */
 export type ConstructedReplayResult = {
-  formats:  ConstructedFormatState[];
-  warnings: string[];
+  formats:             ConstructedFormatState[];
+  warnings:            string[];
+  cardSourcesByFormat: Record<string, PoolAnnouncementSources>;
 };
 
 /** One dated announcement change expanded to a constructed format. */
@@ -75,8 +77,9 @@ type ReplayEvent = {
 
 /** Mutable pool state accumulated while replaying one constructed format. */
 type FormatState = {
-  sets:    Set<string>;
-  banlist: Map<string, ConstructedBanlistEntry>;
+  sets:        Set<string>;
+  banlist:     Map<string, ConstructedBanlistEntry>;
+  cardSources: PoolAnnouncementSources;
 };
 
 /** Maps a stored format selector to its constructed targets. */
@@ -93,8 +96,9 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
   const availableFormats = new Set(input.formatIds.filter(formatId => constructedFormatSet.has(formatId)));
   const formats = [...availableFormats].sort();
   const states = new Map<string, FormatState>(formats.map(formatId => [formatId, {
-    sets:    new Set<string>(),
-    banlist: new Map<string, ConstructedBanlistEntry>(),
+    sets:        new Set<string>(),
+    banlist:     new Map<string, ConstructedBanlistEntry>(),
+    cardSources: new Map(),
   }] as const));
   const warnings: string[] = [];
   const events: ReplayEvent[] = [];
@@ -150,6 +154,7 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
     }
     if (item.status === 'unavailable') {
       state.banlist.delete(item.cardId);
+      state.cardSources.delete(item.cardId);
       continue;
     }
     if (item.status == null || !legality.safeParse(item.status).success) {
@@ -157,6 +162,7 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
       continue;
     }
 
+    state.cardSources.set(item.cardId, { id: announcement.id, effectiveDate });
     state.banlist.set(item.cardId, {
       cardId: item.cardId,
       status: item.status as Legality,
@@ -176,5 +182,6 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
       };
     }),
     warnings,
+    cardSourcesByFormat: Object.fromEntries([...states].map(([formatId, state]) => [formatId, state.cardSources])),
   };
 }

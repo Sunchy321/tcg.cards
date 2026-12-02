@@ -3,6 +3,8 @@ import { createLegalityCalculator, type LegalityCalculatorOptions, type PrintLeg
 import { battlegroundsTrinketPool, type Facts } from '@tcg-cards/model/legality/condition';
 import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { compareCardLegalities, emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
+import { comparisonFormat, poolComparisonExceptionKey, type ComparisonFormat, type PoolAnnouncementSources, type PoolComparisonException, type PoolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
+import { appendHearthstoneComparison, compareHearthstonePool, emptyHearthstoneComparison } from './hearthstone-comparison';
 import type { HearthstonePoolCardFact } from './hearthstone-pool-facts';
 
 /** Stored overall state or per-format state for a card or print. */
@@ -27,6 +29,7 @@ export type BatchCard = {
   name:                   string;
   legalities:             LegalitiesValue;
   classificationPoolIds?: ReadonlySet<string>;
+  hearthstoneClientPool?: Partial<Record<ComparisonFormat, boolean | undefined>>;
   scryfallLegalities?:    Record<string, string> | null;
   facts:                  Facts['card'];
   formatFactsByFormat?:   Record<string, Facts>;
@@ -53,11 +56,12 @@ export type FallbackWarning = {
 
 /** Observable result for one database batch. */
 export type BatchCalculation = {
-  processedCards:   number;
-  cardChanges:      CardLegalityChange[];
-  printChanges:     PrintLegalityChange[];
-  fallbackWarnings: FallbackWarning[];
-  comparison:       ComparisonReport;
+  processedCards:         number;
+  cardChanges:            CardLegalityChange[];
+  printChanges:           PrintLegalityChange[];
+  fallbackWarnings:       FallbackWarning[];
+  comparison:             ComparisonReport;
+  hearthstoneComparison?: PoolComparisonReport;
 };
 
 /** Format facts shared by card preview and bulk calculation. */
@@ -182,15 +186,18 @@ export function hearthstoneFormatFacts(rows: {
 
 /** Inputs used to prepare the shared card calculator for one complete task. */
 export type BatchCalculatorInput = {
-  game:                  Game;
-  config:                Config;
-  availableFormats:      string[];
-  formatNames:           Record<string, string>;
-  formatFacts:           FormatFacts;
-  printRules?:           PrintRule[];
-  comparisonExceptions?: ComparisonException[];
-  pennyCardIds?:         ReadonlySet<string>;
-  derivation?:           ReadonlyMap<string, ReadonlySet<string>>;
+  game:                              Game;
+  config:                            Config;
+  availableFormats:                  string[];
+  formatNames:                       Record<string, string>;
+  formatFacts:                       FormatFacts;
+  printRules?:                       PrintRule[];
+  comparisonExceptions?:             ComparisonException[];
+  hearthstoneComparisonExceptions?:  PoolComparisonException[];
+  hearthstoneAnnouncementSources?:   Record<string, PoolAnnouncementSources>;
+  hearthstoneBattlegroundsBaseline?: ReadonlyMap<string, string>;
+  pennyCardIds?:                     ReadonlySet<string>;
+  derivation?:                       ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 /** Reusable function that calculates one page of cards with prevalidated rules. */
@@ -222,13 +229,22 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
     { pennyCardIds: input.pennyCardIds, derivation: input.derivation } satisfies LegalityCalculatorOptions,
   );
 
+  const hearthstoneFormats = input.game === 'hearthstone'
+    ? input.config.formats.flatMap(format => {
+      const parsed = comparisonFormat.safeParse(format);
+      return parsed.success ? [{ formatId: parsed.data, formatName: input.formatNames[format] ?? format }] : [];
+    })
+    : [];
+  const hearthstoneExceptions = new Set(input.hearthstoneComparisonExceptions?.map(poolComparisonExceptionKey));
+
   return cards => {
     const result: BatchCalculation = {
-      processedCards:   cards.length,
-      cardChanges:      [],
-      printChanges:     [],
-      fallbackWarnings: [],
-      comparison:       emptyComparisonReport(),
+      processedCards:        cards.length,
+      cardChanges:           [],
+      printChanges:          [],
+      fallbackWarnings:      [],
+      comparison:            emptyComparisonReport(),
+      hearthstoneComparison: hearthstoneFormats.length > 0 ? emptyHearthstoneComparison() : undefined,
     };
 
     for (const card of cards) {
@@ -247,12 +263,54 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         printLegalities = computed.printLegalities;
         fallbackFormats = computed.fallbackFormats;
       } else {
-        const computed = calculator.computeCard(card.cardId, facts, format => {
+        /** Resolves the exact card facts used for the selected format and patch. */
+        const factsForFormat = (format: string): Facts => {
           const formatFacts = card.formatFactsByFormat?.[format];
           return formatFacts == null ? facts : { ...input.formatFacts, ...formatFacts };
-        });
+        };
+        const computed = calculator.computeCard(card.cardId, facts, factsForFormat);
         legalities = computed.legalities;
         fallbackFormats = computed.fallbackFormats;
+
+        if (result.hearthstoneComparison) {
+          const withoutAnnouncements = new Map<string, LegalitiesValue>();
+          const comparison = compareHearthstonePool(card, legalities, hearthstoneFormats, hearthstoneExceptions, (format, clientInPool) => {
+            if (typeof legalities === 'string') {
+              return undefined;
+            }
+
+            // Check the format itself first, then look for an announcement that
+            // changed a status read by a cross-format rule.
+            const sourceFormats = [format, ...input.config.formats.filter(other => other !== format)];
+            for (const sourceFormat of sourceFormats) {
+              const source = input.hearthstoneAnnouncementSources?.[sourceFormat]?.get(card.cardId);
+              if (source == null) {
+                continue;
+              }
+
+              let withoutAnnouncement = withoutAnnouncements.get(sourceFormat);
+              if (withoutAnnouncement == null) {
+                withoutAnnouncement = calculator.computeCard(card.cardId, facts, currentFormat => {
+                  const currentFacts = factsForFormat(currentFormat);
+                  if (currentFormat !== sourceFormat) {
+                    return currentFacts;
+                  }
+                  // The announcement rule only looks up the card being calculated.
+                  const baseline = sourceFormat === 'battlegrounds' ? input.hearthstoneBattlegroundsBaseline?.get(card.cardId) : undefined;
+                  const statuses = baseline == null ? {} : { [card.cardId]: baseline };
+                  return { ...currentFacts, formatBanlist: { ...currentFacts.formatBanlist, [sourceFormat]: statuses } };
+                }).legalities;
+                withoutAnnouncements.set(sourceFormat, withoutAnnouncement);
+              }
+              const status = typeof withoutAnnouncement === 'string' ? withoutAnnouncement : withoutAnnouncement[format];
+              if (status != null && (status === 'legal') === clientInPool) {
+                return source;
+              }
+            }
+            return undefined;
+          });
+          appendHearthstoneComparison(result.hearthstoneComparison, comparison);
+        }
       }
 
       if (input.game === 'magic') {

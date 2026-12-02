@@ -6,7 +6,7 @@ import { dataSchema } from '../../shared/hearthstone/schema';
 /** Stores legality settings as one JSONB content value per typed row. */
 export const LegalityConfig = dataSchema.table('legality_config', {
   id:      text('id').primaryKey(),
-  kind:    text('kind').$type<'format_scope' | 'overall' | 'format'>().notNull(),
+  kind:    text('kind').$type<'format_scope' | 'overall' | 'format' | 'pool_comparison_exception'>().notNull(),
   content: jsonb('content').$type<Record<string, unknown>>().notNull(),
 }, table => [
   uniqueIndex('legality_config_scope_uq').on(table.kind).where(sql`${table.kind} = 'format_scope'`),

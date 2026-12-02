@@ -7,6 +7,8 @@ import {
   PatchView,
 } from '@tcg-cards/db/schema/local/hearthstone';
 
+import type { PoolAnnouncementSources } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
+
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
 import { replayConstructedAnnouncements } from '../hearthstone/announcement/apply-constructed';
 import { hearthstoneFormatFacts } from './bulk';
@@ -24,6 +26,8 @@ export type HearthstoneLegalityHistory = {
   patchByFormat:              Record<string, number>;
   latestImportedBuildNumber?: number;
   replayWarnings:             string[];
+  cardAnnouncementSources?:   Record<string, PoolAnnouncementSources>;
+  battlegroundsBaseline?:     ReadonlyMap<string, string>;
 };
 
 /** Counts local database statements performed while preparing one calculation. */
@@ -126,20 +130,23 @@ export async function loadHearthstoneLegalityHistory(
       })),
     })),
   });
-  const formatFacts = hearthstoneFormatFacts(formats.map(format => format.formatId === 'battlegrounds'
-    ? {
-      formatId: format.formatId,
-      sets:     format.sets,
-      banlist:  mergeBattlegroundsBanlist(
-        format.banlist.map(item => ({ cardId: item.cardId, status: item.status })),
-        battlegroundsReplay.banlist,
-      ),
-    }
-    : replayedByFormat.get(format.formatId) ?? {
-      formatId: format.formatId,
-      sets:     format.sets,
-      banlist:  format.banlist,
-    }));
+  const rows = formats.filter(format => format.formatId !== 'battlegrounds')
+    .map(format => replayedByFormat.get(format.formatId) ?? format);
+  const includeBattlegrounds = battlegroundsFormat != null || selectedFormatIds.includes('battlegrounds');
+  const formatFacts = hearthstoneFormatFacts([
+    ...rows,
+    // The format is selectable before reference metadata has been saved.
+    ...(includeBattlegrounds
+      ? [{
+        formatId: 'battlegrounds',
+        sets:     battlegroundsFormat?.sets ?? null,
+        banlist:  mergeBattlegroundsBanlist(
+          battlegroundsFormat?.banlist.map(item => ({ cardId: item.cardId, status: item.status })) ?? [],
+          battlegroundsReplay.banlist,
+        ),
+      }]
+      : []),
+  ]);
   formatFacts.enabledMechanics = battlegroundsReplay.enabledMechanics;
   const availablePatches = importedPatches.flatMap(patch => patch.releaseDate == null
     ? []
@@ -158,8 +165,24 @@ export async function loadHearthstoneLegalityHistory(
     patchByFormat[formatId] = patch.buildNumber;
   }
 
+  const announcementsById = new Map(announcements.map(announcement => [announcement.id, announcement]));
+  const cardAnnouncementSources = {
+    ...replay.cardSourcesByFormat,
+    battlegrounds: battlegroundsReplay.cardSources,
+  };
+  for (const sources of Object.values(cardAnnouncementSources)) {
+    for (const [cardId, source] of sources) {
+      const announcement = announcementsById.get(source.id);
+      if (announcement != null) {
+        sources.set(cardId, { ...source, name: announcement.name.trim() || undefined });
+      }
+    }
+  }
+
   return {
     formatFacts,
+    cardAnnouncementSources,
+    battlegroundsBaseline:     new Map(battlegroundsFormat?.banlist.map(item => [item.cardId, item.status])),
     patchByFormat,
     latestImportedBuildNumber: latestImportedBuildNumber(importedPatches),
     replayWarnings:            [...replay.warnings, ...battlegroundsReplay.warnings],

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { createDefinition } from '#task/definition';
 import type { Game } from '@tcg-cards/model/legality/config';
+import { poolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import { missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 
 import {
@@ -56,6 +57,7 @@ const output = z.strictObject({
   unusedMechanics:            z.array(z.string()).optional(),
   missingDerivationRelations: z.array(missingDerivationRelation).optional(),
   comparison,
+  hearthstoneComparison:      poolComparisonReport.optional(),
   pennyList,
 });
 

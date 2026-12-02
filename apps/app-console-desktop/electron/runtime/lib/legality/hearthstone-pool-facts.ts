@@ -3,6 +3,8 @@ import { and, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import { ExtractedCard, ExtractedCardTag, LegalityClassificationPoolMember } from '@tcg-cards/db/schema/local/hearthstone';
 import { Tag } from '@tcg-cards/db/schema/shared/hearthstone/tag';
 
+import { hearthstoneClientMarkerNames, hearthstoneClientMarkers } from './hearthstone-comparison';
+
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
 
 const trinketPoolTagName = 'BACON_TRINKET';
@@ -72,7 +74,7 @@ export function trinketPoolMemberIds(rows: BattlegroundsPoolTagRow[]): string[] 
 }
 
 /** Reads a filtered set of client tags from one imported build. */
-function readBattlegroundsPoolTags(db: LocalDb, buildNumber: number, filter: SQL | undefined) {
+function readClientPoolTags(db: LocalDb, buildNumber: number, filter: SQL | undefined) {
   return db.select({
     cardId:         ExtractedCard.cardId,
     tagName:        Tag.rawName,
@@ -85,9 +87,18 @@ function readBattlegroundsPoolTags(db: LocalDb, buildNumber: number, filter: SQL
     .where(and(sql`${ExtractedCard.buildNumbers} @> ARRAY[${buildNumber}]::integer[]`, filter));
 }
 
+/** Loads explicit direct-entry markers for the selected card IDs in one imported build. */
+export async function loadHearthstoneClientMarkers(db: LocalDb, buildNumber: number, cardIds: string[]) {
+  return hearthstoneClientMarkers(await readClientPoolTags(db, buildNumber, and(
+    inArray(ExtractedCard.cardId, cardIds),
+    inArray(Tag.rawName, hearthstoneClientMarkerNames),
+    eq(ExtractedCardTag.isReferenceTag, false),
+  )));
+}
+
 /** Loads the complete trinket list for the supplied build. */
 export async function loadTrinketPoolMemberIds(db: LocalDb, buildNumber: number): Promise<string[]> {
-  const rows = await readBattlegroundsPoolTags(db, buildNumber, eq(Tag.rawName, trinketPoolTagName));
+  const rows = await readClientPoolTags(db, buildNumber, eq(Tag.rawName, trinketPoolTagName));
   return trinketPoolMemberIds(rows);
 }
 
@@ -105,7 +116,7 @@ export async function loadHearthstonePoolFacts(
   let tagRows: BattlegroundsPoolTagRow[] = [];
   if (buildNumber != null) {
     onQuery?.();
-    tagRows = await readBattlegroundsPoolTags(db, buildNumber, and(
+    tagRows = await readClientPoolTags(db, buildNumber, and(
       inArray(ExtractedCard.cardId, cardIds),
       or(inArray(Tag.rawName, [...battlegroundsTagFields.keys()]), eq(ExtractedCardTag.tagId, battlegroundsDarkGiftTagId)),
     ));

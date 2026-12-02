@@ -461,6 +461,7 @@ interface ItemForm {
 const announcements = ref<any[]>([]);
 const loading = ref(false);
 const selectedId = ref<string | null>(null);
+const route = useRoute();
 const isCreating = ref(false);
 const saving = ref(false);
 const projecting = ref(false);
@@ -2119,6 +2120,10 @@ onMounted(async () => {
     patches.value = patchList ?? [];
     if (patchList?.length > 0) form.version = patchList[0].buildNumber;
   } catch { /* ignore */ }
+  const requested = announcements.value.find(announcement => announcement.id === route.query.id);
+  if (requested != null) {
+    selectAnnouncement(requested);
+  }
 });
 
 // Option/Alt key tracking: switches the "写入缺失/全部图片" button while held.

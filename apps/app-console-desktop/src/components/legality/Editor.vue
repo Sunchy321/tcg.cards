@@ -35,6 +35,15 @@
         />
         <UButton
           v-if="game === 'hearthstone'"
+          label="对照例外"
+          icon="i-lucide-scale"
+          color="neutral"
+          variant="soft"
+          :disabled="loading"
+          @click="poolComparisonOpen = true"
+        />
+        <UButton
+          v-if="game === 'hearthstone'"
           label="卡牌名单"
           icon="i-lucide-list-checks"
           color="neutral"
@@ -284,6 +293,16 @@
         </div>
       </UCard>
     </div>
+
+    <HearthstonePoolComparison
+      v-if="game === 'hearthstone'"
+      v-model:open="poolComparisonOpen"
+      :report="bulkPanelVisible ? bulkReport?.hearthstoneComparison : undefined"
+      :formats="formats"
+      :names="cardNames"
+      :status-name="statusName"
+      @resolve="poolComparisonCardIds = $event"
+    />
 
     <UAlert v-if="error" color="error" variant="soft" title="操作未完成" :description="error" />
     <div v-if="loading" class="flex justify-center py-12">
@@ -730,6 +749,7 @@ import { scryfallStatus } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonDifference, ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { battlegroundsTrinketPool, magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
 import { battlegroundsMechanics } from '@tcg-cards/model/hearthstone/schema/announcement';
+import type { PoolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
 import { classificationPoolMissingMessage, derivationConditionMessage } from '@tcg-cards/shared/legality/condition';
@@ -740,6 +760,7 @@ import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import ClassificationPoolManager from '~/components/legality/ClassificationPoolManager.vue';
 import ConditionEditor from '~/components/legality/ConditionEditor.vue';
 import DerivationWarnings from '~/components/legality/DerivationWarnings.vue';
+import HearthstonePoolComparison from '~/components/legality/HearthstonePoolComparison.vue';
 import { poolMemberConditionLabel } from '~/components/legality/pool-condition';
 import type { TaskOperation } from '~/components/task/TaskController.vue';
 import { getDesktopTaskSnapshot, orpc, startDesktopTask } from '~/lib/orpc';
@@ -781,6 +802,7 @@ type BulkReport = {
   unusedMechanics?:            string[];
   missingDerivationRelations?: MissingDerivationRelation[];
   comparison?:                 ComparisonReport;
+  hearthstoneComparison?:      PoolComparisonReport;
   pennyList?:                  { fileName: string, unmatchedCount: number } | null;
 };
 
@@ -838,6 +860,8 @@ const formatKeywordsSaving = ref(false);
 const formatsOpen = ref(false);
 const formatKeywordsOpen = ref(false);
 const comparisonExceptionsOpen = ref(false);
+const poolComparisonOpen = ref(false);
+const poolComparisonCardIds = ref<string[]>([]);
 const comparisonExceptions = ref<ComparisonException[]>([]);
 const comparisonExceptionsSaved = ref('[]');
 const printRuleSlugs = ref<string[]>([]);
@@ -1656,13 +1680,14 @@ const derivationWarningCardIds = computed(() => [
   ...(result.value?.missingDerivationRelations ?? []),
 ].flatMap(relation => [relation.sourceCardId, relation.targetCardId]));
 
-watch([form, comparisonExceptions, derivationWarningCardIds], async () => {
+watch([form, comparisonExceptions, derivationWarningCardIds, poolComparisonCardIds], async () => {
   const formatRules = form.rules.filter((rule): rule is Rule => !('kind' in rule));
   const ids = [...new Set([
     ...form.overallRules.flatMap(rule => conditionCardIds(rule.payload.condition)),
     ...formatRules.flatMap(rule => conditionCardIds(rule.payload.condition)),
     ...comparisonExceptions.value.flatMap(item => conditionCardIds(item.payload.condition)),
     ...derivationWarningCardIds.value,
+    ...poolComparisonCardIds.value,
   ])];
   const missing = ids.filter(id => !cardNames.value[id] && !pendingCardNames.has(id));
   if (missing.length === 0) {

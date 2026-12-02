@@ -17,6 +17,7 @@ import {
   LegalityClassificationPoolMember,
 } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Game, PrintRule } from '@tcg-cards/model/legality/config';
+import type { ComparisonFormat, PoolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { assertClassificationPoolsExist, conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
 import { parseConfig } from '@tcg-cards/shared/legality/config';
@@ -35,6 +36,7 @@ import {
   magicFormatFacts,
   type BatchCalculation,
   type BatchCard,
+  type BatchCalculatorInput,
   type FallbackWarning,
   type FormatFacts,
 } from './bulk';
@@ -44,7 +46,9 @@ import { unusedBattlegroundsMechanics } from './hearthstone-history';
 import { loadPennySnapshot } from './penny';
 import { maxCharacteristicManaValue } from './magic-mana-value';
 import { oldSchoolComparisonStatus } from './old-school-comparison';
-import { loadHearthstonePoolFacts } from './hearthstone-pool-facts';
+import { loadHearthstoneClientMarkers, loadHearthstonePoolFacts } from './hearthstone-pool-facts';
+
+import { appendHearthstoneComparison, emptyHearthstoneComparison, hearthstoneCardClientPool, hearthstoneComparisonBuilds, readPoolComparisonExceptions } from './hearthstone-comparison';
 
 const CARD_BATCH_SIZE = 200;
 const WRITE_BATCH_SIZE = 800;
@@ -61,6 +65,7 @@ export type LegalityRun = {
   formatFacts:                 FormatFacts;
   formatPatchByFormat:         Record<string, number>;
   latestImportedBuildNumber?:  number;
+  hearthstoneComparisonBuilds: Map<ComparisonFormat, number | undefined>;
   classificationPoolIdsByCard: ReadonlyMap<string, ReadonlySet<string>>;
   comparisonExceptions:        ComparisonException[];
   formats:                     { formatId: string, name: string }[];
@@ -73,6 +78,7 @@ export type LegalityRun = {
   unusedMechanics?:            string[];
   missingDerivationRelations?: MissingDerivationRelation[];
   comparison:                  ComparisonReport;
+  hearthstoneComparison?:      PoolComparisonReport;
   pennyList:                   { fileName: string, unmatchedCount: number } | null;
   databaseCalls:               number;
   startedAt:                   number;
@@ -98,6 +104,7 @@ export type LegalityReport = {
   unusedMechanics?:            string[];
   missingDerivationRelations?: MissingDerivationRelation[];
   comparison:                  ComparisonReport;
+  hearthstoneComparison?:      PoolComparisonReport;
   pennyList?:                  { fileName: string, unmatchedCount: number } | null;
 };
 
@@ -129,6 +136,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     calculator:                  null as unknown as ReturnType<typeof createLegalityBatchCalculator>,
     formatFacts:                 {},
     formatPatchByFormat:         {},
+    hearthstoneComparisonBuilds: new Map(),
     classificationPoolIdsByCard: new Map(),
     comparisonExceptions:        [],
     formats:                     [] as { formatId: string, name: string }[],
@@ -194,6 +202,8 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   const selectedFormats = config.formats;
   let formatFacts: FormatFacts;
   let derivation: ReadonlyMap<string, ReadonlySet<string>> | undefined;
+  let hearthstoneComparison: Pick<BatchCalculatorInput,
+    'hearthstoneComparisonExceptions' | 'hearthstoneAnnouncementSources' | 'hearthstoneBattlegroundsBaseline'> = {};
   if (game === 'magic') {
     trackQuery(run);
     const rows = await database.select({
@@ -208,6 +218,16 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     run.unusedMechanics = unusedBattlegroundsMechanics(config, formatFacts.enabledMechanics);
     run.formatPatchByFormat = history.patchByFormat;
     run.latestImportedBuildNumber = history.latestImportedBuildNumber;
+    run.hearthstoneComparisonBuilds = hearthstoneComparisonBuilds(selectedFormats, history.patchByFormat, history.latestImportedBuildNumber);
+    if (run.hearthstoneComparisonBuilds.size > 0) {
+      trackQuery(run);
+      run.hearthstoneComparison = emptyHearthstoneComparison();
+      hearthstoneComparison = {
+        hearthstoneComparisonExceptions:  await readPoolComparisonExceptions(database),
+        hearthstoneAnnouncementSources:   history.cardAnnouncementSources,
+        hearthstoneBattlegroundsBaseline: history.battlegroundsBaseline,
+      };
+    }
     const prepared = await loadHearthstoneDerivation(database, config, availableFormats, history, tracking, run.classificationPoolIdsByCard);
     derivation = prepared.byFormat;
     run.missingDerivationRelations = prepared.missingRelations;
@@ -233,6 +253,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     comparisonExceptions: run.comparisonExceptions,
     pennyCardIds:         pennySnapshot?.cardIds,
     derivation,
+    ...hearthstoneComparison,
   });
 
   return run;
@@ -266,6 +287,9 @@ export async function processLegalityPage(run: LegalityRun, cursor: LegalityCurs
   run.comparison.same += calculation.comparison.same;
   run.comparison.explained.push(...calculation.comparison.explained);
   run.comparison.unresolved.push(...calculation.comparison.unresolved);
+  if (run.hearthstoneComparison && calculation.hearthstoneComparison) {
+    appendHearthstoneComparison(run.hearthstoneComparison, calculation.hearthstoneComparison);
+  }
   run.cursor = nextCursor;
 
   return {
@@ -289,6 +313,7 @@ export function finishLegalityRun(run: LegalityRun): LegalityReport {
     unusedMechanics:            run.unusedMechanics,
     missingDerivationRelations: run.missingDerivationRelations,
     comparison:                 run.comparison,
+    hearthstoneComparison:      run.hearthstoneComparison,
     pennyList:                  run.pennyList,
   };
 }
@@ -499,13 +524,21 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
     }
   }
   const entitiesByCard = groupBy(entities, entity => entity.cardId);
-  const poolFactsByCard = await loadHearthstonePoolFacts(
-    database,
-    cardIds,
-    run.formatPatchByFormat.battlegrounds ?? run.latestImportedBuildNumber,
-    () => trackQuery(run),
-    run.classificationPoolIdsByCard,
-  );
+  const comparisonBuilds = [...new Set(run.hearthstoneComparisonBuilds.values())]
+    .filter((build): build is number => build != null);
+  const [poolFactsByCard, markersByBuild] = await Promise.all([
+    loadHearthstonePoolFacts(
+      database,
+      cardIds,
+      run.formatPatchByFormat.battlegrounds ?? run.latestImportedBuildNumber,
+      () => trackQuery(run),
+      run.classificationPoolIdsByCard,
+    ),
+    Promise.all(comparisonBuilds.map(async build => {
+      trackQuery(run);
+      return [build, await loadHearthstoneClientMarkers(database, build, cardIds)] as const;
+    })).then(entries => new Map(entries)),
+  ]);
 
   return cards.map(card => {
     const poolFacts = poolFactsByCard[card.cardId]!;
@@ -529,7 +562,14 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
       facts:                 attachedFacts.facts.card,
       classificationPoolIds: attachedFacts.facts.classificationPoolIds,
       formatFactsByFormat:   attachedFacts.formatFactsByFormat,
-      prints:                rows.map(entity => ({
+      hearthstoneClientPool: hearthstoneCardClientPool(
+        card.cardId,
+        rows,
+        run.hearthstoneComparisonBuilds,
+        markersByBuild,
+        run.formatFacts.formatSets,
+      ),
+      prints: rows.map(entity => ({
         cardId:     card.cardId,
         version:    '',
         set:        entity.set,

@@ -1,3 +1,4 @@
+import type { PoolAnnouncementSources } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import { legality } from '@tcg-cards/model/hearthstone/schema/legality';
 import type { Condition } from '@tcg-cards/model/legality/condition';
 import type { Config } from '@tcg-cards/model/legality/config';
@@ -48,7 +49,7 @@ export function replayBattlegroundsAnnouncements(input: {
   today:         string;
   formatCutoff?: string;
   announcements: BattlegroundsReplayAnnouncement[];
-}): { banlist: { cardId: string, status: string }[], enabledMechanics: ReadonlySet<string>, warnings: string[] } {
+}): { banlist: { cardId: string, status: string }[], enabledMechanics: ReadonlySet<string>, warnings: string[], cardSources: PoolAnnouncementSources } {
   const cutoff = input.formatCutoff ?? input.today;
   const events = input.announcements.flatMap(announcement => announcement.items.flatMap(item => {
     if (item.format !== 'battlegrounds' || (item.type !== 'card_change' && item.type !== 'rule_change')) {
@@ -62,9 +63,10 @@ export function replayBattlegroundsAnnouncements(input: {
     || left.item.order - right.item.order);
 
   const statuses = new Map<string, string>();
+  const cardSources: PoolAnnouncementSources = new Map();
   const enabledMechanics = new Set<string>();
   const warnings: string[] = [];
-  for (const { announcement, item } of events) {
+  for (const { announcement, item, effectiveDate } of events) {
     if (item.type === 'rule_change') {
       const toggle = item.ruleId?.match(/^(.+):(on|off)$/);
       if (toggle?.[2] === 'on') {
@@ -78,21 +80,19 @@ export function replayBattlegroundsAnnouncements(input: {
       warnings.push(`公告“${announcement.date}”的战棋卡牌调整缺少有效卡牌，未应用。`);
       continue;
     }
-    if (item.status === 'unavailable') {
-      statuses.set(item.cardId, 'unavailable');
-      continue;
-    }
     if (item.status == null || !legality.safeParse(item.status).success) {
       warnings.push(`公告“${announcement.date}”中卡牌 ${item.cardId} 的状态无法用于可用性计算。`);
       continue;
     }
     statuses.set(item.cardId, item.status);
+    cardSources.set(item.cardId, { id: announcement.id, effectiveDate });
   }
 
   return {
     banlist: [...statuses].map(([cardId, status]) => ({ cardId, status })).sort((left, right) => left.cardId.localeCompare(right.cardId)),
     enabledMechanics,
     warnings,
+    cardSources,
   };
 }
 

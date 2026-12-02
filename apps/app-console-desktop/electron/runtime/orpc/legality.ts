@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { Card as MagicCard, CardPart as MagicCardPart, Print as MagicPrint, Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
 import { Card as HearthstoneCard, Entity as HearthstoneEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityClassificationPool, LegalityClassificationPoolMember, LegalityConfig as HearthstoneConfig, LegalityDerivationRelation } from '@tcg-cards/db/schema/local/hearthstone';
 import { formats as hearthstoneFormatIds } from '@tcg-cards/model/hearthstone/schema/basic';
+import { poolComparisonException } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import { derivationRelation, missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { comparisonException, comparisonExceptionList } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
@@ -25,6 +26,7 @@ import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import { resolveCardNames } from '../lib/hearthstone/card-search';
 import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
 import type { HearthstoneEntityFact } from '../lib/legality/bulk';
+import { addPoolComparisonException, readPoolComparisonExceptions, removePoolComparisonException } from '../lib/legality/hearthstone-comparison';
 import { loadHearthstonePoolFacts, loadTrinketPoolMemberIds } from '../lib/legality/hearthstone-pool-facts';
 import { loadHearthstoneLegalityHistory, loadImportedHearthstonePatches } from '../lib/legality/hearthstone-history-data';
 import { loadHearthstoneDerivation, readDerivationRelations } from '../lib/legality/hearthstone-derivation-data';
@@ -970,7 +972,9 @@ type ClassificationPoolProcedures = ReturnType<typeof createClassificationPoolPr
 /** Maintenance procedures for the current Hearthstone derivation relations. */
 type DerivationProcedures = ReturnType<typeof createDerivationProcedures>;
 /** Shared legality operations with Hearthstone-only maintenance where applicable. */
-type LegalityRouterFor<G extends Game> = BaseLegalityRouter & (G extends 'hearthstone' ? ClassificationPoolProcedures & DerivationProcedures : object);
+type LegalityRouterFor<G extends Game> = BaseLegalityRouter & (G extends 'hearthstone'
+  ? ClassificationPoolProcedures & DerivationProcedures & ReturnType<typeof createPoolComparisonProcedures>
+  : object);
 
 /** Exposes Hearthstone's current derivation relations for maintenance. */
 function createDerivationProcedures() {
@@ -991,8 +995,20 @@ function createDerivationProcedures() {
   };
 }
 
+/** Exposes Hearthstone's direct-pool acknowledgments for maintenance. */
+function createPoolComparisonProcedures() {
+  return {
+    listPoolComparisonExceptions: os.output(z.array(poolComparisonException))
+      .handler(() => readPoolComparisonExceptions(getLocalDb())),
+    addPoolComparisonException: os.input(poolComparisonException)
+      .handler(({ input }) => addPoolComparisonException(getLocalDb(), input)),
+    removePoolComparisonException: os.input(poolComparisonException)
+      .handler(({ input }) => removePoolComparisonException(getLocalDb(), input)),
+  };
+}
+
 /** Adds Hearthstone-only maintenance procedures to the shared legality API. */
 export function createLegalityRouter<G extends Game>(game: G): LegalityRouterFor<G> {
   const base = createBaseLegalityRouter(game);
-  return (game === 'hearthstone' ? { ...base, ...createClassificationPoolProcedures(), ...createDerivationProcedures() } : base) as LegalityRouterFor<G>;
+  return (game === 'hearthstone' ? { ...base, ...createClassificationPoolProcedures(), ...createDerivationProcedures(), ...createPoolComparisonProcedures() } : base) as LegalityRouterFor<G>;
 }
