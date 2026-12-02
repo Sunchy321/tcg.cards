@@ -1,9 +1,10 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { os } from '@orpc/server';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import { Card as MagicCard, CardPart as MagicCardPart, Print as MagicPrint, Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
-import { Card as HearthstoneCard, Entity as HearthstoneEntity, LatestEntity as HearthstoneLatestEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityConfig as HearthstoneConfig } from '@tcg-cards/db/schema/local/hearthstone';
+import { Card as HearthstoneCard, Entity as HearthstoneEntity, LatestEntity as HearthstoneLatestEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityClassificationPool, LegalityClassificationPoolMember, LegalityConfig as HearthstoneConfig } from '@tcg-cards/db/schema/local/hearthstone';
 import { formats as hearthstoneFormatIds } from '@tcg-cards/model/hearthstone/schema/basic';
 import { comparisonException, comparisonExceptionList } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
@@ -15,14 +16,16 @@ import { formats as magicFormatIds } from '@tcg-cards/model/magic/schema/basic';
 import { computeCardWithPrintRulesAndRuleTrace, computeCardWithRuleTrace } from '@tcg-cards/shared/legality/compute';
 import { fields } from '@tcg-cards/model/legality/condition';
 import type { Condition, Facts } from '@tcg-cards/model/legality/condition';
-import { conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
+import { assertClassificationPoolsExist, conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
 import { ruleSlug } from '@tcg-cards/model/legality/slug';
 import { assertUniqueRuleSlugs, defaultRuleSlug } from '@tcg-cards/shared/legality/slug';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
-import { hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
+import { attachHearthstonePoolFacts, hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
 import type { HearthstoneEntityFact } from '../lib/legality/bulk';
+import { loadHearthstonePoolFacts } from '../lib/legality/hearthstone-pool-facts';
 import { loadHearthstoneLegalityHistory } from '../lib/legality/hearthstone-history-data';
+import { classificationPoolValidationError, updateExistingClassificationPoolName } from '../lib/legality/classification-pool-rpc';
 import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
 import { loadPennySnapshot } from '../lib/legality/penny';
 import { magicFormatKeywordMap } from '../lib/magic/announcement/data/format-keywords';
@@ -180,17 +183,24 @@ async function readFacts(game: Game, cardId: string): Promise<CardFactSnapshot> 
     throw new Error('找不到这张卡牌');
   }
   const [currentEntity, entities] = await Promise.all([
-    db.select({ set: HearthstoneLatestEntity.set, collectible: HearthstoneLatestEntity.collectible })
+    db.select({
+      set:          HearthstoneLatestEntity.set,
+      type:         HearthstoneLatestEntity.type,
+      inBobsTavern: HearthstoneLatestEntity.inBobsTavern,
+      collectible:  HearthstoneLatestEntity.collectible,
+    })
       .from(HearthstoneLatestEntity)
       .where(eq(HearthstoneLatestEntity.cardId, cardId))
       .limit(1),
     db.select({
-      cardId:      HearthstoneEntity.cardId,
-      version:     HearthstoneEntity.version,
-      set:         HearthstoneEntity.set,
-      collectible: HearthstoneEntity.collectible,
-      rarity:      HearthstoneEntity.rarity,
-      releaseDate: HearthstoneSet.releaseDate,
+      cardId:       HearthstoneEntity.cardId,
+      version:      HearthstoneEntity.version,
+      set:          HearthstoneEntity.set,
+      type:         HearthstoneEntity.type,
+      inBobsTavern: HearthstoneEntity.inBobsTavern,
+      collectible:  HearthstoneEntity.collectible,
+      rarity:       HearthstoneEntity.rarity,
+      releaseDate:  HearthstoneSet.releaseDate,
     })
       .from(HearthstoneEntity)
       .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
@@ -199,9 +209,11 @@ async function readFacts(game: Game, cardId: string): Promise<CardFactSnapshot> 
   return {
     facts: {
       card: {
-        id:          cardId,
-        set:         currentEntity[0]?.set ?? null,
-        collectible: currentEntity[0]?.collectible ?? false,
+        id:           cardId,
+        set:          currentEntity[0]?.set ?? null,
+        type:         currentEntity[0]?.type ?? null,
+        inBobsTavern: currentEntity[0]?.inBobsTavern ?? false,
+        collectible:  currentEntity[0]?.collectible ?? false,
       },
       prints: entities.map(entity => ({ set: entity.set, rarity: entity.rarity, releaseDate: entity.releaseDate })),
     },
@@ -646,8 +658,121 @@ async function writeFormatKeywords(keywords: FormatKeyword[]) {
     .onConflictDoUpdate({ target: MagicConfig.id, set: { content } });
 }
 
+const classificationPool = z.strictObject({
+  id:      z.uuid(),
+  name:    z.string().min(1),
+  cardIds: z.array(z.string().min(1)),
+});
+const saveClassificationPoolInput = z.strictObject({
+  id:      z.uuid().optional(),
+  name:    z.string().trim().min(1),
+  cardIds: z.array(z.string().min(1)),
+});
+const deleteClassificationPoolInput = z.strictObject({ id: z.uuid() });
+
+/** Loads active named lists and their sorted card members for the Hearthstone editor. */
+async function readClassificationPools() {
+  const db = getLocalDb();
+  const [pools, members] = await Promise.all([
+    db.select({ id: LegalityClassificationPool.id, name: LegalityClassificationPool.name })
+      .from(LegalityClassificationPool)
+      .orderBy(asc(LegalityClassificationPool.name)),
+    db.select({ poolId: LegalityClassificationPoolMember.poolId, cardId: LegalityClassificationPoolMember.cardId })
+      .from(LegalityClassificationPoolMember)
+      .orderBy(asc(LegalityClassificationPoolMember.poolId), asc(LegalityClassificationPoolMember.cardId)),
+  ]);
+  const membersByPool = new Map<string, string[]>();
+  for (const member of members) {
+    const cardIds = membersByPool.get(member.poolId) ?? [];
+    cardIds.push(member.cardId);
+    membersByPool.set(member.poolId, cardIds);
+  }
+  return {
+    pools: pools.map(pool => ({ id: pool.id, name: pool.name, cardIds: membersByPool.get(pool.id) ?? [] })),
+  };
+}
+
+/** Loads the active list IDs and rejects stale rule references without exposing those IDs. */
+async function assertActiveClassificationPoolsExist(value: Config) {
+  const db = getLocalDb();
+  const pools = await db.select({ id: LegalityClassificationPool.id }).from(LegalityClassificationPool);
+  try {
+    assertClassificationPoolsExist(value, new Set(pools.map(pool => pool.id)));
+  } catch (cause) {
+    throw classificationPoolValidationError(cause);
+  }
+}
+
+/** Replaces one current list and its membership within a single transaction. */
+async function saveClassificationPool(input: z.infer<typeof saveClassificationPoolInput>) {
+  if (new Set(input.cardIds).size !== input.cardIds.length) {
+    throw new Error('名单成员不能重复');
+  }
+  const id = input.id ?? randomUUID();
+  const name = input.name.trim();
+  const db = getLocalDb();
+  await db.transaction(async tx => {
+    const duplicateNames = await tx.select({ id: LegalityClassificationPool.id })
+      .from(LegalityClassificationPool)
+      .where(eq(LegalityClassificationPool.name, name))
+      .limit(1);
+    if (duplicateNames[0] && duplicateNames[0].id !== id) {
+      throw new Error('名单名称已存在');
+    }
+    if (input.id == null) {
+      await tx.insert(LegalityClassificationPool).values({ id, name });
+    } else {
+      await updateExistingClassificationPoolName(async () => {
+        const updated = await tx.update(LegalityClassificationPool)
+          .set({ name })
+          .where(eq(LegalityClassificationPool.id, id))
+          .returning({ id: LegalityClassificationPool.id });
+        return updated.length > 0;
+      });
+    }
+
+    const currentMembers = await tx.select({ cardId: LegalityClassificationPoolMember.cardId })
+      .from(LegalityClassificationPoolMember)
+      .where(eq(LegalityClassificationPoolMember.poolId, id));
+    const currentCardIds = new Set(currentMembers.map(member => member.cardId));
+    const nextCardIds = new Set(input.cardIds);
+    const addedCardIds = [...nextCardIds].filter(cardId => !currentCardIds.has(cardId));
+    const removedCardIds = [...currentCardIds].filter(cardId => !nextCardIds.has(cardId));
+    if (addedCardIds.length > 0) {
+      await tx.insert(LegalityClassificationPoolMember).values(addedCardIds.map(cardId => ({ poolId: id, cardId })));
+    }
+    if (removedCardIds.length > 0) {
+      // Hard deletion is intentional because list membership is a current fact with no historical meaning.
+      await tx.delete(LegalityClassificationPoolMember).where(and(
+        eq(LegalityClassificationPoolMember.poolId, id),
+        inArray(LegalityClassificationPoolMember.cardId, removedCardIds),
+      ));
+    }
+  });
+  return { id, name, cardIds: [...input.cardIds].sort() };
+}
+
+/** Creates Hearthstone-only classification-list procedures. */
+function createClassificationPoolProcedures() {
+  return {
+    loadClassificationPools: os.output(z.strictObject({ pools: z.array(classificationPool) }))
+      .handler(readClassificationPools),
+    saveClassificationPool: os.input(saveClassificationPoolInput).output(classificationPool)
+      .handler(async ({ input }) => saveClassificationPool(input)),
+    deleteClassificationPool: os.input(deleteClassificationPoolInput).output(z.strictObject({ deleted: z.literal(true) }))
+      .handler(async ({ input }) => {
+        const db = getLocalDb();
+        await db.transaction(async tx => {
+          // Hard deletion is intentional because card lists have no historical meaning; missing IDs remain visible to rule validation.
+          await tx.delete(LegalityClassificationPool).where(eq(LegalityClassificationPool.id, input.id));
+        });
+        return { deleted: true as const };
+      }),
+  };
+}
+
 /** Exposes configuration editing and unsaved single-card trial for one game. */
-export function createLegalityRouter(game: Game) {
+function createBaseLegalityRouter(game: Game) {
   return {
     load: os.output(z.strictObject({
       formats:  z.array(formatItem),
@@ -667,6 +792,9 @@ export function createLegalityRouter(game: Game) {
     save: os.input(config).output(config).handler(async ({ input }) => {
       const formats = await listFormats(game);
       const parsed = parseConfig(input, game, formats.map(format => format.formatId));
+      if (game === 'hearthstone') {
+        await assertActiveClassificationPoolsExist(parsed);
+      }
       await writeConfig(game, parsed);
       return parsed;
     }),
@@ -741,6 +869,9 @@ export function createLegalityRouter(game: Game) {
       const formats = await listFormats(game);
       const availableFormats = formats.map(format => format.formatId);
       const validatedConfig = parseConfig(input.config, game, availableFormats);
+      if (game === 'hearthstone') {
+        await assertActiveClassificationPoolsExist(validatedConfig);
+      }
       const factSnapshot = await readFacts(game, input.cardId);
       const facts = factSnapshot.facts;
       const db = getLocalDb();
@@ -756,14 +887,28 @@ export function createLegalityRouter(game: Game) {
       } else {
         const history = await loadHearthstoneLegalityHistory(db, validatedConfig.formats);
         Object.assign(facts, history.formatFacts);
-        const formatFactsByFormat = hearthstoneFactsAtPatches(
+        const poolFactsByCard = await loadHearthstonePoolFacts(
+          db,
+          [input.cardId],
+          history.patchByFormat.battlegrounds ?? history.latestImportedBuildNumber,
+        );
+        const poolFacts = poolFactsByCard[input.cardId]!;
+        const historicalFactsByFormat = hearthstoneFactsAtPatches(
           input.cardId,
           history.patchByFormat,
           history.formatFacts,
           factSnapshot.hearthstoneEntities,
         );
+        const attachedFacts = attachHearthstonePoolFacts(facts, historicalFactsByFormat, poolFacts);
         return {
-          ...computeCardWithRuleTrace(game, input.cardId, validatedConfig, availableFormats, facts, format => formatFactsByFormat[format] ?? facts),
+          ...computeCardWithRuleTrace(
+            game,
+            input.cardId,
+            validatedConfig,
+            availableFormats,
+            attachedFacts.facts,
+            format => attachedFacts.formatFactsByFormat[format] ?? attachedFacts.facts,
+          ),
           pennyList: null,
           prints:    [],
         };
@@ -801,4 +946,14 @@ export function createLegalityRouter(game: Game) {
       };
     }),
   };
+}
+
+type BaseLegalityRouter = ReturnType<typeof createBaseLegalityRouter>;
+type ClassificationPoolProcedures = ReturnType<typeof createClassificationPoolProcedures>;
+type LegalityRouterFor<G extends Game> = BaseLegalityRouter & (G extends 'hearthstone' ? ClassificationPoolProcedures : object);
+
+/** Keeps classification-list management out of the Magic API surface. */
+export function createLegalityRouter<G extends Game>(game: G): LegalityRouterFor<G> {
+  const base = createBaseLegalityRouter(game);
+  return (game === 'hearthstone' ? { ...base, ...createClassificationPoolProcedures() } : base) as LegalityRouterFor<G>;
 }

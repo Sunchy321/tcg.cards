@@ -34,6 +34,15 @@
           @click="comparisonExceptionsOpen = true"
         />
         <UButton
+          v-if="game === 'hearthstone'"
+          label="卡牌名单"
+          icon="i-lucide-list-checks"
+          color="neutral"
+          variant="soft"
+          :disabled="loading"
+          @click="poolManagerOpen = true"
+        />
+        <UButton
           label="赛制配置"
           icon="i-lucide-list-filter"
           color="neutral"
@@ -364,6 +373,7 @@
                       :format-allowed="item.kind === 'format'"
                       :format-status-allowed="item.kind === 'format'"
                       :penny-list-allowed="item.kind === 'format' && item.rule.formats.length === 1 && item.rule.formats[0] === 'penny'"
+                      :classification-pools="classificationPools"
                       :formats="item.kind === 'format' ? dependencyFormats(item.rule) : []"
                       :statuses="statusOptions"
                       :search="search"
@@ -411,6 +421,17 @@
         </div>
       </template>
     </UModal>
+
+    <ClassificationPoolManager
+      v-if="game === 'hearthstone'"
+      v-model:open="poolManagerOpen"
+      :pools="classificationPools"
+      :config="form"
+      :saved-config="persistedConfig"
+      :search="search"
+      :resolve="resolve"
+      @update:pools="classificationPools = $event"
+    />
 
     <UModal
       :open="comparisonExceptionsOpen"
@@ -489,6 +510,7 @@
                   :fields="fields"
                   :format-allowed="true"
                   :format-status-allowed="false"
+                  :classification-pools="classificationPools"
                   :formats="[]"
                   :statuses="statusOptions"
                   :search="search"
@@ -672,11 +694,14 @@ import { scryfallStatus } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonDifference, ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
 import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
+import { classificationPoolMissingMessage } from '@tcg-cards/shared/legality/condition';
 import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
 import type { TaskPageSnapshot, TaskRunStatus } from '@tcg-cards/model/task';
 
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
+import ClassificationPoolManager from '~/components/legality/ClassificationPoolManager.vue';
 import ConditionEditor from '~/components/legality/ConditionEditor.vue';
+import { poolMemberConditionLabel } from '~/components/legality/pool-condition';
 import type { TaskOperation } from '~/components/task/TaskController.vue';
 import { getDesktopTaskSnapshot, orpc, startDesktopTask } from '~/lib/orpc';
 import { pageSlice, reportPageSize } from './report-pagination';
@@ -753,10 +778,13 @@ const orderedRules = computed<OrderedRule[]>({
 const formats = ref<{ formatId: string, name: string }[]>([]);
 const statuses = ref<string[]>([]);
 const fields = ref<Field[]>([]);
+const classificationPools = ref<Array<{ id: string, name: string, cardIds: string[] }>>([]);
+const poolManagerOpen = ref(false);
 const editingConditions = ref(new Set<string>());
 const cardNames = ref<Record<string, string>>({});
 const pendingCardNames = new Set<string>();
 const saved = ref('');
+const persistedConfig = computed<Config>(() => saved.value ? JSON.parse(saved.value) as Config : form);
 const savedFormats = ref<string[]>([]);
 const savedFormatKeywords = ref<Config['formatKeywords']>([]);
 const loading = ref(true);
@@ -928,6 +956,9 @@ function conditionDescription(node: Condition | undefined): string {
   if (node.kind === 'pennyList') {
     return '卡牌在 Penny 名单中';
   }
+  if (node.kind === 'poolMember') {
+    return `卡牌属于名单“${poolMemberConditionLabel(node, classificationPools.value)}”`;
+  }
   const field = fields.value.find(item => item.id === node.field)?.label ?? '所选内容';
   const comparison = comparisonLabels[node.operator];
   if (['lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets'].includes(node.operator)) {
@@ -948,7 +979,7 @@ function conditionCardIds(node: Condition | undefined): string[] {
   if (node.kind === 'not' || node.kind === 'anyPrint' || node.kind === 'allPrint') {
     return conditionCardIds(node.child);
   }
-  if (node.kind === 'formatStatus' || node.kind === 'pennyList') {
+  if (node.kind === 'formatStatus' || node.kind === 'poolMember' || node.kind === 'pennyList') {
     return [];
   }
   return node.field === 'card.id' ? (Array.isArray(node.value) ? node.value : [node.value]).filter(Boolean) : [];
@@ -1445,14 +1476,16 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const [data, savedExceptions, savedPrintRules] = await Promise.all([
+    const [data, savedExceptions, savedPrintRules, poolData] = await Promise.all([
       api.value.load(),
       props.game === 'magic' ? orpc.magic.legality.loadComparisonExceptions() : Promise.resolve([]),
       props.game === 'magic' ? orpc.magic.legality.loadPrintRules() : Promise.resolve([]),
+      props.game === 'hearthstone' ? orpc.hearthstone.legality.loadClassificationPools() : Promise.resolve({ pools: [] }),
     ]);
     formats.value = data.formats;
     statuses.value = data.statuses;
     fields.value = data.fields;
+    classificationPools.value = poolData.pools;
     form.formats = data.config.formats;
     savedFormats.value = [...data.config.formats];
     form.overallRules = data.config.overallRules;
@@ -1516,9 +1549,11 @@ async function preview() {
     if (version === previewVersion) {
       result.value = value;
     }
-  } catch {
+  } catch (cause) {
     if (version === previewVersion) {
-      previewError.value = '无法完成试算，请检查当前规则后重试。';
+      previewError.value = cause instanceof Error && cause.message === classificationPoolMissingMessage
+        ? classificationPoolMissingMessage
+        : '无法完成试算，请检查当前规则后重试。';
     }
   } finally {
     if (version === previewVersion) {
@@ -1527,7 +1562,7 @@ async function preview() {
   }
 }
 
-watch([form, cardId], () => {
+watch([form, cardId, classificationPools], () => {
   void preview();
 }, { deep: true });
 watch([form, comparisonExceptions], async () => {

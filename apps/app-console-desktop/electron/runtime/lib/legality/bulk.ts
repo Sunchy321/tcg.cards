@@ -3,6 +3,7 @@ import { createLegalityCalculator, type LegalityCalculatorOptions, type PrintLeg
 import type { Facts } from '@tcg-cards/model/legality/condition';
 import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { compareCardLegalities, emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
+import type { HearthstonePoolCardFact } from './hearthstone-pool-facts';
 
 /** Stored overall state or per-format state for a card or print. */
 export type LegalitiesValue = string | Record<string, string>;
@@ -21,14 +22,15 @@ export type BatchPrint = {
 
 /** Card facts and its current state, with all print rows from one database batch. */
 export type BatchCard = {
-  cardId:               string;
-  version:              string;
-  name:                 string;
-  legalities:           LegalitiesValue;
-  scryfallLegalities?:  Record<string, string> | null;
-  facts:                Facts['card'];
-  formatFactsByFormat?: Record<string, Facts>;
-  prints:               BatchPrint[];
+  cardId:                 string;
+  version:                string;
+  name:                   string;
+  legalities:             LegalitiesValue;
+  classificationPoolIds?: ReadonlySet<string>;
+  scryfallLegalities?:    Record<string, string> | null;
+  facts:                  Facts['card'];
+  formatFactsByFormat?:   Record<string, Facts>;
+  prints:                 BatchPrint[];
 };
 
 /** One card state change ready for a batch update. */
@@ -63,12 +65,14 @@ export type FormatFacts = Pick<Facts, 'formatSets' | 'formatBanlist' | 'formatBa
 
 /** Hearthstone entity fields retained for one imported patch. */
 export type HearthstoneEntityFact = {
-  cardId:      string;
-  version:     number[];
-  set:         string;
-  collectible: boolean;
-  rarity:      string | null;
-  releaseDate: string | null;
+  cardId:       string;
+  version:      number[];
+  set:          string;
+  type:         string;
+  inBobsTavern: boolean;
+  collectible:  boolean;
+  rarity:       string | null;
+  releaseDate:  string | null;
 };
 
 /** Builds one card's rule facts from the entity rows present at each format cutoff. */
@@ -84,14 +88,40 @@ export function hearthstoneFactsAtPatches(
     return [formatId, {
       ...formatFacts,
       card: {
-        id:          cardId,
-        set:         entity?.set ?? null,
-        collectible: entity?.collectible ?? false,
+        id:           cardId,
+        set:          entity?.set ?? null,
+        type:         entity?.type ?? null,
+        inBobsTavern: entity?.inBobsTavern ?? false,
+        collectible:  entity?.collectible ?? false,
       },
       prints:           rows.map(row => ({ set: row.set, rarity: row.rarity, releaseDate: row.releaseDate })),
       formatCardExists: { [formatId]: entity != null },
     } satisfies Facts];
   }));
+}
+
+/** Adds saved list membership and the current Battlegrounds markers to shared card facts. */
+export function attachHearthstonePoolFacts(
+  facts: Facts,
+  formatFactsByFormat: Record<string, Facts>,
+  poolFacts: HearthstonePoolCardFact,
+): { facts: Facts, formatFactsByFormat: Record<string, Facts> } {
+  const sharedFacts: Facts = { ...facts, classificationPoolIds: poolFacts.classificationPoolIds };
+  const byFormat = Object.fromEntries(Object.entries(formatFactsByFormat).map(([formatId, formatFacts]) => [
+    formatId,
+    { ...formatFacts, classificationPoolIds: poolFacts.classificationPoolIds },
+  ]));
+  const battlegroundsFacts = byFormat.battlegrounds ?? sharedFacts;
+  byFormat.battlegrounds = {
+    ...battlegroundsFacts,
+    classificationPoolIds: poolFacts.classificationPoolIds,
+    card:                  {
+      ...battlegroundsFacts.card,
+      battlegroundsTavernSpell:   poolFacts.battlegroundsTavernSpell,
+      battlegroundsHeroDraftable: poolFacts.battlegroundsHeroDraftable,
+    },
+  };
+  return { facts: sharedFacts, formatFactsByFormat: byFormat };
 }
 
 /** Indexes announcement-derived statuses and group restrictions by format and card. */
@@ -183,8 +213,9 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
     for (const card of cards) {
       const facts: Facts = {
         ...input.formatFacts,
-        card:   card.facts,
-        prints: card.prints.map(print => print.facts),
+        card:                  card.facts,
+        prints:                card.prints.map(print => print.facts),
+        classificationPoolIds: card.classificationPoolIds,
       };
       let legalities: LegalitiesValue;
       let printLegalities: PrintLegalities[] = [];

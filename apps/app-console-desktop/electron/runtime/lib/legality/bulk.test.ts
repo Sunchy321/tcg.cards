@@ -1,9 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
 import { announcementRuleId, type Config, type PrintRule } from '@tcg-cards/model/legality/config';
+import type { Facts } from '@tcg-cards/model/legality/condition';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
 import { computeCard } from '@tcg-cards/shared/legality/compute';
 import { computeLegalityBatch, hearthstoneFactsAtPatches, magicFormatFacts } from './bulk';
+import type { BatchCard } from './bulk';
+import { battlegroundsPoolFacts } from './hearthstone-pool-facts';
 
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
@@ -65,7 +68,7 @@ describe('batch legality calculation', () => {
         payload: {},
       }],
     };
-    const cards = [
+    const cards: BatchCard[] = [
       {
         cardId:              'old-card',
         version:             '',
@@ -73,9 +76,9 @@ describe('batch legality calculation', () => {
         legalities:          {},
         facts:               { set: 'CURRENT_SET', collectible: true },
         formatFactsByFormat: hearthstoneFactsAtPatches('old-card', { [format]: 900 }, {}, [
-          { cardId: 'other-card', version: [900], set: 'WRONG_SET', collectible: false, rarity: null, releaseDate: null },
-          { cardId: 'old-card', version: [900], set: 'CLASSIC_SET', collectible: true, rarity: 'legendary', releaseDate: '2020-01-01' },
-          { cardId: 'old-card', version: [1000], set: 'CURRENT_SET', collectible: true, rarity: 'legendary', releaseDate: '2024-01-01' },
+          { cardId: 'other-card', version: [900], set: 'WRONG_SET', type: 'minion', inBobsTavern: false, collectible: false, rarity: null, releaseDate: null },
+          { cardId: 'old-card', version: [900], set: 'CLASSIC_SET', type: 'hero', inBobsTavern: true, collectible: true, rarity: 'legendary', releaseDate: '2020-01-01' },
+          { cardId: 'old-card', version: [1000], set: 'CURRENT_SET', type: 'minion', inBobsTavern: false, collectible: true, rarity: 'legendary', releaseDate: '2024-01-01' },
         ]),
         prints: [],
       },
@@ -86,7 +89,7 @@ describe('batch legality calculation', () => {
         legalities:          {},
         facts:               { set: 'CURRENT_SET', collectible: true },
         formatFactsByFormat: hearthstoneFactsAtPatches('new-card', { [format]: 900 }, {}, [
-          { cardId: 'new-card', version: [1000], set: 'FUTURE_SET', collectible: true, rarity: 'legendary', releaseDate: '2024-01-01' },
+          { cardId: 'new-card', version: [1000], set: 'FUTURE_SET', type: 'minion', inBobsTavern: false, collectible: true, rarity: 'legendary', releaseDate: '2024-01-01' },
         ]),
         prints: [],
       },
@@ -113,6 +116,142 @@ describe('batch legality calculation', () => {
       expect(computeCard('hearthstone', card.cardId, formatConfig, [format], currentFacts, currentFormat => card.formatFactsByFormat?.[currentFormat] ?? currentFacts).legalities)
         .toEqual(change.legalities);
     }
+  });
+
+  test('matches single-card and batch results for Battlegrounds markers, list membership, and announcements', () => {
+    const format = 'battlegrounds';
+    const poolId = '00000000-0000-4000-8000-000000000010';
+    const formats = [format];
+    const directFacts = battlegroundsPoolFacts([
+      { cardId: 'spell-a', tagName: 'IS_BACON_POOL_SPELL', tagValue: 1 },
+      { cardId: 'blocked-hero', tagName: 'BACON_HERO_CAN_BE_DRAFTED', tagValue: 1 },
+    ], ['minion-a', 'spell-a', 'blocked-hero', 'manual-hero']);
+    const config: Config = {
+      formats,
+      overallRules: [],
+      rules:        [
+        { id: announcementRuleId, slug: 'announcement', kind: 'announcement' },
+        {
+          id:      first,
+          slug:    'minion-in-tavern',
+          formats: [format],
+          cardIds: [],
+          status:  'legal',
+          payload: { condition: { kind: 'compare', field: 'card.inBobsTavern', operator: 'eq', value: 'true' } },
+        },
+        {
+          id:      second,
+          slug:    'tavern-spell',
+          formats: [format],
+          cardIds: [],
+          status:  'legal',
+          payload: { condition: { kind: 'compare', field: 'card.battlegroundsTavernSpell', operator: 'eq', value: 'true' } },
+        },
+        {
+          id:      '00000000-0000-4000-8000-000000000005',
+          slug:    'draftable-hero',
+          formats: [format],
+          cardIds: [],
+          status:  'legal',
+          payload: { condition: { kind: 'compare', field: 'card.battlegroundsHeroDraftable', operator: 'eq', value: 'true' } },
+        },
+        {
+          id:      '00000000-0000-4000-8000-000000000006',
+          slug:    'manual-hero',
+          formats: [format],
+          cardIds: [],
+          status:  'legal',
+          payload: { condition: { kind: 'poolMember', poolId } },
+        },
+      ],
+    };
+    const cards = [
+      { cardId: 'minion-a', inBobsTavern: true },
+      { cardId: 'spell-a', inBobsTavern: false },
+      { cardId: 'blocked-hero', inBobsTavern: false },
+      { cardId: 'manual-hero', inBobsTavern: false },
+    ].map(({ cardId, inBobsTavern }) => {
+      const historyFacts = hearthstoneFactsAtPatches(cardId, { [format]: 1000 }, {}, [{
+        cardId,
+        version:     [1000],
+        set:         'BATTLEGROUNDS',
+        type:        cardId === 'spell-a' ? 'tavern_spell' : cardId.includes('hero') ? 'hero' : 'minion',
+        collectible: false,
+        rarity:      null,
+        releaseDate: null,
+        inBobsTavern,
+      }])[format]!;
+      const formatFactsByFormat: Record<string, Facts> = {
+        [format]: {
+          ...historyFacts,
+          card:                  { ...historyFacts.card, ...directFacts[cardId] },
+          classificationPoolIds: cardId === 'manual-hero' ? new Set([poolId]) : new Set<string>(),
+          ...(cardId === 'blocked-hero' ? { formatBanlist: { [format]: { [cardId]: 'unavailable' } } } : {}),
+        },
+      };
+      return {
+        cardId,
+        version:    '',
+        name:       cardId,
+        legalities: {},
+        facts:      {},
+        formatFactsByFormat,
+        prints:     [],
+      };
+    });
+    const batch = computeLegalityBatch({
+      game:             'hearthstone',
+      config,
+      availableFormats: formats,
+      formatNames:      { [format]: '战棋' },
+      formatFacts:      {},
+      cards,
+    });
+
+    expect(batch.cardChanges.map(({ cardId, legalities }) => ({ cardId, legalities }))).toEqual([
+      { cardId: 'minion-a', legalities: { [format]: 'legal' } },
+      { cardId: 'spell-a', legalities: { [format]: 'legal' } },
+      { cardId: 'blocked-hero', legalities: { [format]: 'unavailable' } },
+      { cardId: 'manual-hero', legalities: { [format]: 'legal' } },
+    ]);
+    for (const card of cards) {
+      const facts = { card: card.facts, prints: [] };
+      const batchChange = batch.cardChanges.find(change => change.cardId === card.cardId);
+      if (!batchChange) {
+        throw new Error(`Expected a result for ${card.cardId}`);
+      }
+      expect(computeCard('hearthstone', card.cardId, config, formats, facts, currentFormat => card.formatFactsByFormat[currentFormat] ?? facts).legalities)
+        .toEqual(batchChange.legalities);
+    }
+  });
+
+  test('passes manual-list facts to overall rules in batch calculation', () => {
+    const format = 'battlegrounds';
+    const poolId = '00000000-0000-4000-8000-000000000010';
+    const config: Config = {
+      formats:      [format],
+      overallRules: [{
+        id:      first,
+        slug:    'manual-overall-pool',
+        cardIds: [],
+        status:  'minor',
+        payload: { condition: { kind: 'poolMember', poolId } },
+      }],
+      rules: [],
+    };
+    const card = {
+      cardId:                'hero-a', version:               '', name:                  'Hero A', legalities:            {}, facts:                 {},
+      classificationPoolIds: new Set([poolId]), prints:                [],
+    };
+    const batch = computeLegalityBatch({
+      game: 'hearthstone', config, availableFormats: [format], formatNames: { [format]: '战棋' }, formatFacts: {}, cards: [card],
+    });
+    const single = computeCard('hearthstone', 'hero-a', config, [format], {
+      card: {}, prints: [], classificationPoolIds: new Set([poolId]),
+    });
+
+    expect(batch.cardChanges).toEqual([{ cardId: 'hero-a', version: '', legalities: 'minor' }]);
+    expect(single.legalities).toBe('minor');
   });
 
   test('writes announcement points and updates cards whose points changed', () => {
@@ -363,5 +502,51 @@ describe('batch legality calculation', () => {
         scryfallStatus: 'banned',
       }],
     });
+  });
+
+  test('creates current Battlegrounds facts when the format has no terminal patch snapshot', async () => {
+    const bulkModule = await import('./bulk');
+    const attachHearthstonePoolFacts = bulkModule.attachHearthstonePoolFacts;
+    expect(typeof attachHearthstonePoolFacts).toBe('function');
+    if (typeof attachHearthstonePoolFacts !== 'function') {
+      return;
+    }
+
+    const currentFacts: Facts = {
+      card:          { type: 'minion', inBobsTavern: true, set: 'CURRENT', collectible: false },
+      prints:        [],
+      formatBanlist: { battlegrounds: { 'card-a': 'unavailable' } },
+    };
+    const poolFacts = {
+      battlegroundsTavernSpell:   false,
+      battlegroundsHeroDraftable: false,
+      classificationPoolIds:      new Set(['00000000-0000-4000-8000-000000000010']),
+    };
+
+    const attached = attachHearthstonePoolFacts(currentFacts, {}, poolFacts);
+    expect(attached.formatFactsByFormat.battlegrounds).toMatchObject({
+      card: {
+        type:                       'minion',
+        inBobsTavern:               true,
+        battlegroundsTavernSpell:   false,
+        battlegroundsHeroDraftable: false,
+      },
+      formatBanlist: { battlegrounds: { 'card-a': 'unavailable' } },
+    });
+    expect(attached.facts.classificationPoolIds).toEqual(poolFacts.classificationPoolIds);
+    expect(attached.formatFactsByFormat.battlegrounds.classificationPoolIds).toEqual(poolFacts.classificationPoolIds);
+  });
+
+  test('retains Hearthstone entity type at a historical format cutoff', () => {
+    expect(hearthstoneFactsAtPatches('card-a', { classic: 900 }, {}, [{
+      cardId:       'card-a',
+      version:      [900],
+      set:          'CLASSIC',
+      type:         'hero',
+      inBobsTavern: false,
+      collectible:  false,
+      rarity:       null,
+      releaseDate:  null,
+    }]).classic?.card).toMatchObject({ type: 'hero' });
   });
 });

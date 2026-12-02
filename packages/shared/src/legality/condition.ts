@@ -1,4 +1,5 @@
 import { fields, type Condition, type Facts } from '@tcg-cards/model/legality/condition';
+import type { Config } from '@tcg-cards/model/legality/config';
 import type { Game } from '@tcg-cards/model/legality/config';
 
 /** Rejects fields and operators that cannot be evaluated in a node's scope. */
@@ -28,8 +29,15 @@ export function validateCondition(
     return;
   }
   if (node.kind === 'formatStatus') {
-    if (scope === 'print' || game !== 'magic' || !formatStatusAllowed) {
-      throw new Error('Cross-format status conditions are available only to Magic card rules');
+    const formatStatusGame = game === 'magic' || game === 'hearthstone';
+    if (scope === 'print' || !formatStatusGame || !formatStatusAllowed) {
+      throw new Error('Cross-format status conditions are available only to format-specific card rules');
+    }
+    return;
+  }
+  if (node.kind === 'poolMember') {
+    if (scope === 'print' || game !== 'hearthstone') {
+      throw new Error('Classification pool conditions are available only to Hearthstone card rules');
     }
     return;
   }
@@ -99,6 +107,51 @@ export function formatStatusReferences(node: Condition): string[] {
   return [];
 }
 
+/** Maps each classification list to the distinct rules that refer to it. */
+export function classificationPoolRuleReferences(config: Config): Map<string, Set<string>> {
+  const references = new Map<string, Set<string>>();
+  for (const rule of [...config.overallRules, ...config.rules]) {
+    if ('kind' in rule || rule.payload.condition == null) {
+      continue;
+    }
+    const poolIds = new Set<string>();
+    collectClassificationPoolIds(rule.payload.condition, poolIds);
+    for (const poolId of poolIds) {
+      const ruleIds = references.get(poolId) ?? new Set<string>();
+      ruleIds.add(rule.id);
+      references.set(poolId, ruleIds);
+    }
+  }
+  return references;
+}
+
+/** Rejects a configuration that still refers to a deleted classification list. */
+export function assertClassificationPoolsExist(config: Config, activePoolIds: ReadonlySet<string>): void {
+  if ([...classificationPoolRuleReferences(config).keys()].some(poolId => !activePoolIds.has(poolId))) {
+    throw new Error(classificationPoolMissingMessage);
+  }
+}
+
+/** Keeps deleted-list validation readable and consistent across rule saves and calculations. */
+export const classificationPoolMissingMessage = '有规则引用了不存在的名单，请修复规则后重试。';
+
+/** Collects unique list IDs from every branch of a condition tree. */
+function collectClassificationPoolIds(node: Condition, poolIds: Set<string>): void {
+  if (node.kind === 'poolMember') {
+    poolIds.add(node.poolId);
+    return;
+  }
+  if (node.kind === 'and' || node.kind === 'or') {
+    for (const child of node.children) {
+      collectClassificationPoolIds(child, poolIds);
+    }
+    return;
+  }
+  if (node.kind === 'not' || node.kind === 'anyPrint' || node.kind === 'allPrint') {
+    collectClassificationPoolIds(node.child, poolIds);
+  }
+}
+
 /** Reports whether a condition tree reads the external Penny card list. */
 export function conditionReferencesPennyList(node: Condition | undefined): boolean {
   if (!node) {
@@ -150,6 +203,9 @@ export function evaluateCondition(node: Condition, facts: Facts, print?: Facts['
   }
   if (node.kind === 'formatStatus') {
     return facts.formatStatuses?.[node.format] === node.status;
+  }
+  if (node.kind === 'poolMember') {
+    return facts.classificationPoolIds?.has(node.poolId) ?? false;
   }
   if (node.kind === 'and') {
     return node.children.every(child => evaluateCondition(child, facts, print, format));

@@ -9,6 +9,7 @@
         <option v-if="scope === 'card'" value="anyPrint">存在符合条件的印张</option>
         <option v-if="scope === 'card'" value="allPrint">每个印张都符合</option>
         <option v-if="scope === 'card' && formatStatusAllowed && formats.length > 0" value="formatStatus">其他赛制状态</option>
+        <option v-if="scope === 'card' && (classificationPools.length > 0 || modelValue.kind === 'poolMember')" value="poolMember">卡牌名单</option>
         <option v-if="scope === 'card' && pennyListAllowed" value="pennyList">Penny 名单</option>
       </select>
       <UButton v-if="removable" icon="i-lucide-x" aria-label="移除条件" color="neutral" variant="ghost" size="xs" @click="$emit('remove')" />
@@ -55,6 +56,29 @@
           class="min-w-40 flex-1"
           @update:model-value="changeValue($event ?? '')"
         />
+        <USelectMenu
+          v-else-if="modelValue.field === 'card.type' && Array.isArray(modelValue.value)"
+          :model-value="selectedHearthstoneTypes(modelValue.value)"
+          :items="hearthstoneTypeOptions"
+          value-key="value"
+          aria-label="卡牌类型"
+          placeholder="选择卡牌类型"
+          size="xs"
+          class="min-w-40 flex-1"
+          multiple
+          @update:model-value="changeValue($event.join(','))"
+        />
+        <USelectMenu
+          v-else-if="modelValue.field === 'card.type'"
+          :model-value="selectedHearthstoneType(modelValue.value)"
+          :items="hearthstoneTypeOptions"
+          value-key="value"
+          aria-label="卡牌类型"
+          placeholder="选择卡牌类型"
+          size="xs"
+          class="min-w-40 flex-1"
+          @update:model-value="changeValue($event ?? '')"
+        />
         <select
           v-else-if="selectedField?.type === 'boolean'"
           class="min-w-40 rounded border border-default bg-default px-2 py-1 text-xs"
@@ -80,6 +104,18 @@
         >
       </div>
     </template>
+    <div v-else-if="modelValue.kind === 'poolMember'" class="flex flex-wrap items-center gap-2">
+      <select
+        class="min-w-40 rounded border border-default bg-default px-2 py-1 text-xs"
+        :value="poolMemberId"
+        aria-label="卡牌名单"
+        @change="changeClassificationPool(($event.target as HTMLSelectElement).value)"
+      >
+        <option v-if="poolMemberMissing" :value="poolMemberId">名单不存在</option>
+        <option v-for="pool in classificationPools" :key="pool.id" :value="pool.id">{{ pool.name }}</option>
+      </select>
+      <span v-if="poolMemberMissing" class="text-xs text-muted">请改选有效名单，或先创建名单。</span>
+    </div>
     <template v-else-if="modelValue.kind === 'formatStatus'">
       <div class="flex flex-wrap gap-2">
         <select class="min-w-40 rounded border border-default bg-default px-2 py-1 text-xs" :value="modelValue.format" aria-label="其他赛制" @change="changeStatusFormat(($event.target as HTMLSelectElement).value)">
@@ -101,6 +137,7 @@
         :format-allowed="formatAllowed"
         :format-status-allowed="formatStatusAllowed"
         :penny-list-allowed="pennyListAllowed"
+        :classification-pools="classificationPools"
         :formats="formats"
         :statuses="statuses"
         :search="search"
@@ -112,13 +149,14 @@
       <UButton label="添加条件" icon="i-lucide-plus" color="neutral" variant="soft" size="xs" @click="addChild" />
     </template>
     <ConditionEditor
-      v-else
+      v-else-if="modelValue.kind === 'not' || modelValue.kind === 'anyPrint' || modelValue.kind === 'allPrint'"
       :model-value="modelValue.child"
       :fields="fields"
       :scope="modelValue.kind === 'anyPrint' || modelValue.kind === 'allPrint' ? 'print' : scope"
       :format-allowed="formatAllowed"
       :format-status-allowed="formatStatusAllowed"
       :penny-list-allowed="pennyListAllowed"
+      :classification-pools="classificationPools"
       :formats="formats"
       :statuses="statuses"
       :search="search"
@@ -132,7 +170,9 @@
 import { computed, ref, watch } from 'vue';
 
 import { magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
+import type { Types as HearthstoneType } from '@tcg-cards/model/hearthstone/schema/basic';
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
+import { hearthstoneTypeOptions, type ClassificationPoolOption } from './pool-condition';
 
 /** One card returned by the local card search. */
 type CardSearchResult = {
@@ -153,12 +193,13 @@ const props = withDefaults(defineProps<{
   formatAllowed?:       boolean;
   formatStatusAllowed?: boolean;
   pennyListAllowed?:    boolean;
+  classificationPools?: ClassificationPoolOption[];
   formats?:             { formatId: string, name: string }[];
   statuses?:            { value: string, label: string }[];
   removable?:           boolean;
   search:               (query: string, format: string) => Promise<CardSearchResult[]>;
   resolve:              (ids: string[]) => Promise<ResolvedCardName[]>;
-}>(), { scope: 'card', formatAllowed: true, formatStatusAllowed: false, pennyListAllowed: false, formats: () => [], statuses: () => [], removable: false });
+}>(), { scope: 'card', formatAllowed: true, formatStatusAllowed: false, pennyListAllowed: false, classificationPools: () => [], formats: () => [], statuses: () => [], removable: false });
 
 const emit = defineEmits<{
   'update:modelValue': [value: Condition];
@@ -168,13 +209,28 @@ const emit = defineEmits<{
 const availableFields = computed(() => props.fields.filter(field => (field.scope === 'card' || props.scope === 'print')
   && (props.formatAllowed || field.id !== 'card.banGroup')));
 const selectedField = computed(() => props.fields.find(field => field.id === (props.modelValue.kind === 'compare' ? props.modelValue.field : '')));
+const poolMemberId = computed(() => props.modelValue.kind === 'poolMember' ? props.modelValue.poolId : '');
+const poolMemberMissing = computed(() => poolMemberId.value !== ''
+  && !props.classificationPools.some(pool => pool.id === poolMemberId.value));
 const banGroupOptions = Object.entries(magicBanGroupLabels).map(([value, label]) => ({ value, label }));
+const hearthstoneTypeIds = new Set<string>(hearthstoneTypeOptions.map(option => option.value));
 const comparisonValueDraft = ref('');
 const comparisonValueEditing = ref(false);
 const comparisonInputType = computed(() => {
   const type = selectedField.value?.type;
   return type === 'date' || type === 'number' ? type : 'text';
 });
+
+/** Keeps unsupported saved values out of the Hearthstone type selector. */
+function selectedHearthstoneType(value: string | string[]): HearthstoneType | undefined {
+  return typeof value === 'string' && hearthstoneTypeIds.has(value) ? value as HearthstoneType : undefined;
+}
+
+/** Narrows multiple saved values to supported Hearthstone entity types. */
+function selectedHearthstoneTypes(value: string | string[]): HearthstoneType[] {
+  const values = Array.isArray(value) ? value : [value];
+  return values.filter((item): item is HearthstoneType => hearthstoneTypeIds.has(item));
+}
 
 watch(() => props.modelValue.kind === 'compare' ? props.modelValue.value : undefined, value => {
   if (value !== undefined && !comparisonValueEditing.value) {
@@ -224,6 +280,15 @@ function changeKind(kind: string) {
     emit('update:modelValue', { kind, format: props.formats[0]!.formatId, status: status.value });
   } else if (kind === 'pennyList' && props.scope === 'card' && props.pennyListAllowed) {
     emit('update:modelValue', { kind });
+  } else if (kind === 'poolMember' && props.scope === 'card' && props.classificationPools.length > 0) {
+    emit('update:modelValue', { kind, poolId: props.classificationPools[0]!.id });
+  }
+}
+
+/** Replaces a list condition with a currently available list. */
+function changeClassificationPool(poolId: string) {
+  if (props.modelValue.kind === 'poolMember' && props.classificationPools.some(pool => pool.id === poolId)) {
+    emit('update:modelValue', { ...props.modelValue, poolId });
   }
 }
 

@@ -36,7 +36,11 @@ export const fields: Record<Game, Field[]> = {
   ],
   hearthstone: [
     { id: 'card.id', label: '卡牌', scope: 'card', type: 'text' },
+    { id: 'card.type', label: '卡牌类型', scope: 'card', type: 'text' },
     { id: 'card.collectible', label: '可收集', scope: 'card', type: 'boolean' },
+    { id: 'card.inBobsTavern', label: '随从在酒馆牌池中', scope: 'card', type: 'boolean' },
+    { id: 'card.battlegroundsTavernSpell', label: '酒馆法术在牌池中', scope: 'card', type: 'boolean' },
+    { id: 'card.battlegroundsHeroDraftable', label: '英雄可供选择', scope: 'card', type: 'boolean' },
     { id: 'card.set', label: '当前系列', scope: 'card', type: 'text' },
     { id: 'print.set', label: '版本系列', scope: 'print', type: 'text' },
     { id: 'print.rarity', label: '版本稀有度', scope: 'print', type: 'text' },
@@ -52,6 +56,7 @@ export type Condition
     | { kind: 'anyPrint', child: Condition }
     | { kind: 'allPrint', child: Condition }
     | { kind: 'formatStatus', format: string, status: string }
+    | { kind: 'poolMember', poolId: string }
     | { kind: 'pennyList' }
     | { kind: 'compare', field: string, operator: 'eq' | 'ne' | 'in' | 'notIn' | 'contains' | 'notContains' | 'lt' | 'lte' | 'gt' | 'gte' | 'lteToday' | 'gtToday' | 'inFormatSets' | 'notInFormatSets', value: string | string[] };
 
@@ -63,19 +68,22 @@ export const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion
   z.strictObject({ kind: z.literal('anyPrint'), child: condition }),
   z.strictObject({ kind: z.literal('allPrint'), child: condition }),
   z.strictObject({ kind: z.literal('formatStatus'), format: z.string().min(1), status: z.string().min(1) }),
+  z.strictObject({ kind: z.literal('poolMember'), poolId: z.uuid() }),
   z.strictObject({ kind: z.literal('pennyList') }),
   z.strictObject({ kind: z.literal('compare'), field: z.string(), operator: z.enum(['eq', 'ne', 'in', 'notIn', 'contains', 'notContains', 'lt', 'lte', 'gt', 'gte', 'lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets']), value: z.union([z.string(), z.array(z.string()).min(1)]) }),
 ]));
 
 /** A card's registered facts and the print facts evaluated with it. */
 export type Facts = {
-  card:              Record<string, string | string[] | number | boolean | null>;
-  prints:            Array<Record<string, string | string[] | number | boolean | null>>;
-  today?:            string;
-  formatSets?:       Record<string, string[] | null>;
-  formatBanlist?:    Record<string, Record<string, string>>;
-  formatBanGroups?:  Record<string, Record<string, string>>;
-  formatCardExists?: Record<string, boolean>;
-  formatStatuses?:   Record<string, string>;
-  pennyCardIds?:     ReadonlySet<string>;
+  card:                   Record<string, string | string[] | number | boolean | null>;
+  prints:                 Array<Record<string, string | string[] | number | boolean | null>>;
+  today?:                 string;
+  formatSets?:            Record<string, string[] | null>;
+  formatBanlist?:         Record<string, Record<string, string>>;
+  formatBanGroups?:       Record<string, Record<string, string>>;
+  formatCardExists?:      Record<string, boolean>;
+  formatStatuses?:        Record<string, string>;
+  /** Active classification-list IDs containing this card. */
+  classificationPoolIds?: ReadonlySet<string>;
+  pennyCardIds?:          ReadonlySet<string>;
 };

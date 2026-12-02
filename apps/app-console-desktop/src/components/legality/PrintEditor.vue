@@ -242,6 +242,9 @@ function conditionDescription(node: Condition | undefined): string {
   if (node.kind === 'pennyList') {
     return 'Penny 名单内';
   }
+  if (node.kind === 'poolMember') {
+    return '名单不存在';
+  }
 
   const field = printFields.value.find(item => item.id === node.field)?.label ?? '印张';
   const comparison: Record<string, string> = {

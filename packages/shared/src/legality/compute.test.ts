@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { announcementRuleId, type Config, type Game, type PrintRule, type Rule } from '@tcg-cards/model/legality/config';
 import { parseConfig, parsePrintRules } from './config';
+import * as conditionHelpers from './condition';
 import { computeCard, computeCardWithPrintRules, createLegalityCalculator } from './compute';
 
 const first = '00000000-0000-4000-8000-000000000001';
@@ -26,6 +27,180 @@ test('compares a card mana value numerically through a configured rule', () => {
   expect(calculate(10)).toEqual({ [format]: 'unavailable' });
   expect(calculate(3.5)).toEqual({ [format]: 'unavailable' });
   expect(calculate(3)).toEqual({ [format]: 'legal' });
+});
+
+test('matches a Hearthstone rule against a manual classification list', () => {
+  const poolId = '00000000-0000-4000-8000-000000000010';
+  const config: Config = {
+    formats:      ['battlegrounds'],
+    overallRules: [],
+    rules:        [
+      {
+        id:      first,
+        slug:    'manual-hero',
+        formats: ['battlegrounds'],
+        cardIds: [],
+        status:  'legal',
+        payload: { condition: { kind: 'poolMember', poolId } },
+      },
+      { id: second, slug: 'fallback', formats: ['battlegrounds'], cardIds: [], status: 'minor', payload: {} },
+    ],
+  };
+
+  expect(computeCard('hearthstone', 'hero-a', config, ['battlegrounds'], {
+    card:                  {},
+    prints:                [],
+    classificationPoolIds: new Set([poolId]),
+  }).legalities).toEqual({ battlegrounds: 'legal' });
+  expect(computeCard('hearthstone', 'hero-b', config, ['battlegrounds'], {
+    card:                  {},
+    prints:                [],
+    classificationPoolIds: new Set(),
+  }).legalities).toEqual({ battlegrounds: 'minor' });
+});
+
+test('rejects classification-list conditions in Magic rules', () => {
+  const config: Config = {
+    formats:      ['standard'],
+    overallRules: [],
+    rules:        [{
+      id:      first,
+      slug:    'manual-list',
+      formats: ['standard'],
+      cardIds: [],
+      status:  'legal',
+      payload: { condition: { kind: 'poolMember', poolId: '00000000-0000-4000-8000-000000000010' } },
+    }],
+  };
+
+  expect(() => parseConfig(config, 'magic', ['standard'])).toThrow('Classification pool conditions are available only to Hearthstone card rules');
+});
+
+test('allows Hearthstone rules to read a replayed status from another selected format', () => {
+  const formats = ['battlegrounds', 'wild'];
+  const config: Config = {
+    formats,
+    overallRules: [],
+    rules:        [
+      { id: announcementRuleId, slug: 'announcement', kind: 'announcement' },
+      {
+        id:      first,
+        slug:    'wild-after-battlegrounds-ban',
+        formats: ['wild'],
+        cardIds: [],
+        status:  'minor',
+        payload: { condition: { kind: 'formatStatus', format: 'battlegrounds', status: 'unavailable' } },
+      },
+    ],
+  };
+
+  expect(computeCard('hearthstone', 'hero-a', config, formats, {
+    card:          {},
+    prints:        [],
+    formatBanlist: { battlegrounds: { 'hero-a': 'unavailable' } },
+  }).legalities).toEqual({ battlegrounds: 'unavailable', wild: 'minor' });
+});
+
+test('keeps Hearthstone cross-format status references scoped and acyclic', () => {
+  const oneFormat: Config = {
+    formats:      ['battlegrounds'],
+    overallRules: [],
+    rules:        [{
+      id:      first,
+      slug:    'self-reference',
+      formats: ['battlegrounds'],
+      cardIds: [],
+      status:  'minor',
+      payload: { condition: { kind: 'formatStatus', format: 'battlegrounds', status: 'unavailable' } },
+    }],
+  };
+  const cycle: Config = {
+    formats:      ['battlegrounds', 'wild'],
+    overallRules: [],
+    rules:        [
+      {
+        id:      first, slug:    'battlegrounds-from-wild', formats: ['battlegrounds'], cardIds: [], status:  'minor',
+        payload: { condition: { kind: 'formatStatus', format: 'wild', status: 'unavailable' } },
+      },
+      {
+        id:      second, slug:    'wild-from-battlegrounds', formats: ['wild'], cardIds: [], status:  'minor',
+        payload: { condition: { kind: 'formatStatus', format: 'battlegrounds', status: 'unavailable' } },
+      },
+    ],
+  };
+  const unselected: Config = {
+    ...oneFormat,
+    rules: [{
+      id:      first,
+      slug:    'unselected-format',
+      formats: ['battlegrounds'],
+      cardIds: [],
+      status:  'minor',
+      payload: { condition: { kind: 'formatStatus', format: 'wild', status: 'unavailable' } },
+    }],
+  };
+
+  expect(() => parseConfig(oneFormat, 'hearthstone', ['battlegrounds', 'wild'])).toThrow('Cross-format condition cannot reference its own format: battlegrounds');
+  expect(() => parseConfig(unselected, 'hearthstone', ['battlegrounds', 'wild']))
+    .toThrow('Cross-format condition references an unknown or unselected format: wild');
+  expect(() => parseConfig(cycle, 'hearthstone', ['battlegrounds', 'wild'])).toThrow('Cross-format conditions contain a cycle at battlegrounds');
+});
+
+test('collects classification-list rule references and reports deleted lists generically', () => {
+  const firstPoolId = '00000000-0000-4000-8000-000000000010';
+  const secondPoolId = '00000000-0000-4000-8000-000000000011';
+  const config: Config = {
+    formats:      ['battlegrounds'],
+    overallRules: [{
+      id:      first,
+      slug:    'overall-pool-rule',
+      cardIds: [],
+      status:  'minor',
+      payload: { condition: { kind: 'poolMember', poolId: firstPoolId } },
+    }],
+    rules: [{
+      id:      second,
+      slug:    'nested-pool-rule',
+      formats: ['battlegrounds'],
+      cardIds: [],
+      status:  'legal',
+      payload: { condition: {
+        kind:     'and',
+        children: [
+          { kind: 'poolMember', poolId: firstPoolId },
+          { kind:     'or', children: [
+            { kind: 'poolMember', poolId: secondPoolId },
+            { kind: 'not', child: { kind: 'poolMember', poolId: firstPoolId } },
+          ] },
+        ],
+      } },
+    }],
+  };
+  const helpers = conditionHelpers as unknown as {
+    classificationPoolRuleReferences?: (value: Config) => Map<string, Set<string>>;
+    assertClassificationPoolsExist?:   (value: Config, activePoolIds: ReadonlySet<string>) => void;
+  };
+
+  expect(typeof helpers.classificationPoolRuleReferences).toBe('function');
+  expect(typeof helpers.assertClassificationPoolsExist).toBe('function');
+  if (!helpers.classificationPoolRuleReferences || !helpers.assertClassificationPoolsExist) {
+    return;
+  }
+
+  expect(helpers.classificationPoolRuleReferences(config)).toEqual(new Map([
+    [firstPoolId, new Set([first, second])],
+    [secondPoolId, new Set([second])],
+  ]));
+
+  let errorMessage = '';
+  try {
+    helpers.assertClassificationPoolsExist(config, new Set([firstPoolId]));
+  } catch (error) {
+    errorMessage = error instanceof Error ? error.message : String(error);
+  }
+  expect(errorMessage).toBe('有规则引用了不存在的名单，请修复规则后重试。');
+  expect(errorMessage).not.toContain(secondPoolId);
+  expect(() => helpers.assertClassificationPoolsExist!({ ...config, overallRules: [], rules: [] }, new Set())).not.toThrow();
 });
 
 /** Narrows a format rule from an ordered rule list. */
