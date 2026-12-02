@@ -2,6 +2,9 @@ import { battlegroundsTrinketPool, fields, type Condition, type Facts } from '@t
 import type { Config } from '@tcg-cards/model/legality/config';
 import type { Game } from '@tcg-cards/model/legality/config';
 
+/** Explains how to fix a misplaced or excluded derivation condition. */
+export const derivationConditionMessage = '「可在对局中生成」只能用于将赛制状态设为「可派生」的规则。请移除对该条件的排除设置。';
+
 /** Rejects fields and operators that cannot be evaluated in a node's scope. */
 export function validateCondition(
   node: Condition,
@@ -10,10 +13,11 @@ export function validateCondition(
   formatAllowed = true,
   formatStatusAllowed = false,
   pennyListAllowed = false,
+  derivationAllowed = false,
 ): void {
   if (node.kind === 'and' || node.kind === 'or') {
     for (const child of node.children) {
-      validateCondition(child, game, scope, formatAllowed, formatStatusAllowed, pennyListAllowed);
+      validateCondition(child, game, scope, formatAllowed, formatStatusAllowed, pennyListAllowed, derivationAllowed);
     }
     return;
   }
@@ -44,6 +48,12 @@ export function validateCondition(
   if (node.kind === 'mechanicEnabled') {
     if (scope === 'print' || game !== 'hearthstone' || !formatAllowed) {
       throw new Error('Mechanic conditions are available only to Hearthstone format rules');
+    }
+    return;
+  }
+  if (node.kind === 'derivable') {
+    if (scope !== 'card' || game !== 'hearthstone' || !formatAllowed || !derivationAllowed) {
+      throw new Error(derivationConditionMessage);
     }
     return;
   }
@@ -197,6 +207,9 @@ function assertPrintFields(node: Condition, game: Game): void {
 
 /** Evaluates a validated condition with ordinary empty-collection semantics. */
 export function evaluateCondition(node: Condition, facts: Facts, print?: Facts['prints'][number], format?: string): boolean {
+  if (node.kind === 'derivable') {
+    return facts.derivable === true;
+  }
   if (node.kind === 'mechanicEnabled') {
     return format === 'battlegrounds' && facts.enabledMechanics?.has(node.mechanic) === true;
   }

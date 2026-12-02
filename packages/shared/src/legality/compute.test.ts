@@ -668,3 +668,33 @@ test('does not assign a status to an automatically classified trinket without a 
   expect(parseConfig(config, 'hearthstone', config.formats).rules).toHaveLength(1);
   expect(computeCard('hearthstone', 'trinket', config, config.formats, facts).legalities).toEqual({ battlegrounds: 'unavailable' });
 });
+
+test('allows a positive derivation condition on a derived rule and rejects using it as a ban', () => {
+  const format = 'wild';
+  const rule: Rule = {
+    id:      first,
+    slug:    'derived',
+    formats: [format],
+    cardIds: [],
+    status:  'derived',
+    payload: { condition: {
+      kind:     'and',
+      children: [
+        { kind: 'derivable' },
+        { kind: 'compare', field: 'card.id', operator: 'eq', value: 'child' },
+      ],
+    } },
+  };
+  const config: Config = { formats: [format], overallRules: [], rules: [rule] };
+
+  expect(computeCard('hearthstone', 'child', config, [format], { card: {}, prints: [] }, undefined, {
+    derivation: new Map([[format, new Set(['child'])]]),
+  }).legalities).toEqual({ [format]: 'derived' });
+
+  expect(() => parseConfig({ ...config, rules: [{ ...rule, status: 'banned' }] }, 'hearthstone', [format]))
+    .toThrow('可在对局中生成');
+  expect(() => parseConfig({
+    ...config,
+    rules: [{ ...rule, payload: { condition: { kind: 'not', child: { kind: 'derivable' } } } }],
+  }, 'hearthstone', [format])).toThrow('可在对局中生成');
+});

@@ -43,6 +43,14 @@
           @click="poolManagerOpen = true"
         />
         <UButton
+          v-if="game === 'hearthstone'"
+          label="派生关系"
+          icon="i-lucide-git-fork"
+          color="neutral"
+          variant="soft"
+          to="/hearthstone/derivation"
+        />
+        <UButton
           label="赛制配置"
           icon="i-lucide-list-filter"
           color="neutral"
@@ -115,6 +123,12 @@
           variant="soft"
           title="有战棋机制已开启，但尚未配置可用性规则"
           :description="unusedMechanicsDescription(bulkReport.unusedMechanics)"
+        />
+        <DerivationWarnings
+          v-if="bulkReport.missingDerivationRelations?.length"
+          :relations="bulkReport.missingDerivationRelations"
+          :format-name="derivationFormatName"
+          :card-names="cardNames"
         />
 
         <div v-if="hasBulkReportItems" class="grid gap-3 border-t border-default pt-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -382,6 +396,7 @@
                       :penny-list-allowed="item.kind === 'format' && item.rule.formats.length === 1 && item.rule.formats[0] === 'penny'"
                       :classification-pools="ruleClassificationPools"
                       :mechanic-allowed="game === 'hearthstone' && item.kind === 'format' && (item.rule.formats.length === 0 || item.rule.formats.includes('battlegrounds'))"
+                      :derivation-allowed="game === 'hearthstone' && item.kind === 'format' && item.rule.status === 'derived'"
                       :formats="item.kind === 'format' ? dependencyFormats(item.rule) : []"
                       :statuses="statusOptions"
                       :search="search"
@@ -646,6 +661,12 @@
               title="有战棋机制已开启，但尚未配置可用性规则"
               :description="unusedMechanicsDescription(result.unusedMechanics)"
             />
+            <DerivationWarnings
+              v-if="result.missingDerivationRelations?.length"
+              :relations="result.missingDerivationRelations"
+              :format-name="derivationFormatName"
+              :card-names="cardNames"
+            />
             <div v-if="typeof result.legalities === 'string'" class="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
               <span>卡牌状态</span>
               <span class="flex flex-wrap items-center justify-end gap-2">
@@ -709,14 +730,16 @@ import { scryfallStatus } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonDifference, ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { battlegroundsTrinketPool, magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
 import { battlegroundsMechanics } from '@tcg-cards/model/hearthstone/schema/announcement';
+import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
-import { classificationPoolMissingMessage } from '@tcg-cards/shared/legality/condition';
+import { classificationPoolMissingMessage, derivationConditionMessage } from '@tcg-cards/shared/legality/condition';
 import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
 import type { TaskPageSnapshot, TaskRunStatus } from '@tcg-cards/model/task';
 
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import ClassificationPoolManager from '~/components/legality/ClassificationPoolManager.vue';
 import ConditionEditor from '~/components/legality/ConditionEditor.vue';
+import DerivationWarnings from '~/components/legality/DerivationWarnings.vue';
 import { poolMemberConditionLabel } from '~/components/legality/pool-condition';
 import type { TaskOperation } from '~/components/task/TaskController.vue';
 import { getDesktopTaskSnapshot, orpc, startDesktopTask } from '~/lib/orpc';
@@ -748,16 +771,17 @@ type BulkFallbackWarning = { cardId: string, cardName: string, formatId: string,
 
 /** Summary and warnings saved when a complete calculation finishes. */
 type BulkReport = {
-  cardsComputed:    number;
-  printsComputed:   number;
-  cardsChanged:     number;
-  printsChanged:    number;
-  elapsedMs:        number;
-  databaseCalls:    number;
-  fallbackWarnings: BulkFallbackWarning[];
-  unusedMechanics?: string[];
-  comparison?:      ComparisonReport;
-  pennyList?:       { fileName: string, unmatchedCount: number } | null;
+  cardsComputed:               number;
+  printsComputed:              number;
+  cardsChanged:                number;
+  printsChanged:               number;
+  elapsedMs:                   number;
+  databaseCalls:               number;
+  fallbackWarnings:            BulkFallbackWarning[];
+  unusedMechanics?:            string[];
+  missingDerivationRelations?: MissingDerivationRelation[];
+  comparison?:                 ComparisonReport;
+  pennyList?:                  { fileName: string, unmatchedCount: number } | null;
 };
 
 type OrderedRule
@@ -830,12 +854,13 @@ const cardId = ref('');
 const previewing = ref(false);
 const previewError = ref('');
 const result = ref<{
-  legalities:       string | Record<string, string>;
-  fallbackFormats:  string[];
-  ruleMatchTrace:   PreviewRuleMatchTrace;
-  unusedMechanics?: string[];
-  pennyList?:       { fileName: string, unmatchedCount: number } | null;
-  prints:           PreviewPrint[];
+  legalities:                  string | Record<string, string>;
+  fallbackFormats:             string[];
+  ruleMatchTrace:              PreviewRuleMatchTrace;
+  unusedMechanics?:            string[];
+  missingDerivationRelations?: MissingDerivationRelation[];
+  pennyList?:                  { fileName: string, unmatchedCount: number } | null;
+  prints:                      PreviewPrint[];
 } | null>(null);
 const bulkReport = ref<BulkReport | null>(null);
 const bulkPanelVisible = ref(false);
@@ -886,9 +911,18 @@ const labels: Record<string, string> = {
   legal:               '合法', banned:              '禁用', unavailable:         '不可用', restricted:          '限制', suspended:           '暂停',
   banned_as_commander: '指挥官禁用', banned_as_companion: '行侣禁用', banned_in_bo1:       '单局禁用',
   game_changer:        '主宰牌', score:               '计分', banned_in_card_pool: '牌池禁用', banned_in_deck:      '牌组禁用', minor:               '次要',
+  derived:             '可派生',
+  cosmetic:            '仅外观',
 };
 
 const dirty = computed(() => JSON.stringify(form) !== saved.value);
+
+onBeforeRouteLeave(destination => {
+  if (destination.path === '/hearthstone/derivation' && !loading.value && dirty.value) {
+    return window.confirm('可用性规则还有未保存的修改。仍要前往派生关系吗？');
+  }
+  return true;
+});
 const bulkButtonLabel = computed(() => {
   if (bulkPanelVisible.value) {
     return '收起计算面板';
@@ -994,6 +1028,9 @@ function conditionDescription(node: Condition | undefined): string {
     const mechanic = battlegroundsMechanics.find(option => option.value === node.mechanic);
     return `${mechanic?.label ?? '战棋机制'}已开启`;
   }
+  if (node.kind === 'derivable') {
+    return '可在对局中生成';
+  }
   const field = fields.value.find(item => item.id === node.field)?.label ?? '所选内容';
   const comparison = comparisonLabels[node.operator];
   if (['lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets'].includes(node.operator)) {
@@ -1039,6 +1076,9 @@ function toggleConditionEditor(id: string) {
 
 /** Returns the product label for one status. */
 function statusName(status: string) {
+  if (props.game === 'hearthstone' && status === 'banned_in_deck') {
+    return '构筑禁用';
+  }
   return labels[legalityStatus(status)] ?? status;
 }
 
@@ -1073,6 +1113,11 @@ function statusColor(status: string) {
     return 'neutral';
   }
   return 'warning';
+}
+
+/** Displays the scope of a saved relation in calculation warnings. */
+function derivationFormatName(format: string | null): string {
+  return format == null ? '所有赛制' : formats.value.find(item => item.formatId === format)?.name ?? '赛制已不存在';
 }
 
 /** Formats a task duration in seconds or minutes for the report. */
@@ -1586,8 +1631,8 @@ async function preview() {
     }
   } catch (cause) {
     if (version === previewVersion) {
-      previewError.value = cause instanceof Error && cause.message === classificationPoolMissingMessage
-        ? classificationPoolMissingMessage
+      previewError.value = cause instanceof Error && [classificationPoolMissingMessage, derivationConditionMessage].includes(cause.message)
+        ? cause.message
         : '无法完成试算，请检查当前规则后重试。';
     }
   } finally {
@@ -1597,15 +1642,27 @@ async function preview() {
   }
 }
 
-watch([form, cardId, classificationPools], () => {
-  void preview();
+watch([form, cardId, classificationPools, trialOpen], () => {
+  if (trialOpen.value) {
+    void preview();
+  } else {
+    previewVersion += 1;
+    result.value = null;
+    previewing.value = false;
+  }
 }, { deep: true });
-watch([form, comparisonExceptions], async () => {
+const derivationWarningCardIds = computed(() => [
+  ...(bulkReport.value?.missingDerivationRelations ?? []),
+  ...(result.value?.missingDerivationRelations ?? []),
+].flatMap(relation => [relation.sourceCardId, relation.targetCardId]));
+
+watch([form, comparisonExceptions, derivationWarningCardIds], async () => {
   const formatRules = form.rules.filter((rule): rule is Rule => !('kind' in rule));
   const ids = [...new Set([
     ...form.overallRules.flatMap(rule => conditionCardIds(rule.payload.condition)),
     ...formatRules.flatMap(rule => conditionCardIds(rule.payload.condition)),
     ...comparisonExceptions.value.flatMap(item => conditionCardIds(item.payload.condition)),
+    ...derivationWarningCardIds.value,
   ])];
   const missing = ids.filter(id => !cardNames.value[id] && !pendingCardNames.has(id));
   if (missing.length === 0) {

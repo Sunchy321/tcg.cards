@@ -66,6 +66,7 @@ export type Condition
     | { kind: 'formatStatus', format: string, status: string }
     | { kind: 'poolMember', poolId: string }
     | { kind: 'mechanicEnabled', mechanic: string }
+    | { kind: 'derivable' }
     | { kind: 'pennyList' }
     | { kind: 'compare', field: string, operator: 'eq' | 'ne' | 'in' | 'notIn' | 'contains' | 'notContains' | 'lt' | 'lte' | 'gt' | 'gte' | 'lteToday' | 'gtToday' | 'inFormatSets' | 'notInFormatSets', value: string | string[] };
 
@@ -79,6 +80,7 @@ export const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion
   z.strictObject({ kind: z.literal('formatStatus'), format: z.string().min(1), status: z.string().min(1) }),
   z.strictObject({ kind: z.literal('poolMember'), poolId: z.uuid() }),
   z.strictObject({ kind: z.literal('mechanicEnabled'), mechanic: z.string().min(1) }),
+  z.strictObject({ kind: z.literal('derivable') }),
   z.strictObject({ kind: z.literal('pennyList') }),
   z.strictObject({ kind: z.literal('compare'), field: z.string(), operator: z.enum(['eq', 'ne', 'in', 'notIn', 'contains', 'notContains', 'lt', 'lte', 'gt', 'gte', 'lteToday', 'gtToday', 'inFormatSets', 'notInFormatSets']), value: z.union([z.string(), z.array(z.string()).min(1)]) }),
 ]));
@@ -97,5 +99,7 @@ export type Facts = {
   classificationPoolIds?: ReadonlySet<string>;
   /** Battlegrounds mechanics currently enabled by effective announcements. */
   enabledMechanics?:      ReadonlySet<string>;
+  /** The card can be produced by a valid relation in the current format. */
+  derivable?:             boolean;
   pennyCardIds?:          ReadonlySet<string>;
 };

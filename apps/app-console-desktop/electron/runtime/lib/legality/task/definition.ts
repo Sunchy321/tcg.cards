@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { createDefinition } from '#task/definition';
 import type { Game } from '@tcg-cards/model/legality/config';
+import { missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 
 import {
   finishLegalityRun,
@@ -45,14 +46,15 @@ const pennyList = z.strictObject({
   unmatchedCount: z.number().int().nonnegative(),
 }).nullable().optional();
 const output = z.strictObject({
-  cardsComputed:    z.number().int().nonnegative(),
-  printsComputed:   z.number().int().nonnegative(),
-  cardsChanged:     z.number().int().nonnegative(),
-  printsChanged:    z.number().int().nonnegative(),
-  elapsedMs:        z.number().int().nonnegative(),
-  databaseCalls:    z.number().int().nonnegative(),
-  fallbackWarnings: z.array(fallbackWarning),
-  unusedMechanics:  z.array(z.string()).optional(),
+  cardsComputed:              z.number().int().nonnegative(),
+  printsComputed:             z.number().int().nonnegative(),
+  cardsChanged:               z.number().int().nonnegative(),
+  printsChanged:              z.number().int().nonnegative(),
+  elapsedMs:                  z.number().int().nonnegative(),
+  databaseCalls:              z.number().int().nonnegative(),
+  fallbackWarnings:           z.array(fallbackWarning),
+  unusedMechanics:            z.array(z.string()).optional(),
+  missingDerivationRelations: z.array(missingDerivationRelation).optional(),
   comparison,
   pennyList,
 });

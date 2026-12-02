@@ -11,13 +11,13 @@ import {
   BaseCard as HearthstoneBaseCard,
   Card as HearthstoneCard,
   Entity as HearthstoneEntity,
-  LatestEntity as HearthstoneLatestEntity,
   LatestCardEntityView,
   Set as HearthstoneSet,
   LegalityClassificationPool,
   LegalityClassificationPoolMember,
 } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Game, PrintRule } from '@tcg-cards/model/legality/config';
+import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { assertClassificationPoolsExist, conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
 import { parseConfig } from '@tcg-cards/shared/legality/config';
 import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
@@ -30,6 +30,7 @@ import { listFormats, readConfig, readStoredComparisonExceptions, readStoredPrin
 import {
   attachHearthstonePoolFacts,
   createLegalityBatchCalculator,
+  currentHearthstoneFacts,
   hearthstoneFactsAtPatches,
   magicFormatFacts,
   type BatchCalculation,
@@ -38,6 +39,7 @@ import {
   type FormatFacts,
 } from './bulk';
 import { loadHearthstoneLegalityHistory } from './hearthstone-history-data';
+import { loadHearthstoneDerivation } from './hearthstone-derivation-data';
 import { unusedBattlegroundsMechanics } from './hearthstone-history';
 import { loadPennySnapshot } from './penny';
 import { maxCharacteristicManaValue } from './magic-mana-value';
@@ -69,6 +71,7 @@ export type LegalityRun = {
   printsChanged:               number;
   fallbackWarnings:            FallbackWarning[];
   unusedMechanics?:            string[];
+  missingDerivationRelations?: MissingDerivationRelation[];
   comparison:                  ComparisonReport;
   pennyList:                   { fileName: string, unmatchedCount: number } | null;
   databaseCalls:               number;
@@ -85,16 +88,17 @@ export type LegalityPage = {
 
 /** Final report for a complete calculation task. */
 export type LegalityReport = {
-  cardsComputed:    number;
-  printsComputed:   number;
-  cardsChanged:     number;
-  printsChanged:    number;
-  elapsedMs:        number;
-  databaseCalls:    number;
-  fallbackWarnings: FallbackWarning[];
-  unusedMechanics?: string[];
-  comparison:       ComparisonReport;
-  pennyList?:       { fileName: string, unmatchedCount: number } | null;
+  cardsComputed:               number;
+  printsComputed:              number;
+  cardsChanged:                number;
+  printsChanged:               number;
+  elapsedMs:                   number;
+  databaseCalls:               number;
+  fallbackWarnings:            FallbackWarning[];
+  unusedMechanics?:            string[];
+  missingDerivationRelations?: MissingDerivationRelation[];
+  comparison:                  ComparisonReport;
+  pennyList?:                  { fileName: string, unmatchedCount: number } | null;
 };
 
 /** Identifies one card row across a Magic card batch. */
@@ -189,6 +193,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
 
   const selectedFormats = config.formats;
   let formatFacts: FormatFacts;
+  let derivation: ReadonlyMap<string, ReadonlySet<string>> | undefined;
   if (game === 'magic') {
     trackQuery(run);
     const rows = await database.select({
@@ -203,6 +208,9 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     run.unusedMechanics = unusedBattlegroundsMechanics(config, formatFacts.enabledMechanics);
     run.formatPatchByFormat = history.patchByFormat;
     run.latestImportedBuildNumber = history.latestImportedBuildNumber;
+    const prepared = await loadHearthstoneDerivation(database, config, availableFormats, history, tracking, run.classificationPoolIdsByCard);
+    derivation = prepared.byFormat;
+    run.missingDerivationRelations = prepared.missingRelations;
   }
   run.formatFacts = formatFacts;
 
@@ -224,6 +232,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     printRules,
     comparisonExceptions: run.comparisonExceptions,
     pennyCardIds:         pennySnapshot?.cardIds,
+    derivation,
   });
 
   return run;
@@ -270,16 +279,17 @@ export async function processLegalityPage(run: LegalityRun, cursor: LegalityCurs
 /** Finalizes the task report after the last page has been applied. */
 export function finishLegalityRun(run: LegalityRun): LegalityReport {
   return {
-    cardsComputed:    run.cardsComputed,
-    printsComputed:   run.printsComputed,
-    cardsChanged:     run.cardsChanged,
-    printsChanged:    run.printsChanged,
-    elapsedMs:        Math.max(0, Math.round(performance.now() - run.startedAt)),
-    databaseCalls:    run.databaseCalls,
-    fallbackWarnings: run.fallbackWarnings,
-    unusedMechanics:  run.unusedMechanics,
-    comparison:       run.comparison,
-    pennyList:        run.pennyList,
+    cardsComputed:              run.cardsComputed,
+    printsComputed:             run.printsComputed,
+    cardsChanged:               run.cardsChanged,
+    printsChanged:              run.printsChanged,
+    elapsedMs:                  Math.max(0, Math.round(performance.now() - run.startedAt)),
+    databaseCalls:              run.databaseCalls,
+    fallbackWarnings:           run.fallbackWarnings,
+    unusedMechanics:            run.unusedMechanics,
+    missingDerivationRelations: run.missingDerivationRelations,
+    comparison:                 run.comparison,
+    pennyList:                  run.pennyList,
   };
 }
 
@@ -473,16 +483,6 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
     .where(inArray(HearthstoneEntity.cardId, cardIds));
 
   trackQuery(run);
-  const latestEntities = await database.select({
-    cardId:       HearthstoneLatestEntity.cardId,
-    set:          HearthstoneLatestEntity.set,
-    type:         HearthstoneLatestEntity.type,
-    inBobsTavern: HearthstoneLatestEntity.inBobsTavern,
-    collectible:  HearthstoneLatestEntity.collectible,
-  }).from(HearthstoneLatestEntity)
-    .where(inArray(HearthstoneLatestEntity.cardId, cardIds));
-
-  trackQuery(run);
   const names = await database.select({
     cardId: LatestCardEntityView.cardId,
     lang:   LatestCardEntityView.lang,
@@ -499,12 +499,6 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
     }
   }
   const entitiesByCard = groupBy(entities, entity => entity.cardId);
-  const currentFactsByCard = new Map(latestEntities.map(entity => [entity.cardId, {
-    set:          entity.set,
-    type:         entity.type,
-    inBobsTavern: entity.inBobsTavern,
-    collectible:  entity.collectible,
-  }]));
   const poolFactsByCard = await loadHearthstonePoolFacts(
     database,
     cardIds,
@@ -515,14 +509,15 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
 
   return cards.map(card => {
     const poolFacts = poolFactsByCard[card.cardId]!;
+    const rows = entitiesByCard.get(card.cardId) ?? [];
     const historicalFactsByFormat = hearthstoneFactsAtPatches(
       card.cardId,
       run.formatPatchByFormat,
       run.formatFacts,
-      entitiesByCard.get(card.cardId) ?? [],
+      rows,
     );
     const attachedFacts = attachHearthstonePoolFacts(
-      { card: currentFactsByCard.get(card.cardId) ?? { set: null, type: null, inBobsTavern: false, collectible: false }, prints: [] },
+      currentHearthstoneFacts(card.cardId, rows, run.latestImportedBuildNumber),
       historicalFactsByFormat,
       poolFacts,
     );
@@ -534,7 +529,7 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
       facts:                 attachedFacts.facts.card,
       classificationPoolIds: attachedFacts.facts.classificationPoolIds,
       formatFactsByFormat:   attachedFacts.formatFactsByFormat,
-      prints:                (entitiesByCard.get(card.cardId) ?? []).map(entity => ({
+      prints:                rows.map(entity => ({
         cardId:     card.cardId,
         version:    '',
         set:        entity.set,

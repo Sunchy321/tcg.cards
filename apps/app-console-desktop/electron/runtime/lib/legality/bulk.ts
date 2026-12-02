@@ -75,6 +75,21 @@ export type HearthstoneEntityFact = {
   releaseDate:  string | null;
 };
 
+/** Builds the current rule facts from the latest finished import and recorded versions. */
+export function currentHearthstoneFacts(cardId: string, rows: HearthstoneEntityFact[], buildNumber?: number): Facts {
+  const current = buildNumber == null ? undefined : rows.find(row => row.version.includes(buildNumber));
+  return {
+    card: {
+      id:           cardId,
+      set:          current?.set ?? null,
+      type:         current?.type ?? null,
+      inBobsTavern: current?.inBobsTavern ?? false,
+      collectible:  current?.collectible ?? false,
+    },
+    prints: rows.map(row => ({ set: row.set, rarity: row.rarity, releaseDate: row.releaseDate })),
+  };
+}
+
 /** Builds one card's rule facts from the entity rows present at each format cutoff. */
 export function hearthstoneFactsAtPatches(
   cardId: string,
@@ -175,6 +190,7 @@ export type BatchCalculatorInput = {
   printRules?:           PrintRule[];
   comparisonExceptions?: ComparisonException[];
   pennyCardIds?:         ReadonlySet<string>;
+  derivation?:           ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 /** Reusable function that calculates one page of cards with prevalidated rules. */
@@ -203,7 +219,7 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
     input.config,
     input.availableFormats,
     input.printRules ?? [],
-    { pennyCardIds: input.pennyCardIds } satisfies LegalityCalculatorOptions,
+    { pennyCardIds: input.pennyCardIds, derivation: input.derivation } satisfies LegalityCalculatorOptions,
   );
 
   return cards => {

@@ -865,6 +865,7 @@ export default {
       legal:               'Legal',
       banned:              'Banned',
       derived:             'Derived',
+      cosmetic:            'Cosmetic only',
       minor:               'Minor',
       restricted:          'Restricted',
       wild:                'Wild',

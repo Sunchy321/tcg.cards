@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { index, jsonb, primaryKey, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { index, jsonb, primaryKey, text, unique, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { dataSchema } from '../../shared/hearthstone/schema';
 
@@ -28,4 +28,15 @@ export const LegalityClassificationPoolMember = dataSchema.table('legality_class
 }, table => [
   primaryKey({ columns: [table.poolId, table.cardId] }),
   index('legality_classification_pool_members_card_id_idx').on(table.cardId),
+]);
+
+/** Retains current derivation facts even when a later import omits an endpoint. */
+export const LegalityDerivationRelation = dataSchema.table('legality_derivation_relations', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  sourceCardId: text('source_card_id').notNull(),
+  targetCardId: text('target_card_id').notNull(),
+  formatId:     text('format_id'),
+}, table => [
+  unique('legality_derivation_relations_pair_scope_uq')
+    .on(table.sourceCardId, table.targetCardId, table.formatId).nullsNotDistinct(),
 ]);

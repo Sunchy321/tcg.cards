@@ -36,12 +36,15 @@ export const changeStatus = z.enum([
   'minor',
   'unavailable',
   'score',
-  // set_change 专用
+  // Only set changes can extend a card's availability.
   'extend',
 ]);
 
 export type GameChangeType = z.infer<typeof gameChangeType>;
 export type ChangeStatus = z.infer<typeof changeStatus>;
+
+/** Statuses available when authoring an announcement about cards or sets. */
+const announcementLegalities = legality.options.filter(status => status !== 'derived' && status !== 'cosmetic');
 
 /** Display names for Battlegrounds mechanics supported by the rule editor. */
 export const battlegroundsMechanics = [
@@ -57,11 +60,11 @@ export const changeStatusByType: ChangeStatusByTypeMap<GameChangeType, ChangeSta
     default:  'buff',
   },
   card_change: {
-    statuses: ['unknown', ...legality.options],
+    statuses: ['unknown', ...announcementLegalities],
     default:  'banned',
   },
   set_change: {
-    statuses: [...legality.options, 'extend'],
+    statuses: [...announcementLegalities, 'extend'],
     default:  'legal',
   },
   rule_change:  { statuses: [], default: null },

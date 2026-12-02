@@ -248,6 +248,9 @@ function conditionDescription(node: Condition | undefined): string {
   if (node.kind === 'mechanicEnabled') {
     return '战棋机制已开启';
   }
+  if (node.kind === 'derivable') {
+    return '此条件不适用于印张';
+  }
 
   const field = printFields.value.find(item => item.id === node.field)?.label ?? '印张';
   const comparison: Record<string, string> = {

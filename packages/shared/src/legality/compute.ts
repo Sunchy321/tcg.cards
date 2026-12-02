@@ -1,4 +1,4 @@
-import type { Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
+import type { AnnouncementRule, Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
 import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
 import { parseConfig, parsePrintRules } from './config';
 import { evaluateCondition, formatStatusReferences } from './condition';
@@ -34,6 +34,7 @@ export interface LegalityCalculator {
 /** Runtime-only values supplied by data sources that remain outside the rules database. */
 export type LegalityCalculatorOptions = {
   pennyCardIds?: ReadonlySet<string>;
+  derivation?:   ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 /** Parses a game's rules once and returns reusable single-card evaluators. */
@@ -152,16 +153,26 @@ function computeCardValidated(
       card:           { ...formatInput.card, id: cardId },
       formatStatuses: { ...formatStatuses },
       pennyCardIds:   options.pennyCardIds ?? formatInput.pennyCardIds,
+      derivable:      game === 'hearthstone' && formatInput.card.collectible !== true
+        && options.derivation?.get(format)?.has(cardId) === true,
     };
+    const announcedStatus = formatInput.formatBanlist?.[format]?.[cardId];
+    let removal: AnnouncementRule | undefined;
     const match = validated.rules.find(rule => {
       if ('kind' in rule) {
-        return formatInput.formatBanlist?.[format]?.[cardId] != null;
+        // Removing a card from the tavern leaves its in-match derivation possible.
+        if (game === 'hearthstone' && format === 'battlegrounds' && announcedStatus === 'unavailable' && formatCardFacts.derivable) {
+          removal = rule;
+          return false;
+        }
+        return announcedStatus != null;
       }
 
-      return (rule.formats.length === 0 || rule.formats.includes(format))
+      return (removal == null || rule.status === 'derived')
+        && (rule.formats.length === 0 || rule.formats.includes(format))
         && (rule.cardIds.length === 0 || rule.cardIds.includes(cardId))
         && (!rule.payload.condition || evaluateCondition(rule.payload.condition, formatCardFacts, undefined, format));
-    });
+    }) ?? removal;
 
     let status: string;
     if (!match) {

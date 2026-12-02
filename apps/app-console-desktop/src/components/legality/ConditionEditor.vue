@@ -11,6 +11,7 @@
         <option v-if="scope === 'card' && formatStatusAllowed && formats.length > 0" value="formatStatus">其他赛制状态</option>
         <option v-if="scope === 'card' && (classificationPools.length > 0 || modelValue.kind === 'poolMember')" value="poolMember">卡牌名单</option>
         <option v-if="(scope === 'card' && mechanicAllowed) || modelValue.kind === 'mechanicEnabled'" value="mechanicEnabled">战棋机制已开启</option>
+        <option v-if="(scope === 'card' && derivationAllowed) || modelValue.kind === 'derivable'" value="derivable">可在对局中生成</option>
         <option v-if="scope === 'card' && pennyListAllowed" value="pennyList">Penny 名单</option>
       </select>
       <UButton v-if="removable" icon="i-lucide-x" aria-label="移除条件" color="neutral" variant="ghost" size="xs" @click="$emit('remove')" />
@@ -150,6 +151,7 @@
         :penny-list-allowed="pennyListAllowed"
         :classification-pools="classificationPools"
         :mechanic-allowed="mechanicAllowed"
+        :derivation-allowed="derivationAllowed"
         :formats="formats"
         :statuses="statuses"
         :search="search"
@@ -170,6 +172,7 @@
       :penny-list-allowed="pennyListAllowed"
       :classification-pools="classificationPools"
       :mechanic-allowed="mechanicAllowed"
+      :derivation-allowed="modelValue.kind !== 'not' && derivationAllowed"
       :formats="formats"
       :statuses="statuses"
       :search="search"
@@ -209,6 +212,7 @@ const props = withDefaults(defineProps<{
   pennyListAllowed?:    boolean;
   classificationPools?: ClassificationPoolOption[];
   mechanicAllowed?:     boolean;
+  derivationAllowed?:   boolean;
   formats?:             { formatId: string, name: string }[];
   statuses?:            { value: string, label: string }[];
   removable?:           boolean;
@@ -303,6 +307,8 @@ function changeKind(kind: string) {
     emit('update:modelValue', { kind, poolId: props.classificationPools[0]!.id });
   } else if (kind === 'mechanicEnabled' && props.scope === 'card' && props.mechanicAllowed) {
     emit('update:modelValue', { kind, mechanic: battlegroundsMechanics[0].value });
+  } else if (kind === 'derivable' && props.scope === 'card' && props.derivationAllowed) {
+    emit('update:modelValue', { kind });
   }
 }
 

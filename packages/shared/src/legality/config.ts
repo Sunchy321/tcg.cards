@@ -57,7 +57,15 @@ export function parseConfig(value: unknown, selectedGame: Game, availableFormats
     const formatSpecificRule = 'formats' in item ? item as Rule : null;
     if (item.payload.condition) {
       const pennyListAllowed = formatSpecificRule?.formats.length === 1 && formatSpecificRule.formats[0] === 'penny';
-      validateCondition(item.payload.condition, selectedGame, 'card', formatSpecificRule != null, formatSpecificRule != null, pennyListAllowed);
+      validateCondition(
+        item.payload.condition,
+        selectedGame,
+        'card',
+        formatSpecificRule != null,
+        formatSpecificRule != null,
+        pennyListAllowed,
+        formatSpecificRule?.status === 'derived',
+      );
       if (formatSpecificRule) {
         const targets = formatStatusReferences(item.payload.condition);
         const appliesTo = formatSpecificRule.formats.length === 0 ? normalized.formats : formatSpecificRule.formats;

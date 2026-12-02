@@ -865,6 +865,7 @@ export default {
       legal:               '合法',
       banned:              '禁止',
       derived:             '可派生',
+      cosmetic:            '仅外观',
       minor:               '部分可用',
       restricted:          '限制',
       wild:                '狂野',

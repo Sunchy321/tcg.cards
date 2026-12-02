@@ -1,11 +1,12 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { os } from '@orpc/server';
+import { ORPCError, os } from '@orpc/server';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import { Card as MagicCard, CardPart as MagicCardPart, Print as MagicPrint, Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
-import { Card as HearthstoneCard, Entity as HearthstoneEntity, LatestEntity as HearthstoneLatestEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityClassificationPool, LegalityClassificationPoolMember, LegalityConfig as HearthstoneConfig } from '@tcg-cards/db/schema/local/hearthstone';
+import { Card as HearthstoneCard, Entity as HearthstoneEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityClassificationPool, LegalityClassificationPoolMember, LegalityConfig as HearthstoneConfig, LegalityDerivationRelation } from '@tcg-cards/db/schema/local/hearthstone';
 import { formats as hearthstoneFormatIds } from '@tcg-cards/model/hearthstone/schema/basic';
+import { derivationRelation, missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { comparisonException, comparisonExceptionList } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
 import { parseComparisonExceptions } from '@tcg-cards/shared/legality/comparison';
@@ -16,16 +17,17 @@ import { formats as magicFormatIds } from '@tcg-cards/model/magic/schema/basic';
 import { computeCardWithPrintRulesAndRuleTrace, computeCardWithRuleTrace } from '@tcg-cards/shared/legality/compute';
 import { fields } from '@tcg-cards/model/legality/condition';
 import type { Condition, Facts } from '@tcg-cards/model/legality/condition';
-import { assertClassificationPoolsExist, conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
+import { assertClassificationPoolsExist, conditionReferencesPennyList, derivationConditionMessage } from '@tcg-cards/shared/legality/condition';
 import { ruleSlug } from '@tcg-cards/model/legality/slug';
 import { assertUniqueRuleSlugs, defaultRuleSlug } from '@tcg-cards/shared/legality/slug';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import { resolveCardNames } from '../lib/hearthstone/card-search';
-import { attachHearthstonePoolFacts, hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
+import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
 import type { HearthstoneEntityFact } from '../lib/legality/bulk';
 import { loadHearthstonePoolFacts, loadTrinketPoolMemberIds } from '../lib/legality/hearthstone-pool-facts';
 import { loadHearthstoneLegalityHistory, loadImportedHearthstonePatches } from '../lib/legality/hearthstone-history-data';
+import { loadHearthstoneDerivation, readDerivationRelations } from '../lib/legality/hearthstone-derivation-data';
 import { latestImportedBuildNumber, unusedBattlegroundsMechanics } from '../lib/legality/hearthstone-history';
 import { classificationPoolValidationError, updateExistingClassificationPoolName } from '../lib/legality/classification-pool-rpc';
 import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
@@ -128,7 +130,7 @@ export type QueryTracking = { onQuery?: () => void };
 type CardFactSnapshot = { facts: Facts, hearthstoneEntities: HearthstoneEntityFact[] };
 
 /** Loads the same registered facts a future bulk run will pass to the calculator. */
-async function readFacts(game: Game, cardId: string): Promise<CardFactSnapshot> {
+async function readFacts(game: Game, cardId: string, buildNumber?: number): Promise<CardFactSnapshot> {
   const db = getLocalDb();
   if (game === 'magic') {
     const cards = await db.select({ version: MagicCard.version, category: MagicCard.category, manaValue: MagicCard.manaValue })
@@ -184,41 +186,21 @@ async function readFacts(game: Game, cardId: string): Promise<CardFactSnapshot> 
   if (!cards[0]) {
     throw new Error('找不到这张卡牌');
   }
-  const [currentEntity, entities] = await Promise.all([
-    db.select({
-      set:          HearthstoneLatestEntity.set,
-      type:         HearthstoneLatestEntity.type,
-      inBobsTavern: HearthstoneLatestEntity.inBobsTavern,
-      collectible:  HearthstoneLatestEntity.collectible,
-    })
-      .from(HearthstoneLatestEntity)
-      .where(eq(HearthstoneLatestEntity.cardId, cardId))
-      .limit(1),
-    db.select({
-      cardId:       HearthstoneEntity.cardId,
-      version:      HearthstoneEntity.version,
-      set:          HearthstoneEntity.set,
-      type:         HearthstoneEntity.type,
-      inBobsTavern: HearthstoneEntity.inBobsTavern,
-      collectible:  HearthstoneEntity.collectible,
-      rarity:       HearthstoneEntity.rarity,
-      releaseDate:  HearthstoneSet.releaseDate,
-    })
-      .from(HearthstoneEntity)
-      .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
-      .where(eq(HearthstoneEntity.cardId, cardId)),
-  ]);
+  const entities = await db.select({
+    cardId:       HearthstoneEntity.cardId,
+    version:      HearthstoneEntity.version,
+    set:          HearthstoneEntity.set,
+    type:         HearthstoneEntity.type,
+    inBobsTavern: HearthstoneEntity.inBobsTavern,
+    collectible:  HearthstoneEntity.collectible,
+    rarity:       HearthstoneEntity.rarity,
+    releaseDate:  HearthstoneSet.releaseDate,
+  })
+    .from(HearthstoneEntity)
+    .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
+    .where(eq(HearthstoneEntity.cardId, cardId));
   return {
-    facts: {
-      card: {
-        id:           cardId,
-        set:          currentEntity[0]?.set ?? null,
-        type:         currentEntity[0]?.type ?? null,
-        inBobsTavern: currentEntity[0]?.inBobsTavern ?? false,
-        collectible:  currentEntity[0]?.collectible ?? false,
-      },
-      prints: entities.map(entity => ({ set: entity.set, rarity: entity.rarity, releaseDate: entity.releaseDate })),
-    },
+    facts:               currentHearthstoneFacts(cardId, entities, buildNumber),
     hearthstoneEntities: entities,
   };
 }
@@ -790,6 +772,18 @@ function createClassificationPoolProcedures() {
   };
 }
 
+/** Reports an invalid derivation condition so the maintainer can correct the rule. */
+function parseEditableConfig(value: unknown, game: Game, formats: string[]): Config {
+  try {
+    return parseConfig(value, game, formats);
+  } catch (cause) {
+    if (cause instanceof Error && cause.message === derivationConditionMessage) {
+      throw new ORPCError('BAD_REQUEST', { message: derivationConditionMessage });
+    }
+    throw cause;
+  }
+}
+
 /** Exposes configuration editing and unsaved single-card trial for one game. */
 function createBaseLegalityRouter(game: Game) {
   return {
@@ -810,7 +804,7 @@ function createBaseLegalityRouter(game: Game) {
     }),
     save: os.input(config).output(config).handler(async ({ input }) => {
       const formats = await listFormats(game);
-      const parsed = parseConfig(input, game, formats.map(format => format.formatId));
+      const parsed = parseEditableConfig(input, game, formats.map(format => format.formatId));
       if (game === 'hearthstone') {
         await assertActiveClassificationPoolsExist(parsed);
       }
@@ -873,12 +867,13 @@ function createBaseLegalityRouter(game: Game) {
       config,
       printRules: printRuleList.optional(),
     })).output(z.strictObject({
-      legalities:      z.union([z.string(), z.record(z.string(), z.string())]),
-      fallbackFormats: z.array(z.string()),
-      ruleMatchTrace:  previewRuleMatchTrace,
-      unusedMechanics: z.array(z.string()).optional(),
-      pennyList:       z.strictObject({ fileName: z.string(), unmatchedCount: z.number().int().nonnegative() }).nullable().optional(),
-      prints:          z.array(z.strictObject({
+      legalities:                 z.union([z.string(), z.record(z.string(), z.string())]),
+      fallbackFormats:            z.array(z.string()),
+      ruleMatchTrace:             previewRuleMatchTrace,
+      unusedMechanics:            z.array(z.string()).optional(),
+      missingDerivationRelations: z.array(missingDerivationRelation).optional(),
+      pennyList:                  z.strictObject({ fileName: z.string(), unmatchedCount: z.number().int().nonnegative() }).nullable().optional(),
+      prints:                     z.array(z.strictObject({
         set:        z.string(),
         number:     z.string(),
         lang:       z.string(),
@@ -888,13 +883,14 @@ function createBaseLegalityRouter(game: Game) {
     })).handler(async ({ input }) => {
       const formats = await listFormats(game);
       const availableFormats = formats.map(format => format.formatId);
-      const validatedConfig = parseConfig(input.config, game, availableFormats);
+      const validatedConfig = parseEditableConfig(input.config, game, availableFormats);
       if (game === 'hearthstone') {
         await assertActiveClassificationPoolsExist(validatedConfig);
       }
-      const factSnapshot = await readFacts(game, input.cardId);
-      const facts = factSnapshot.facts;
       const db = getLocalDb();
+      const history = game === 'hearthstone' ? await loadHearthstoneLegalityHistory(db, validatedConfig.formats) : null;
+      const factSnapshot = await readFacts(game, input.cardId, history?.latestImportedBuildNumber);
+      const facts = factSnapshot.facts;
       const usesPennyList = validatedConfig.rules.some(rule => !('kind' in rule) && conditionReferencesPennyList(rule.payload.condition));
       const pennySnapshot = game === 'magic' && usesPennyList && validatedConfig.formats.includes('penny')
         ? await loadPennySnapshot(db)
@@ -904,14 +900,12 @@ function createBaseLegalityRouter(game: Game) {
           .from(MagicFormat)
           .where(inArray(MagicFormat.formatId, validatedConfig.formats));
         Object.assign(facts, magicFormatFacts(formatRows));
-      } else {
-        const history = await loadHearthstoneLegalityHistory(db, validatedConfig.formats);
+      } else if (history != null) {
         Object.assign(facts, history.formatFacts);
-        const poolFactsByCard = await loadHearthstonePoolFacts(
-          db,
-          [input.cardId],
-          history.patchByFormat.battlegrounds ?? history.latestImportedBuildNumber,
-        );
+        const [poolFactsByCard, derivation] = await Promise.all([
+          loadHearthstonePoolFacts(db, [input.cardId], history.patchByFormat.battlegrounds ?? history.latestImportedBuildNumber),
+          loadHearthstoneDerivation(db, validatedConfig, availableFormats, history),
+        ]);
         const poolFacts = poolFactsByCard[input.cardId]!;
         const historicalFactsByFormat = hearthstoneFactsAtPatches(
           input.cardId,
@@ -928,10 +922,12 @@ function createBaseLegalityRouter(game: Game) {
             availableFormats,
             attachedFacts.facts,
             format => attachedFacts.formatFactsByFormat[format] ?? attachedFacts.facts,
+            { derivation: derivation.byFormat },
           ),
-          unusedMechanics: unusedBattlegroundsMechanics(validatedConfig, history.formatFacts.enabledMechanics),
-          pennyList:       null,
-          prints:          [],
+          unusedMechanics:            unusedBattlegroundsMechanics(validatedConfig, history.formatFacts.enabledMechanics),
+          missingDerivationRelations: derivation.missingRelations,
+          pennyList:                  null,
+          prints:                     [],
         };
       }
       if (game === 'magic') {
@@ -971,10 +967,32 @@ function createBaseLegalityRouter(game: Game) {
 
 type BaseLegalityRouter = ReturnType<typeof createBaseLegalityRouter>;
 type ClassificationPoolProcedures = ReturnType<typeof createClassificationPoolProcedures>;
-type LegalityRouterFor<G extends Game> = BaseLegalityRouter & (G extends 'hearthstone' ? ClassificationPoolProcedures : object);
+/** Maintenance procedures for the current Hearthstone derivation relations. */
+type DerivationProcedures = ReturnType<typeof createDerivationProcedures>;
+/** Shared legality operations with Hearthstone-only maintenance where applicable. */
+type LegalityRouterFor<G extends Game> = BaseLegalityRouter & (G extends 'hearthstone' ? ClassificationPoolProcedures & DerivationProcedures : object);
 
-/** Keeps classification-list management out of the Magic API surface. */
+/** Exposes Hearthstone's current derivation relations for maintenance. */
+function createDerivationProcedures() {
+  return {
+    listDerivationRelations: os.output(z.array(derivationRelation.extend({ id: z.uuid() })))
+      .handler(() => readDerivationRelations(getLocalDb())),
+    addDerivationRelation: os.input(derivationRelation).handler(async ({ input }) => {
+      const db = getLocalDb();
+      if (input.formatId != null && !(await listFormats('hearthstone')).some(format => format.formatId === input.formatId)) {
+        throw new ORPCError('BAD_REQUEST', { message: '所选赛制不存在。' });
+      }
+      await db.insert(LegalityDerivationRelation).values(input).onConflictDoNothing();
+    }),
+    removeDerivationRelation: os.input(z.object({ id: z.uuid() })).handler(async ({ input }) => {
+      // Removing this current relation withdraws it immediately; no historical relation is stored.
+      await getLocalDb().delete(LegalityDerivationRelation).where(eq(LegalityDerivationRelation.id, input.id));
+    }),
+  };
+}
+
+/** Adds Hearthstone-only maintenance procedures to the shared legality API. */
 export function createLegalityRouter<G extends Game>(game: G): LegalityRouterFor<G> {
   const base = createBaseLegalityRouter(game);
-  return (game === 'hearthstone' ? { ...base, ...createClassificationPoolProcedures() } : base) as LegalityRouterFor<G>;
+  return (game === 'hearthstone' ? { ...base, ...createClassificationPoolProcedures(), ...createDerivationProcedures() } : base) as LegalityRouterFor<G>;
 }

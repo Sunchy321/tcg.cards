@@ -110,6 +110,7 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
           { label: '系列', icon: 'i-lucide-folder-open', to: `/${game}/set` },
           { label: '赛制', icon: 'i-lucide-shield-check', to: `/${game}/format` },
           { label: '公告', icon: 'i-lucide-megaphone', to: `/${game}/announcement` },
+          { label: '派生关系', icon: 'i-lucide-git-fork', to: `/${game}/derivation` },
           { label: '可用性', icon: 'i-lucide-list-checks', to: `/${game}/legality` },
         ],
       },
