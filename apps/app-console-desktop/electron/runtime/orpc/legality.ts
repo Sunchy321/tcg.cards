@@ -20,7 +20,7 @@ import { fields } from '@tcg-cards/model/legality/condition';
 import type { Condition, Facts } from '@tcg-cards/model/legality/condition';
 import { assertClassificationPoolsExist, conditionReferencesPennyList, derivationConditionMessage } from '@tcg-cards/shared/legality/condition';
 import { ruleSlug } from '@tcg-cards/model/legality/slug';
-import { assertUniqueRuleSlugs, defaultRuleSlug } from '@tcg-cards/shared/legality/slug';
+import { assertUniqueRuleSlugs, defaultRuleSlug, RuleSlugValidationError } from '@tcg-cards/shared/legality/slug';
 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import { resolveCardNames } from '../lib/hearthstone/card-search';
@@ -112,16 +112,17 @@ const comparisonExceptionContent = comparisonException.omit({ id: true });
 
 const formatScopeId = 'format-scope';
 const formatKeywordsId = 'format-keywords';
-const ruleSlugLockKey = 49102026;
-const ruleSlugLock = sql`SELECT pg_advisory_xact_lock(${ruleSlugLockKey})`;
+const ruleSlugLock = {
+  magic:       sql`SELECT pg_advisory_xact_lock(${49102026})`,
+  hearthstone: sql`SELECT pg_advisory_xact_lock(${49102027})`,
+};
 const magicRuleKinds = new Set(['overall', 'format', 'print_overall', 'print', 'scryfall_exception']);
-const hearthstoneRuleKinds = new Set(['overall', 'format']);
 
 type StoredRuleRow = { id: string, kind: string, content: Record<string, unknown> };
 
-/** Checks slug uniqueness across every stored rule in both games. */
-function assertGlobalRuleSlugs(magicRows: StoredRuleRow[], hearthstoneRows: StoredRuleRow[]) {
-  const slugs = [...magicRows.filter(row => magicRuleKinds.has(row.kind)), ...hearthstoneRows.filter(row => hearthstoneRuleKinds.has(row.kind))]
+/** Checks Magic slugs across its card rules, print rules and comparison exceptions. */
+function assertMagicRuleSlugs(rows: StoredRuleRow[]) {
+  const slugs = rows.filter(row => magicRuleKinds.has(row.kind))
     .map(row => typeof row.content.slug === 'string' ? row.content.slug : defaultRuleSlug(row.id));
   assertUniqueRuleSlugs(slugs);
 }
@@ -418,13 +419,9 @@ async function writeComparisonExceptions(value: unknown): Promise<ComparisonExce
   }));
 
   await db.transaction(async tx => {
-    await tx.execute(ruleSlugLock);
+    await tx.execute(ruleSlugLock.magic);
     const current = await tx.select({ id: MagicConfig.id, kind: MagicConfig.kind, content: MagicConfig.content }).from(MagicConfig);
-    const hearthstoneRows = await tx.select({ id: HearthstoneConfig.id, kind: HearthstoneConfig.kind, content: HearthstoneConfig.content }).from(HearthstoneConfig);
-    assertGlobalRuleSlugs(
-      [...current.filter(row => row.kind !== 'scryfall_exception'), ...rows],
-      hearthstoneRows,
-    );
+    assertMagicRuleSlugs([...current.filter(row => row.kind !== 'scryfall_exception'), ...rows]);
     const otherIds = new Set(current.filter(row => row.kind !== 'scryfall_exception').map(row => row.id));
     if (rows.some(row => otherIds.has(row.id))) {
       throw new Error('Comparison exception IDs must be unique across legality settings');
@@ -505,13 +502,9 @@ async function writeConfig(game: Game, value: Config) {
       },
     ];
     await db.transaction(async tx => {
-      await tx.execute(ruleSlugLock);
+      await tx.execute(ruleSlugLock.magic);
       const current = await tx.select({ id: MagicConfig.id, kind: MagicConfig.kind, content: MagicConfig.content }).from(MagicConfig);
-      const hearthstoneRows = await tx.select({ id: HearthstoneConfig.id, kind: HearthstoneConfig.kind, content: HearthstoneConfig.content }).from(HearthstoneConfig);
-      assertGlobalRuleSlugs(
-        [...current.filter(row => row.kind !== 'overall' && row.kind !== 'format'), ...rows],
-        hearthstoneRows,
-      );
+      assertMagicRuleSlugs([...current.filter(row => row.kind !== 'overall' && row.kind !== 'format'), ...rows]);
       await tx.insert(MagicConfig).values({
         id:      formatScopeId,
         kind:    'format_scope',
@@ -538,13 +531,7 @@ async function writeConfig(game: Game, value: Config) {
   }
 
   await db.transaction(async tx => {
-    await tx.execute(ruleSlugLock);
-    const magicRows = await tx.select({ id: MagicConfig.id, kind: MagicConfig.kind, content: MagicConfig.content }).from(MagicConfig);
-    const hearthstoneRows = await tx.select({ id: HearthstoneConfig.id, kind: HearthstoneConfig.kind, content: HearthstoneConfig.content }).from(HearthstoneConfig);
-    assertGlobalRuleSlugs(
-      magicRows,
-      [...hearthstoneRows.filter(row => row.kind !== 'overall' && row.kind !== 'format'), ...ruleRows],
-    );
+    await tx.execute(ruleSlugLock.hearthstone);
     await tx.insert(HearthstoneConfig).values({
       id:      formatScopeId,
       kind:    'format_scope',
@@ -584,13 +571,9 @@ async function writePrintRules(value: unknown) {
   }));
 
   await db.transaction(async tx => {
-    await tx.execute(ruleSlugLock);
+    await tx.execute(ruleSlugLock.magic);
     const magicRows = await tx.select({ id: MagicConfig.id, kind: MagicConfig.kind, content: MagicConfig.content }).from(MagicConfig);
-    const hearthstoneRows = await tx.select({ id: HearthstoneConfig.id, kind: HearthstoneConfig.kind, content: HearthstoneConfig.content }).from(HearthstoneConfig);
-    assertGlobalRuleSlugs(
-      [...magicRows.filter(row => row.kind !== 'print_overall' && row.kind !== 'print'), ...rows],
-      hearthstoneRows,
-    );
+    assertMagicRuleSlugs([...magicRows.filter(row => row.kind !== 'print_overall' && row.kind !== 'print'), ...rows]);
     const existing = await tx.select({ id: MagicConfig.id }).from(MagicConfig)
       .where(inArray(MagicConfig.kind, ['print_overall', 'print']));
     const incomingIds = new Set(rows.map(row => row.id));
@@ -775,6 +758,18 @@ function parseEditableConfig(value: unknown, game: Game, formats: string[]): Con
   }
 }
 
+/** Returns rule slug validation errors to the editor with their original messages. */
+const ruleEditor = os.use(async ({ next }) => {
+  try {
+    return await next();
+  } catch (cause) {
+    if (cause instanceof RuleSlugValidationError) {
+      throw new ORPCError('BAD_REQUEST', { message: cause.message });
+    }
+    throw cause;
+  }
+});
+
 /** Exposes configuration editing and unsaved single-card trial for one game. */
 function createBaseLegalityRouter(game: Game) {
   return {
@@ -793,7 +788,7 @@ function createBaseLegalityRouter(game: Game) {
         config:   parseConfig(value, game, formats.map(format => format.formatId)),
       };
     }),
-    save: os.input(config).output(config).handler(async ({ input }) => {
+    save: ruleEditor.input(config).output(config).handler(async ({ input }) => {
       const formats = await listFormats(game);
       const parsed = parseEditableConfig(input, game, formats.map(format => format.formatId));
       if (game === 'hearthstone') {
@@ -835,7 +830,7 @@ function createBaseLegalityRouter(game: Game) {
       }
       return readPrintRules();
     }),
-    savePrintRules: os.input(printRuleList).output(printRuleList).handler(async ({ input }) => {
+    savePrintRules: ruleEditor.input(printRuleList).output(printRuleList).handler(async ({ input }) => {
       if (game !== 'magic') {
         throw new Error('Print availability rules are available only for Magic');
       }
@@ -847,13 +842,13 @@ function createBaseLegalityRouter(game: Game) {
       }
       return readStoredComparisonExceptions();
     }),
-    saveComparisonExceptions: os.input(comparisonExceptionList).output(comparisonExceptionList).handler(async ({ input }) => {
+    saveComparisonExceptions: ruleEditor.input(comparisonExceptionList).output(comparisonExceptionList).handler(async ({ input }) => {
       if (game !== 'magic') {
         throw new Error('Scryfall comparison exceptions are available only for Magic');
       }
       return writeComparisonExceptions(input);
     }),
-    preview: os.input(z.strictObject({
+    preview: ruleEditor.input(z.strictObject({
       cardId:     z.string().min(1),
       config,
       printRules: printRuleList.optional(),

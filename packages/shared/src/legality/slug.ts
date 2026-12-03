@@ -16,15 +16,18 @@ export function uniqueRuleSlug(id: string, existingSlugs: Iterable<string>): str
   return candidate;
 }
 
-/** Rejects invalid or duplicate slugs in one saved rule configuration. */
+/** Identifies a rule slug the editor can correct. */
+export class RuleSlugValidationError extends Error {}
+
+/** Rejects invalid or duplicate slugs in one game's rule configuration. */
 export function assertUniqueRuleSlugs(slugs: Iterable<string>): void {
   const seen = new Set<string>();
   for (const slug of slugs) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) {
-      throw new Error('规则标识只能包含小写字母、数字和连字符');
+      throw new RuleSlugValidationError('规则标识只能包含小写字母、数字和连字符');
     }
     if (seen.has(slug)) {
-      throw new Error('规则标识必须唯一');
+      throw new RuleSlugValidationError(`规则标识「${slug}」已在当前游戏中使用。`);
     }
     seen.add(slug);
   }
