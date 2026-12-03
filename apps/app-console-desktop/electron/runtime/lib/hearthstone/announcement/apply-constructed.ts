@@ -37,10 +37,11 @@ export type ConstructedReplayAnnouncement = {
 
 /** Complete source data and cutoff used to rebuild constructed format facts. */
 export type ConstructedReplayInput = {
-  formatIds:      string[];
-  announcements:  ConstructedReplayAnnouncement[];
-  today:          string;
-  formatCutoffs?: Record<string, string>;
+  equivalentCardIds?: ReadonlyMap<string, readonly string[]>;
+  formatIds:          string[];
+  announcements:      ConstructedReplayAnnouncement[];
+  today:              string;
+  formatCutoffs?:     Record<string, string>;
 };
 
 /** One replayed per-card status preserved for the shared legality rules. */
@@ -152,24 +153,21 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
       warnings.push(`公告“${announcement.date}”的卡牌调整缺少有效卡牌，未应用。`);
       continue;
     }
-    if (item.status === 'unavailable') {
-      state.banlist.delete(item.cardId);
-      state.cardSources.delete(item.cardId);
-      continue;
-    }
-    if (item.status == null || !legality.safeParse(item.status).success) {
+    const status = legality.safeParse(item.status);
+    if (!status.success) {
       warnings.push(`公告“${announcement.date}”中卡牌 ${item.cardId} 的状态无法用于可用性计算。`);
       continue;
     }
 
-    state.cardSources.set(item.cardId, { id: announcement.id, effectiveDate });
-    state.banlist.set(item.cardId, {
-      cardId: item.cardId,
-      status: item.status as Legality,
-      score:  item.score,
-      date:   effectiveDate,
-      group:  item.group,
-    });
+    for (const cardId of input.equivalentCardIds?.get(item.cardId) ?? [item.cardId]) {
+      if (status.data === 'unavailable') {
+        state.banlist.delete(cardId);
+        state.cardSources.delete(cardId);
+        continue;
+      }
+      state.cardSources.set(cardId, { id: announcement.id, effectiveDate });
+      state.banlist.set(cardId, { cardId, status: status.data, score: item.score, date: effectiveDate, group: item.group });
+    }
   }
 
   return {

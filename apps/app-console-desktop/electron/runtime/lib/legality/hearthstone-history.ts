@@ -46,9 +46,10 @@ type BattlegroundsReplayAnnouncement = {
 
 /** Replays effective Battlegrounds card changes and mechanic toggles independently. */
 export function replayBattlegroundsAnnouncements(input: {
-  today:         string;
-  formatCutoff?: string;
-  announcements: BattlegroundsReplayAnnouncement[];
+  equivalentCardIds?: ReadonlyMap<string, readonly string[]>;
+  today:              string;
+  formatCutoff?:      string;
+  announcements:      BattlegroundsReplayAnnouncement[];
 }): { banlist: { cardId: string, status: string }[], enabledMechanics: ReadonlySet<string>, warnings: string[], cardSources: PoolAnnouncementSources } {
   const cutoff = input.formatCutoff ?? input.today;
   const events = input.announcements.flatMap(announcement => announcement.items.flatMap(item => {
@@ -84,8 +85,10 @@ export function replayBattlegroundsAnnouncements(input: {
       warnings.push(`公告“${announcement.date}”中卡牌 ${item.cardId} 的状态无法用于可用性计算。`);
       continue;
     }
-    statuses.set(item.cardId, item.status);
-    cardSources.set(item.cardId, { id: announcement.id, effectiveDate });
+    for (const cardId of input.equivalentCardIds?.get(item.cardId) ?? [item.cardId]) {
+      statuses.set(cardId, item.status);
+      cardSources.set(cardId, { id: announcement.id, effectiveDate });
+    }
   }
 
   return {

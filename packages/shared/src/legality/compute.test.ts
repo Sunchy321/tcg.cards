@@ -9,6 +9,30 @@ import { computeCard, computeCardWithPrintRules, createLegalityCalculator } from
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
 
+test('shares first matching Hearthstone rules across versions present at each cutoff', () => {
+  const formats = ['standard', 'wild', 'twist'];
+  const config: Config = {
+    formats,
+    overallRules: [],
+    rules:        [
+      { id: first, slug: 'core', formats: ['standard'], cardIds: ['CORE_EX1_116'], status: 'legal', payload: {} },
+      { id: second, slug: 'original', formats: ['wild', 'twist'], cardIds: ['EX1_116'], status: 'legal', payload: {} },
+    ],
+  };
+  const original = { card: { id: 'EX1_116', set: 'classic' }, prints: [] };
+  const core = { card: { id: 'CORE_EX1_116', set: 'core22' }, prints: [] };
+  for (const version of [original, core]) {
+    /** Keeps the later core entity outside the ended format's cutoff. */
+    const factsForFormat = (format: string) => ({
+      ...version,
+      formatCardExists: { [format]: format !== 'twist' || version === original },
+      cardVariants:     format === 'twist' ? [original] : [original, core],
+    });
+    expect(computeCard('hearthstone', version.card.id, config, formats, version, factsForFormat).legalities)
+      .toEqual({ standard: 'legal', wild: 'legal', twist: 'legal' });
+  }
+});
+
 test('compares a card mana value numerically through a configured rule', () => {
   const format = 'tiny-leader-reborn';
   const settings: Config = {

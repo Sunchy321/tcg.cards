@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import { Card as MagicCard, CardPart as MagicCardPart, Print as MagicPrint, Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
-import { Card as HearthstoneCard, Entity as HearthstoneEntity, Set as HearthstoneSet, Format as HearthstoneFormat, LegalityClassificationPool, LegalityClassificationPoolMember, LegalityConfig as HearthstoneConfig, LegalityDerivationRelation } from '@tcg-cards/db/schema/local/hearthstone';
+import { Card as HearthstoneCard, Format as HearthstoneFormat, LegalityClassificationPool, LegalityClassificationPoolMember, LegalityConfig as HearthstoneConfig, LegalityDerivationRelation } from '@tcg-cards/db/schema/local/hearthstone';
 import { formats as hearthstoneFormatIds } from '@tcg-cards/model/hearthstone/schema/basic';
 import { poolComparisonException } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import { derivationRelation, missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
@@ -30,6 +30,7 @@ import { addPoolComparisonException, readPoolComparisonExceptions, removePoolCom
 import { loadHearthstonePoolFacts, loadTrinketPoolMemberIds } from '../lib/legality/hearthstone-pool-facts';
 import { loadHearthstoneLegalityHistory, loadImportedHearthstonePatches } from '../lib/legality/hearthstone-history-data';
 import { loadHearthstoneDerivation, readDerivationRelations } from '../lib/legality/hearthstone-derivation-data';
+import { attachHearthstoneCoreFacts, loadHearthstoneCoreFacts, loadHearthstoneCoreVersions, readHearthstoneEntityFacts } from '../lib/legality/hearthstone-core-versions';
 import { latestImportedBuildNumber, unusedBattlegroundsMechanics } from '../lib/legality/hearthstone-history';
 import { classificationPoolValidationError, updateExistingClassificationPoolName } from '../lib/legality/classification-pool-rpc';
 import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
@@ -188,19 +189,7 @@ async function readFacts(game: Game, cardId: string, buildNumber?: number): Prom
   if (!cards[0]) {
     throw new Error('找不到这张卡牌');
   }
-  const entities = await db.select({
-    cardId:       HearthstoneEntity.cardId,
-    version:      HearthstoneEntity.version,
-    set:          HearthstoneEntity.set,
-    type:         HearthstoneEntity.type,
-    inBobsTavern: HearthstoneEntity.inBobsTavern,
-    collectible:  HearthstoneEntity.collectible,
-    rarity:       HearthstoneEntity.rarity,
-    releaseDate:  HearthstoneSet.releaseDate,
-  })
-    .from(HearthstoneEntity)
-    .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
-    .where(eq(HearthstoneEntity.cardId, cardId));
+  const entities = await readHearthstoneEntityFacts(db, [cardId]);
   return {
     facts:               currentHearthstoneFacts(cardId, entities, buildNumber),
     hearthstoneEntities: entities,
@@ -890,7 +879,10 @@ function createBaseLegalityRouter(game: Game) {
         await assertActiveClassificationPoolsExist(validatedConfig);
       }
       const db = getLocalDb();
-      const history = game === 'hearthstone' ? await loadHearthstoneLegalityHistory(db, validatedConfig.formats) : null;
+      const coreVersions = game === 'hearthstone' ? await loadHearthstoneCoreVersions(db) : null;
+      const history = coreVersions != null
+        ? await loadHearthstoneLegalityHistory(db, validatedConfig.formats, { equivalentCardIds: coreVersions })
+        : null;
       const factSnapshot = await readFacts(game, input.cardId, history?.latestImportedBuildNumber);
       const facts = factSnapshot.facts;
       const usesPennyList = validatedConfig.rules.some(rule => !('kind' in rule) && conditionReferencesPennyList(rule.payload.condition));
@@ -902,11 +894,12 @@ function createBaseLegalityRouter(game: Game) {
           .from(MagicFormat)
           .where(inArray(MagicFormat.formatId, validatedConfig.formats));
         Object.assign(facts, magicFormatFacts(formatRows));
-      } else if (history != null) {
+      } else if (history != null && coreVersions != null) {
         Object.assign(facts, history.formatFacts);
-        const [poolFactsByCard, derivation] = await Promise.all([
+        const [poolFactsByCard, coreFacts, derivation] = await Promise.all([
           loadHearthstonePoolFacts(db, [input.cardId], history.patchByFormat.battlegrounds ?? history.latestImportedBuildNumber),
-          loadHearthstoneDerivation(db, validatedConfig, availableFormats, history),
+          loadHearthstoneCoreFacts(db, coreVersions, history, undefined, undefined, [input.cardId]),
+          loadHearthstoneDerivation(db, validatedConfig, availableFormats, history, undefined, undefined, { versions: coreVersions }),
         ]);
         const poolFacts = poolFactsByCard[input.cardId]!;
         const historicalFactsByFormat = hearthstoneFactsAtPatches(
@@ -915,7 +908,10 @@ function createBaseLegalityRouter(game: Game) {
           history.formatFacts,
           factSnapshot.hearthstoneEntities,
         );
-        const attachedFacts = attachHearthstonePoolFacts(facts, historicalFactsByFormat, poolFacts);
+        const attachedFacts = attachHearthstoneCoreFacts(
+          attachHearthstonePoolFacts(facts, historicalFactsByFormat, poolFacts),
+          coreFacts.byCard.get(input.cardId),
+        );
         return {
           ...computeCardWithRuleTrace(
             game,

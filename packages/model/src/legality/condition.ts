@@ -94,6 +94,8 @@ export type Facts = {
   formatBanlist?:         Record<string, Record<string, string>>;
   formatBanGroups?:       Record<string, Record<string, string>>;
   formatCardExists?:      Record<string, boolean>;
+  /** Equivalent playable versions present in the calculation's patch, including the requested version if present. */
+  cardVariants?:          Facts[];
   formatStatuses?:        Record<string, string>;
   /** Active classification-list IDs containing this card. */
   classificationPoolIds?: ReadonlySet<string>;

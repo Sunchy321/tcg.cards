@@ -19,6 +19,7 @@ import {
   selectHearthstoneTerminalPatch,
 } from './hearthstone-history';
 import type { FormatFacts } from './bulk';
+import type { HearthstoneCoreVersions } from './hearthstone-core-versions';
 
 /** Announcement and patch facts captured for one legality calculation. */
 export type HearthstoneLegalityHistory = {
@@ -46,9 +47,10 @@ export function loadImportedHearthstonePatches(database: LocalDb) {
 export async function loadHearthstoneLegalityHistory(
   database: LocalDb,
   selectedFormatIds: string[],
-  tracking?: HistoryQueryTracking,
+  tracking?: HistoryQueryTracking & { equivalentCardIds?: HearthstoneCoreVersions },
   today = new Date().toISOString().slice(0, 10),
 ): Promise<HearthstoneLegalityHistory> {
+  const equivalentCardIds = tracking?.equivalentCardIds;
   tracking?.onQuery?.();
   const formatPromise = database.select({
     formatId:     HearthstoneFormat.formatId,
@@ -87,6 +89,7 @@ export async function loadHearthstoneLegalityHistory(
     format.deathdate != null && format.deathdate <= today ? [[format.formatId, format.deathdate]] : [],
   ));
   const replay = replayConstructedAnnouncements({
+    equivalentCardIds,
     formatIds:     formats.map(format => format.formatId),
     announcements: announcements.map(announcement => ({
       id:            announcement.id,
@@ -111,6 +114,7 @@ export async function loadHearthstoneLegalityHistory(
   const replayedByFormat = new Map(replay.formats.map(format => [format.formatId, format]));
   const battlegroundsFormat = formats.find(format => format.formatId === 'battlegrounds');
   const battlegroundsReplay = replayBattlegroundsAnnouncements({
+    equivalentCardIds,
     today,
     formatCutoff: battlegroundsFormat?.deathdate != null && battlegroundsFormat.deathdate <= today
       ? battlegroundsFormat.deathdate
@@ -130,8 +134,22 @@ export async function loadHearthstoneLegalityHistory(
       })),
     })),
   });
+  /** Applies stored restrictions to both versions in effective-date order. */
+  const expandStoredBanlist = (banlist: (typeof formats)[number]['banlist']) => {
+    if (!equivalentCardIds?.size) {
+      return banlist;
+    }
+    const byCard = new Map<string, (typeof banlist)[number]>();
+    for (const entry of [...banlist].sort((left, right) => left.date.localeCompare(right.date))) {
+      for (const cardId of equivalentCardIds?.get(entry.cardId) ?? [entry.cardId]) {
+        byCard.set(cardId, { ...entry, cardId });
+      }
+    }
+    return [...byCard.values()];
+  };
+  const battlegroundsBaseline = expandStoredBanlist(battlegroundsFormat?.banlist ?? []);
   const rows = formats.filter(format => format.formatId !== 'battlegrounds')
-    .map(format => replayedByFormat.get(format.formatId) ?? format);
+    .map(format => replayedByFormat.get(format.formatId) ?? { ...format, banlist: expandStoredBanlist(format.banlist) });
   const includeBattlegrounds = battlegroundsFormat != null || selectedFormatIds.includes('battlegrounds');
   const formatFacts = hearthstoneFormatFacts([
     ...rows,
@@ -141,7 +159,7 @@ export async function loadHearthstoneLegalityHistory(
         formatId: 'battlegrounds',
         sets:     battlegroundsFormat?.sets ?? null,
         banlist:  mergeBattlegroundsBanlist(
-          battlegroundsFormat?.banlist.map(item => ({ cardId: item.cardId, status: item.status })) ?? [],
+          battlegroundsBaseline,
           battlegroundsReplay.banlist,
         ),
       }]
@@ -182,7 +200,7 @@ export async function loadHearthstoneLegalityHistory(
   return {
     formatFacts,
     cardAnnouncementSources,
-    battlegroundsBaseline:     new Map(battlegroundsFormat?.banlist.map(item => [item.cardId, item.status])),
+    battlegroundsBaseline:     new Map(battlegroundsBaseline.map(item => [item.cardId, item.status])),
     patchByFormat,
     latestImportedBuildNumber: latestImportedBuildNumber(importedPatches),
     replayWarnings:            [...replay.warnings, ...battlegroundsReplay.warnings],

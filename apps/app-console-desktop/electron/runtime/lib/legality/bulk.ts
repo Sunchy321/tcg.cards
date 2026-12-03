@@ -29,6 +29,7 @@ export type BatchCard = {
   name:                   string;
   legalities:             LegalitiesValue;
   classificationPoolIds?: ReadonlySet<string>;
+  cardVariants?:          Facts[];
   hearthstoneClientPool?: Partial<Record<ComparisonFormat, boolean | undefined>>;
   scryfallLegalities?:    Record<string, string> | null;
   facts:                  Facts['card'];
@@ -253,6 +254,7 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         card:                  card.facts,
         prints:                card.prints.map(print => print.facts),
         classificationPoolIds: card.classificationPoolIds,
+        cardVariants:          card.cardVariants,
       };
       let legalities: LegalitiesValue;
       let printLegalities: PrintLegalities[] = [];

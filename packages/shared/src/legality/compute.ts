@@ -105,8 +105,9 @@ function computeCardValidated(
   const legalities: Record<string, string> = {};
   const fallbackFormats: string[] = [];
   const overallRule = validated.overallRules.find(rule =>
-    (rule.cardIds.length === 0 || rule.cardIds.includes(cardId))
-    && (!rule.payload.condition || evaluateCondition(rule.payload.condition, cardFacts)));
+    (facts.cardVariants ?? [cardFacts]).some(variant =>
+      (rule.cardIds.length === 0 || rule.cardIds.includes(String(variant.card.id)))
+      && (!rule.payload.condition || evaluateCondition(rule.payload.condition, variant))));
 
   if (ruleMatchTrace != null) {
     ruleMatchTrace.overall = overallRule == null ? null : { source: 'overall', slug: overallRule.slug };
@@ -128,7 +129,7 @@ function computeCardValidated(
     calculating.add(format);
 
     const formatInput = formatFactsForFormat?.(format) ?? facts;
-    if (formatInput.formatCardExists?.[format] === false) {
+    if (formatInput.cardVariants != null ? formatInput.cardVariants.length === 0 : formatInput.formatCardExists?.[format] === false) {
       const status = 'unavailable';
       if (ruleMatchTrace != null) {
         ruleMatchTrace.formats[format] = { source: 'default', slug: 'default' };
@@ -148,20 +149,21 @@ function computeCardValidated(
       }
     }
 
-    const formatCardFacts: Facts = {
-      ...formatInput,
-      card:           { ...formatInput.card, id: cardId },
+    const candidates = formatInput.cardVariants ?? [{ ...formatInput, card: { ...formatInput.card, id: cardId } }];
+    const formatCardFacts = candidates.map(candidate => ({
+      ...candidate,
+      formatBanlist:  formatInput.formatBanlist,
       formatStatuses: { ...formatStatuses },
-      pennyCardIds:   options.pennyCardIds ?? formatInput.pennyCardIds,
-      derivable:      game === 'hearthstone' && formatInput.card.collectible !== true
-        && options.derivation?.get(format)?.has(cardId) === true,
-    };
+      pennyCardIds:   options.pennyCardIds ?? candidate.pennyCardIds,
+      derivable:      game === 'hearthstone' && candidate.card.collectible !== true
+        && options.derivation?.get(format)?.has(String(candidate.card.id)) === true,
+    }));
     const announcedStatus = formatInput.formatBanlist?.[format]?.[cardId];
     let removal: AnnouncementRule | undefined;
     const match = validated.rules.find(rule => {
       if ('kind' in rule) {
         // Removing a card from the tavern leaves its in-match derivation possible.
-        if (game === 'hearthstone' && format === 'battlegrounds' && announcedStatus === 'unavailable' && formatCardFacts.derivable) {
+        if (game === 'hearthstone' && format === 'battlegrounds' && announcedStatus === 'unavailable' && formatCardFacts.some(candidate => candidate.derivable)) {
           removal = rule;
           return false;
         }
@@ -170,8 +172,9 @@ function computeCardValidated(
 
       return (removal == null || rule.status === 'derived')
         && (rule.formats.length === 0 || rule.formats.includes(format))
-        && (rule.cardIds.length === 0 || rule.cardIds.includes(cardId))
-        && (!rule.payload.condition || evaluateCondition(rule.payload.condition, formatCardFacts, undefined, format));
+        && formatCardFacts.some(candidate =>
+          (rule.cardIds.length === 0 || rule.cardIds.includes(String(candidate.card.id)))
+          && (!rule.payload.condition || evaluateCondition(rule.payload.condition, candidate, undefined, format)));
     }) ?? removal;
 
     let status: string;

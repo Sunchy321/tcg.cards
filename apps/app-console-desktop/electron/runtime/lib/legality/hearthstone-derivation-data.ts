@@ -1,11 +1,12 @@
-import { asc, eq, inArray } from 'drizzle-orm';
+import { asc } from 'drizzle-orm';
 
-import { Entity, LegalityDerivationRelation, Set as HearthstoneSet } from '@tcg-cards/db/schema/local/hearthstone';
+import { LegalityDerivationRelation } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Config } from '@tcg-cards/model/legality/config';
 
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
 import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, type HearthstoneEntityFact } from './bulk';
 import type { HearthstoneLegalityHistory, HistoryQueryTracking } from './hearthstone-history-data';
+import { attachHearthstoneCoreFacts, loadHearthstoneCoreFacts, readHearthstoneEntityFacts, type HearthstoneCoreFacts, type HearthstoneCoreVersions } from './hearthstone-core-versions';
 import { calculateHearthstoneDerivation, type DerivationCard } from './hearthstone-derivation';
 import { loadHearthstonePoolFacts } from './hearthstone-pool-facts';
 
@@ -23,11 +24,15 @@ export async function loadHearthstoneDerivation(
   history: HearthstoneLegalityHistory,
   tracking?: HistoryQueryTracking,
   membership?: ReadonlyMap<string, ReadonlySet<string>>,
+  core?: { versions: HearthstoneCoreVersions, facts?: ReadonlyMap<string, HearthstoneCoreFacts> },
 ) {
   const onQuery = tracking?.onQuery;
   onQuery?.();
   const relations = await readDerivationRelations(database);
   const cardIds = [...new Set(relations.flatMap(relation => [relation.sourceCardId, relation.targetCardId]))];
+  const coreFacts = core?.facts ?? (core == null
+    ? undefined
+    : (await loadHearthstoneCoreFacts(database, core.versions, history, tracking, membership, cardIds)).byCard);
   const cards = new Map<string, DerivationCard>();
   const currentBuild = history.latestImportedBuildNumber;
   if (currentBuild != null) {
@@ -35,18 +40,7 @@ export async function loadHearthstoneDerivation(
     for (let index = 0; index < cardIds.length; index += batchSize) {
       const ids = cardIds.slice(index, index + batchSize);
       onQuery?.();
-      const entities = await database.select({
-        cardId:       Entity.cardId,
-        version:      Entity.version,
-        set:          Entity.set,
-        type:         Entity.type,
-        inBobsTavern: Entity.inBobsTavern,
-        collectible:  Entity.collectible,
-        rarity:       Entity.rarity,
-        releaseDate:  HearthstoneSet.releaseDate,
-      }).from(Entity)
-        .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, Entity.set))
-        .where(inArray(Entity.cardId, ids));
+      const entities = await readHearthstoneEntityFacts(database, ids);
       const byCard = new Map<string, HearthstoneEntityFact[]>();
       for (const entity of entities) {
         const rows = byCard.get(entity.cardId) ?? [];
@@ -58,10 +52,11 @@ export async function loadHearthstoneDerivation(
         if (!rows.some(row => row.version.includes(currentBuild))) {
           continue;
         }
-        const { facts, formatFactsByFormat } = attachHearthstonePoolFacts({
+        const attached = attachHearthstonePoolFacts({
           ...history.formatFacts,
           ...currentHearthstoneFacts(cardId, rows, currentBuild),
         }, hearthstoneFactsAtPatches(cardId, history.patchByFormat, history.formatFacts, rows), poolFacts[cardId]!);
+        const { facts, formatFactsByFormat } = attachHearthstoneCoreFacts(attached, coreFacts?.get(cardId));
         cards.set(cardId, { facts, byFormat: formatFactsByFormat });
       }
     }

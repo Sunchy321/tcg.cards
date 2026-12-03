@@ -10,9 +10,7 @@ import {
 import {
   BaseCard as HearthstoneBaseCard,
   Card as HearthstoneCard,
-  Entity as HearthstoneEntity,
   LatestCardEntityView,
-  Set as HearthstoneSet,
   LegalityClassificationPool,
   LegalityClassificationPoolMember,
 } from '@tcg-cards/db/schema/local/hearthstone';
@@ -41,6 +39,7 @@ import {
   type FormatFacts,
 } from './bulk';
 import { loadHearthstoneLegalityHistory } from './hearthstone-history-data';
+import { attachHearthstoneCoreFacts, loadHearthstoneCoreFacts, loadHearthstoneCoreVersions, readHearthstoneEntityFacts, type HearthstoneCoreVersions } from './hearthstone-core-versions';
 import { loadHearthstoneDerivation } from './hearthstone-derivation-data';
 import { unusedBattlegroundsMechanics } from './hearthstone-history';
 import { loadPennySnapshot } from './penny';
@@ -65,6 +64,8 @@ export type LegalityRun = {
   formatFacts:                 FormatFacts;
   formatPatchByFormat:         Record<string, number>;
   latestImportedBuildNumber?:  number;
+  hearthstoneCoreVersions?:    HearthstoneCoreVersions;
+  hearthstoneCoreFacts?:       Awaited<ReturnType<typeof loadHearthstoneCoreFacts>>;
   hearthstoneComparisonBuilds: Map<ComparisonFormat, number | undefined>;
   classificationPoolIdsByCard: ReadonlyMap<string, ReadonlySet<string>>;
   comparisonExceptions:        ComparisonException[];
@@ -213,7 +214,9 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
     }).from(MagicFormat).where(inArray(MagicFormat.formatId, selectedFormats));
     formatFacts = magicFormatFacts(rows);
   } else {
-    const history = await loadHearthstoneLegalityHistory(database, selectedFormats, tracking);
+    trackQuery(run);
+    run.hearthstoneCoreVersions = await loadHearthstoneCoreVersions(database);
+    const history = await loadHearthstoneLegalityHistory(database, selectedFormats, { ...tracking, equivalentCardIds: run.hearthstoneCoreVersions });
     formatFacts = history.formatFacts;
     run.unusedMechanics = unusedBattlegroundsMechanics(config, formatFacts.enabledMechanics);
     run.formatPatchByFormat = history.patchByFormat;
@@ -228,7 +231,9 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
         hearthstoneBattlegroundsBaseline: history.battlegroundsBaseline,
       };
     }
-    const prepared = await loadHearthstoneDerivation(database, config, availableFormats, history, tracking, run.classificationPoolIdsByCard);
+    run.hearthstoneCoreFacts = await loadHearthstoneCoreFacts(database, run.hearthstoneCoreVersions, history, tracking, run.classificationPoolIdsByCard);
+    const prepared = await loadHearthstoneDerivation(database, config, availableFormats, history, tracking,
+      run.classificationPoolIdsByCard, { versions: run.hearthstoneCoreVersions, facts: run.hearthstoneCoreFacts.byCard });
     derivation = prepared.byFormat;
     run.missingDerivationRelations = prepared.missingRelations;
   }
@@ -497,22 +502,12 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
 
   const cardIds = cards.map(card => card.cardId);
   trackQuery(run);
-  const entities = await database.select({
-    cardId:       HearthstoneEntity.cardId,
-    version:      HearthstoneEntity.version,
-    set:          HearthstoneEntity.set,
-    type:         HearthstoneEntity.type,
-    inBobsTavern: HearthstoneEntity.inBobsTavern,
-    collectible:  HearthstoneEntity.collectible,
-    rarity:       HearthstoneEntity.rarity,
-    releaseDate:  HearthstoneSet.releaseDate,
-  }).from(HearthstoneEntity)
-    .leftJoin(HearthstoneSet, eq(HearthstoneSet.setId, HearthstoneEntity.set))
-    .where(inArray(HearthstoneEntity.cardId, cardIds));
+  const entities = await readHearthstoneEntityFacts(database, cardIds);
 
   const entitiesByCard = groupBy(entities, entity => entity.cardId);
   const comparisonBuilds = [...new Set(run.hearthstoneComparisonBuilds.values())]
     .filter((build): build is number => build != null);
+  const comparisonCardIds = [...new Set(cardIds.flatMap(id => run.hearthstoneCoreVersions?.get(id) ?? [id]))];
   const [poolFactsByCard, markersByBuild] = await Promise.all([
     loadHearthstonePoolFacts(
       database,
@@ -523,7 +518,7 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
     ),
     Promise.all(comparisonBuilds.map(async build => {
       trackQuery(run);
-      return [build, await loadHearthstoneClientMarkers(database, build, cardIds)] as const;
+      return [build, await loadHearthstoneClientMarkers(database, build, comparisonCardIds)] as const;
     })).then(entries => new Map(entries)),
   ]);
 
@@ -536,11 +531,23 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
       run.formatFacts,
       rows,
     );
-    const attachedFacts = attachHearthstonePoolFacts(
+    const cardFacts = attachHearthstonePoolFacts(
       currentHearthstoneFacts(card.cardId, rows, run.latestImportedBuildNumber),
       historicalFactsByFormat,
       poolFacts,
     );
+    const attachedFacts = attachHearthstoneCoreFacts(cardFacts, run.hearthstoneCoreFacts?.byCard.get(card.cardId));
+    const memberPools = (run.hearthstoneCoreVersions?.get(card.cardId) ?? [card.cardId]).map(id => {
+      const entities = id === card.cardId ? rows : run.hearthstoneCoreFacts?.entities.get(id) ?? [];
+      const pool = hearthstoneCardClientPool(id, entities, run.hearthstoneComparisonBuilds, markersByBuild, run.formatFacts.formatSets);
+      return { entities, pool };
+    });
+    const clientPool = Object.fromEntries([...run.hearthstoneComparisonBuilds].map(([format, build]) => {
+      const present = build == null ? [] : memberPools.filter(member => member.entities.some(row => row.version.includes(build)));
+      const statuses = present.map(member => member.pool?.[format]);
+      // One qualifying version proves eligibility. A negative result requires evidence for every version present.
+      return [format, statuses.includes(true) ? true : statuses.length > 0 && statuses.every(status => status === false) ? false : undefined];
+    }));
     return {
       cardId:                card.cardId,
       version:               '',
@@ -548,15 +555,10 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
       legalities:            card.legalities,
       facts:                 attachedFacts.facts.card,
       classificationPoolIds: attachedFacts.facts.classificationPoolIds,
+      cardVariants:          attachedFacts.facts.cardVariants,
       formatFactsByFormat:   attachedFacts.formatFactsByFormat,
-      hearthstoneClientPool: hearthstoneCardClientPool(
-        card.cardId,
-        rows,
-        run.hearthstoneComparisonBuilds,
-        markersByBuild,
-        run.formatFacts.formatSets,
-      ),
-      prints: rows.map(entity => ({
+      hearthstoneClientPool: clientPool,
+      prints:                rows.map(entity => ({
         cardId:     card.cardId,
         version:    '',
         set:        entity.set,
