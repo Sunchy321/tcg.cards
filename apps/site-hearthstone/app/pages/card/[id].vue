@@ -362,7 +362,7 @@
 </template>
 
 <script setup lang="ts">
-import type { Locale } from '#model/hearthstone/schema/basic';
+import { formats, type Locale } from '#model/hearthstone/schema/basic';
 import type { CardProfile } from '@tcg-cards/model/hearthstone/schema/card';
 import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
 import type { Patch } from '#model/hearthstone/schema/patch';
@@ -655,6 +655,24 @@ const { data: endedFormats } = await useAsyncData(
   () => $orpc.hearthstone.format.ended(),
 );
 
+/** Keeps declared format order and places unknown IDs afterward in code-point order. */
+function compareFormatIds(a: string, b: string) {
+  const aIndex = formats.indexOf(a);
+  const bIndex = formats.indexOf(b);
+
+  if (aIndex === -1 && bIndex === -1) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  if (aIndex === -1) {
+    return 1;
+  }
+  if (bIndex === -1) {
+    return -1;
+  }
+
+  return aIndex - bIndex;
+}
+
 const legalityEntries = computed(() => {
   const legalities = data.value?.legalities;
   if (typeof legalities === 'string') {
@@ -665,7 +683,9 @@ const legalityEntries = computed(() => {
   }
 
   const ended = new Set(endedFormats.value);
-  return Object.entries(legalities).filter(([format]) => !ended.has(format));
+  return Object.entries(legalities)
+    .filter(([format]) => !ended.has(format))
+    .sort(([a], [b]) => compareFormatIds(a, b));
 });
 
 /** Labels the overall status and individual formats. */

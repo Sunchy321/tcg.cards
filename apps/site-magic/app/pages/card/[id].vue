@@ -588,9 +588,27 @@ const legalityEntries = computed(() =>
     : typeof data.value?.card.legalities === 'string'
       ? [['all-formats', data.value.card.legalities] as const]
       : Object.entries(data.value?.card.legalities ?? {}).sort(
-        (a, b) => formats.indexOf(a[0]) - formats.indexOf(b[0]),
+        ([a], [b]) => compareFormatIds(a, b),
       ),
 );
+
+/** Keeps declared format order and places unknown IDs afterward in code-point order. */
+function compareFormatIds(a: string, b: string) {
+  const aIndex = formats.indexOf(a);
+  const bIndex = formats.indexOf(b);
+
+  if (aIndex === -1 && bIndex === -1) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+  if (aIndex === -1) {
+    return 1;
+  }
+  if (bIndex === -1) {
+    return -1;
+  }
+
+  return aIndex - bIndex;
+}
 
 const { t: translate, te } = useI18n();
 /** Labels aggregate and print-specific states alongside the named formats. */
