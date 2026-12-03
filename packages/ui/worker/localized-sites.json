@@ -1,0 +1,69 @@
+{
+  "site-main": {
+    "hostname": "tcg.cards",
+    "paths": ["/"]
+  },
+  "site-magic": {
+    "hostname": "magic.tcg.cards",
+    "paths": ["/", "/data-sources", "/search/advanced"]
+  },
+  "site-hearthstone": {
+    "hostname": "hearthstone.tcg.cards",
+    "paths": ["/", "/data-sources"]
+  },
+  "site-docs": {
+    "hostname": "docs.tcg.cards",
+    "paths": [
+      "/v1",
+      "/v1/guide",
+      "/v1/changelog",
+      "/v1/magic",
+      "/v1/magic/model/enum",
+      "/v1/magic/model/announcement",
+      "/v1/magic/model/card",
+      "/v1/magic/model/format",
+      "/v1/magic/model/intro",
+      "/v1/magic/model/print",
+      "/v1/magic/model/rule",
+      "/v1/magic/model/set",
+      "/v1/magic/model/enum/ambit",
+      "/v1/magic/model/enum/border-color",
+      "/v1/magic/model/enum/category",
+      "/v1/magic/model/enum/finish",
+      "/v1/magic/model/enum/frame",
+      "/v1/magic/model/enum/game",
+      "/v1/magic/model/enum/image-status",
+      "/v1/magic/model/enum/image-type",
+      "/v1/magic/model/enum/layout",
+      "/v1/magic/model/enum/legality",
+      "/v1/magic/model/enum/locale",
+      "/v1/magic/model/enum/rarity",
+      "/v1/magic/model/enum/scryfall-face",
+      "/v1/magic/model/enum/security-stamp",
+      "/v1/hearthstone",
+      "/v1/hearthstone/model/enum",
+      "/v1/hearthstone/model/card",
+      "/v1/hearthstone/model/format",
+      "/v1/hearthstone/model/intro",
+      "/v1/hearthstone/model/patch",
+      "/v1/hearthstone/model/set",
+      "/v1/hearthstone/model/tag",
+      "/v1/hearthstone/model/enum/ambit",
+      "/v1/hearthstone/model/enum/change-type",
+      "/v1/hearthstone/model/enum/class",
+      "/v1/hearthstone/model/enum/faction",
+      "/v1/hearthstone/model/enum/format",
+      "/v1/hearthstone/model/enum/legality",
+      "/v1/hearthstone/model/enum/locale",
+      "/v1/hearthstone/model/enum/mercenary-faction",
+      "/v1/hearthstone/model/enum/mercenary-role",
+      "/v1/hearthstone/model/enum/quest-type",
+      "/v1/hearthstone/model/enum/race",
+      "/v1/hearthstone/model/enum/rarity",
+      "/v1/hearthstone/model/enum/rune",
+      "/v1/hearthstone/model/enum/spell-school",
+      "/v1/hearthstone/model/enum/text-builder-type",
+      "/v1/hearthstone/model/enum/type"
+    ]
+  }
+}

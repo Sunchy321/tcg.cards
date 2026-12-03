@@ -1,7 +1,9 @@
 <template>
   <span class="mana-cost" :class="sizeClass" aria-label="Mana cost">
     <img
-      src="/icons/mana-crystal.svg"
+      src="/icons/mana-crystal.webp"
+      :width="imageSize"
+      :height="imageSize"
       alt=""
       class="mana-cost__image"
       aria-hidden="true"
@@ -19,6 +21,9 @@ const props = withDefaults(defineProps<{
 });
 
 const sizeClass = computed(() => `mana-cost--${props.size}`);
+
+// Match the icon's display size before the component styles load.
+const imageSize = computed(() => props.size === 'sm' ? 36 : 48);
 </script>
 
 <style scoped>

@@ -2,17 +2,9 @@ import { os } from '../../orpc';
 
 import { category } from '@tcg-cards/model/magic/schema/card';
 import { legality } from '@tcg-cards/model/magic/schema/announcement';
-import {
-  colors,
-  formats,
-  layout,
-  locale,
-  manaSymbols,
-  rarity,
-  symbols,
-} from '@tcg-cards/model/magic/schema/basic';
+import { colors, formats, layout, locale, manaSymbols, rarity, symbols } from '@tcg-cards/model/magic/schema/basic';
 
-const values: Record<string, readonly string[]> = {
+const values = {
   'category':    category.options,
   'rarity':      rarity.options,
   'layout':      layout.options,

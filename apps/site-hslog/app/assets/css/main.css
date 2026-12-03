@@ -1,0 +1,68 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+:root {
+  --hslog-bg: #0e1116;
+  --hslog-panel: #141920;
+  --hslog-panel-raised: #1a212a;
+  --hslog-panel-hover: #212a35;
+  --hslog-line: #263241;
+  --hslog-line-strong: #33414f;
+  --hslog-text: #ccd6e0;
+  --hslog-text-muted: #93a3b5;
+  --hslog-text-faint: #66788c;
+  --hslog-blue: #58a6ff;
+  color-scheme: dark;
+}
+
+html,
+body,
+#__nuxt {
+  min-width: 320px;
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--hslog-bg);
+  color: var(--hslog-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  font-size: 13px;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+code,
+.log-mono {
+  font-family: "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+}
+
+::selection {
+  background: #255a91;
+  color: #fff;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: #2b3744;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3b4b5c;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

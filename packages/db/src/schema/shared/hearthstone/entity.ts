@@ -15,7 +15,7 @@ import { omit } from 'lodash-es';
 import { and, eq, getColumns, sql } from 'drizzle-orm';
 
 import * as basicModel from '#model/hearthstone/schema/basic';
-import * as entityModel from '#model/hearthstone/schema/entity';
+import * as entityModel from '@tcg-cards/model/hearthstone/schema/entity';
 
 import { BaseCard } from './card';
 import { Patch } from './patch';
@@ -54,7 +54,7 @@ export const BaseEntity = schema.table('entities', {
   techLevel:    integer('tech_level'),
   inBobsTavern: boolean('in_bobs_tavern').notNull().default(false),
   tripleCard:   text('triple_card'),
-  raceBucket:   text('race_bucket').$type<NonNullable<IEntity['raceBucket']>>(),
+  raceBucket:   text('race_bucket').array().$type<NonNullable<IEntity['raceBucket']>[number]>(),
   armorBucket:  integer('armor_bucket'),
   buddy:        text('buddy'),
   bannedRace:   text('banned_race'),
@@ -120,6 +120,7 @@ export const BaseEntityLocalization = schema.table('entity_localizations', {
   howToEarnSignature: text('how_to_earn_signature'),
   howToEarnDiamond:   text('how_to_earn_diamond'),
   flavorText:         text('flavor_text'),
+  searchTerms:        text('search_terms').array(),
 
   locChangeType: changeType('loc_change_type').notNull().default('unknown'),
 
@@ -197,6 +198,8 @@ export const CardEntityView = schema.view('card_entity_view').as(qb =>
     localizationHash: BaseEntityLocalization.localizationHash,
     renderHash:       BaseEntityLocalization.renderHash,
 
+    ambit: BaseCard.ambit,
+
     ...omit(getColumns(BaseEntity), [
       'cardId',
       'version',
@@ -241,6 +244,8 @@ export const LatestCardEntityView = schema.view('latest_card_entity_view').as(qb
     revisionHash:     BaseEntity.revisionHash,
     localizationHash: BaseEntityLocalization.localizationHash,
     renderHash:       BaseEntityLocalization.renderHash,
+
+    ambit: BaseCard.ambit,
 
     ...omit(getColumns(BaseEntity), [
       'cardId',

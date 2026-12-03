@@ -23,6 +23,8 @@ export interface EntityUpdate {
   parentId:   string | null;
   parentName: string | null;
   images:     AnnouncementSide[];
+  /** The original change shown for a related card, independent of the main card's combined status. */
+  change?:    Pick<UpdateSourceItem, 'type' | 'status'>;
 }
 
 export interface UpdateEntity {
@@ -93,9 +95,32 @@ export function transformUpdate(items: UpdateSourceItem[]): UpdateEntity[] {
 
     for (const item of contributing) {
       if (item.cardId === id) continue;
-      updates.push({ parentId: item.cardId, parentName: item.cardName, images: item.images });
+      updates.push({
+        parentId:   item.cardId,
+        parentName: item.cardName,
+        images:     item.images,
+        change:     { type: item.type, status: item.status },
+      });
     }
 
     return { id, type, name, status, updates };
   });
+}
+
+/** Groups card changes for display and keeps each scoring item intact. */
+export function buildUpdateCells<T extends UpdateSourceItem>(items: T[]) {
+  const groupedItems: T[] = [];
+  const individualItems: T[] = [];
+  for (const item of items) {
+    if (item.status !== 'score' && (item.type === 'card_change' || item.type === 'card_update')) {
+      groupedItems.push(item);
+    } else {
+      individualItems.push(item);
+    }
+  }
+
+  return [
+    ...transformUpdate(groupedItems).map(entity => ({ entity, item: null })),
+    ...individualItems.map(item => ({ entity: null, item })),
+  ];
 }

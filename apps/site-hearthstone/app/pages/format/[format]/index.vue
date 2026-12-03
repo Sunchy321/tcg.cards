@@ -50,7 +50,8 @@
                   {{ entry.cardId }}
                 </NuxtLink>
                 <UBadge color="neutral" variant="soft" size="sm">
-                  {{ statusLabel(entry.status) }}
+                  <StatusIcon :status="entry.status" :score="entry.score" />
+                  {{ statusLabel(entry.status, entry.score) }}
                 </UBadge>
                 <span v-if="entry.date" class="text-xs text-gray-500 dark:text-gray-400">{{ entry.date }}</span>
                 <span v-if="entry.group" class="text-xs text-gray-500 dark:text-gray-400">{{ entry.group }}</span>
@@ -138,9 +139,13 @@ const sets = computed(() => formatData.value?.sets ?? []);
 const banlist = computed(() => formatData.value?.banlist ?? []);
 const tags = computed(() => formatData.value?.tags ?? []);
 
-const statusLabel = (status: string) => {
+/** Formats the visible banlist status for the current locale. */
+const statusLabel = (status: string, score?: number | null) => {
+  if (status === 'score' && score != null) {
+    return t('hearthstone.legalityDisplay.score', { n: score });
+  }
   const key = `hearthstone.legality.${status}`;
-  return te(key) ? t(key) : status;
+  return te(key) ? t(key) : t('hearthstone.legality.unknown');
 };
 
 useTitle(() => displayName.value);

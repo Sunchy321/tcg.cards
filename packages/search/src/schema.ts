@@ -1,10 +1,30 @@
 import z from 'zod';
 
+import { AMBITS } from './ambit';
+
 export const searchError = z.object({
   type:  z.string(),
   value: z.string().optional(),
   query: z.string().optional(),
 }).or(z.any());
+
+/** Records one measured server-side search stage in fractional milliseconds. */
+export const searchTimingStage = z.strictObject({
+  key:        z.string().min(1),
+  durationMs: z.number().nonnegative(),
+});
+
+/** Carries server-side stage measurements for one search request. */
+export const searchTiming = z.strictObject({
+  serverTotalMs: z.number().nonnegative(),
+  stages:        z.array(searchTimingStage),
+});
+
+/** Describes one measured server-side search stage. */
+export type SearchTimingStage = z.infer<typeof searchTimingStage>;
+
+/** Describes the server-side timings attached to one search response. */
+export type SearchTiming = z.infer<typeof searchTiming>;
 
 export type SearchResultSchema<Z extends z.ZodType> = z.ZodObject<{
   text:   z.ZodOptional<z.ZodString>;
@@ -50,4 +70,8 @@ export const searchInput = z.object({
   q:        z.string().min(1).max(1000),
   page:     z.int().min(1).default(1),
   pageSize: z.int().min(1).max(100).default(100),
+
+  // The ambit scope selector's ceiling from the URL param; an ambit command in
+  // the DSL overrides it server-side, so this is only the starting ceiling.
+  ambit: z.enum(AMBITS).optional(),
 });

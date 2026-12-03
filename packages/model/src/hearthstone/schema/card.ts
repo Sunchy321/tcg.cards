@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
-import { legality } from './announcement';
-import { locale } from './basic';
+import { legality } from './legality';
+import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
 
 export const card = z.strictObject({
   cardId: z.string(),
 
-  legalities: z.record(z.string(), legality),
+  legalities: z.union([
+    z.string(),
+    z.record(z.string(), legality),
+  ]),
 });
 
 export const cardProfile = z.strictObject({

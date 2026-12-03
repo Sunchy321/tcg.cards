@@ -1,5 +1,11 @@
 import z from 'zod';
 
+import type { ChangeStatusByTypeMap } from '../../game-change';
+import { legality, glowEntry } from './legality';
+
+export { legality, glowEntry, glowPart, glowType } from '@tcg-cards/model/hearthstone/schema/legality';
+export type { Legality, Legalities, GlowEntry, GlowPart, GlowType } from '@tcg-cards/model/hearthstone/schema/legality';
+
 export const gameChangeType = z.enum([
   'card_change',
   'card_update',
@@ -9,17 +15,9 @@ export const gameChangeType = z.enum([
   'format_death',
 ]);
 
-export const legality = z.enum([
-  'banned_in_card_pool',
-  'banned_in_deck',
-  'banned',
-  'legal',
-  'minor',
-  'unavailable',
-  'score',
-]);
-
 export const changeStatus = z.enum([
+  // placeholder: overridden by glow computation
+  'unknown',
   // card_update
   'buff',
   'nerf',
@@ -38,40 +36,45 @@ export const changeStatus = z.enum([
   'minor',
   'unavailable',
   'score',
-  // set_change 专用
+  // Only set changes can extend a card's availability.
   'extend',
 ]);
 
 export type GameChangeType = z.infer<typeof gameChangeType>;
-export type Legality = z.infer<typeof legality>;
 export type ChangeStatus = z.infer<typeof changeStatus>;
-export type Legalities = Record<string, Legality>;
+
+/** Statuses available when authoring an announcement about cards or sets. */
+const announcementLegalities = legality.options.filter(status => status !== 'derived' && status !== 'cosmetic');
+
+/** Display names for Battlegrounds mechanics supported by the rule editor. */
+export const battlegroundsMechanics = [
+  { value: 'trinket', label: '饰品' },
+  { value: 'anomaly', label: '畸变' },
+  { value: 'dark-gift', label: '黑暗之赐' },
+] as const;
+
+/** Allowed statuses and the fallback status per change type (see game-change). */
+export const changeStatusByType: ChangeStatusByTypeMap<GameChangeType, ChangeStatus> = {
+  card_update: {
+    statuses: ['unknown', 'buff', 'nerf', 'tweak', 'revert', 'rework', 'text_fix', 'text_adjust', 'bugged', 'bugfix'],
+    default:  'buff',
+  },
+  card_change: {
+    statuses: ['unknown', ...announcementLegalities],
+    default:  'banned',
+  },
+  set_change: {
+    statuses: [...announcementLegalities, 'extend'],
+    default:  'legal',
+  },
+  rule_change:  { statuses: [], default: null },
+  format_birth: { statuses: [], default: null },
+  format_death: { statuses: [], default: null },
+};
 
 export const linkEntry = z.strictObject({
   url:   z.url(),
   label: z.string().optional(),
-});
-
-export const glowType = z.enum(['buff', 'nerf', 'rework', 'neutral']);
-export const glowPart = z.enum([
-  'cost',
-  'tech-level',
-  'rune',
-  'art',
-  'name',
-  'rarity',
-  'text',
-  'race',
-  'spell-school',
-  'attack',
-  'health',
-  'durability',
-  'armor',
-]);
-
-export const glowEntry = z.strictObject({
-  part: glowPart,
-  type: glowType,
 });
 
 export const group = z.enum([
@@ -81,6 +84,14 @@ export const group = z.enum([
   'bg_trinket',
   'bg_tavern_spell',
   'bg_anomaly',
+  'bg_buddy',
+  'bg_timewarped',
+  'bg_dm_prize',
+  'quest',
+  'c_thun',
+  'hero',
+  'invoke',
+  'odd_even',
 ]);
 
 export const announcementItem = z.strictObject({
@@ -147,9 +158,6 @@ export const announcementWithItems = announcement.extend({
 });
 
 export type LinkEntry = z.infer<typeof linkEntry>;
-export type GlowType = z.infer<typeof glowType>;
-export type GlowPart = z.infer<typeof glowPart>;
-export type GlowEntry = z.infer<typeof glowEntry>;
 export type Group = z.infer<typeof group>;
 export type AnnouncementItem = z.infer<typeof announcementItem>;
 export type Announcement = z.infer<typeof announcement>;

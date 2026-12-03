@@ -1,4 +1,56 @@
 export default {
+  cardArtistCredit: 'Artist · {name}',
+
+  seriesCatalog: {
+    title:        'Sets',
+    types:        'Set types',
+    all:          'All sets',
+    major:        'Major set',
+    majorOnly:    'Major sets only',
+    search:       'Search set names or codes…',
+    year:         'Release year',
+    allYears:     'All years',
+    undated:      'Date unknown',
+    sort:         'Sort order',
+    newest:       'Release: newest first',
+    oldest:       'Release: oldest first',
+    byName:       'Name: A → Z',
+    total:        '{count} sets',
+    clear:        'Clear filters',
+    name:         'Set name',
+    code:         'Code',
+    type:         'Type',
+    releaseDate:  'Release date',
+    parent:       'Part of',
+    children:     '{count} subsets',
+    childrenOf:   'Subsets of {name}',
+    removeParent: 'Remove subset filter',
+    loading:      'Loading sets…',
+    loadFailed:   'Unable to load sets. Please try again.',
+    retry:        'Retry',
+    empty:        'No matching sets. Try changing the search or filters.',
+    range:        '{start}–{end} of {total}',
+    pageSize:     'Sets per page',
+    perPage:      '{count} per page',
+    other:        'Other',
+  },
+
+  footer: {
+    dataSources: 'Data Sources',
+  },
+
+  announcement: {
+    empty:         'No announcements yet',
+    itemCountUnit: 'entries',
+  },
+
+  ambit: {
+    primary:    'Primary',
+    additional: 'Additional',
+    full:       'Full',
+    widened:    'Widened: {level}',
+  },
+
   locale: {
     '$self': 'English',
 
@@ -22,6 +74,8 @@ export default {
     'ar':  'Arabic',
     'sa':  'Sanskrit',
     'ph':  'Phyrexian',
+    'dw':  'Dwarvish',
+    'tlh': 'Klingon',
 
     'en:asia': 'English (Asia)',
     'zhs:pro': 'Simplified Chinese (YGOPro)',

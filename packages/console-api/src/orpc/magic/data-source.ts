@@ -1,10 +1,8 @@
 import { os } from '@orpc/server';
 import { z } from 'zod';
 
-import {
-  importPolicySnapshot,
-  magicImportPolicySnapshot,
-} from '@tcg-cards/model/magic/schema/data/import';
+import { importPolicySnapshot } from '@tcg-cards/model/magic/schema/data/import';
+import { magicImportPolicySnapshot } from '@tcg-cards/shared/magic/schema/data/import';
 
 const getSnapshot = os
   .route({

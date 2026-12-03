@@ -3,14 +3,95 @@ import { cs as create } from '#search/server/command';
 import * as builtin from '#search/server/command/builtin';
 
 import { QueryError } from '#search/command/error';
+import { parseAmbitValue } from '#search/server/ambit';
 
-import { and, asc, desc, eq, inArray, not, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, not, notInArray, or, sql } from 'drizzle-orm';
+import type { SQLWrapper } from 'drizzle-orm';
 
 import { model } from '#model/hearthstone/search';
 import { classes as classSchema, types as typeSchema } from '#model/hearthstone/schema/basic';
-import { LatestCardEntityView } from '#schema/shared/hearthstone/entity';
+import type { Locale } from '#model/hearthstone/schema/basic';
+import { BaseEntityLocalization, LatestCardEntityView } from '#schema/shared/hearthstone/entity';
 import { TAG_SLUG, TAG_ID } from '#model/hearthstone/constant/tag';
+import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
+import { pgRegexSource } from '#search/regex';
+import { parseFormatFilter } from '../../shared/search/format-filter';
+import {
+  hasHearthstoneRawCardTermTextFallback,
+  resolveHearthstoneRawCardTerm,
+} from '../../shared/search/localized-card-terms';
+import { hearthstoneTextMatch } from './game-text';
 
+/** Supplies either the search projection field or a correlated domain-localization field. */
+type RawSearchTable = {
+  cardId:        SQLWrapper;
+  lang:          SQLWrapper;
+  set:           SQLWrapper;
+  type:          SQLWrapper;
+  techLevel:     SQLWrapper;
+  collectible:   SQLWrapper;
+  rune:          SQLWrapper;
+  revisionHash?: SQLWrapper;
+  simpleTags?:   SQLWrapper;
+  mechanics?:    SQLWrapper;
+  localization:  { searchTerms?: SQLWrapper };
+};
+
+/** Keeps DBF terms private while allowing the raw command to match them in both PG paths. */
+function rawSearchTermsColumn(table: RawSearchTable): SQLWrapper {
+  if (table.localization.searchTerms != null) {
+    return table.localization.searchTerms;
+  }
+  const revisionFilter = table.revisionHash == null
+    ? undefined
+    : eq(BaseEntityLocalization.revisionHash, table.revisionHash);
+  return sql`(SELECT ${BaseEntityLocalization.searchTerms}
+    FROM ${BaseEntityLocalization}
+    WHERE ${BaseEntityLocalization.cardId} = ${table.cardId}
+      AND ${BaseEntityLocalization.lang} = ${table.lang}
+      ${revisionFilter == null ? sql`` : sql`AND ${revisionFilter}`}
+      AND ${BaseEntityLocalization.deletedAt} IS NULL
+    LIMIT 1)`;
+}
+
+/** Matches one localized DBF term with the same text fallback as card fields. */
+function rawSearchTermMatch(searchTerms: SQLWrapper, term: string, lang: Locale) {
+  if (term === '') {
+    return sql`FALSE`;
+  }
+  return sql`EXISTS (
+    SELECT 1 FROM unnest(${searchTerms}) AS search_term(value)
+    WHERE ${hearthstoneTextMatch(sql`search_term.value`, term, lang, ':')}
+  )`;
+}
+
+/** Preserves text-command grouping while applying game fallbacks only to card text. */
+function gameTextCommand(
+  value: string,
+  operator: string,
+  qualifier: string[],
+  argType: string | undefined,
+  column: SQLWrapper,
+  lang: Locale,
+): SQLWrapper {
+  if (operator !== ':' && operator !== '=') {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+  return matchValueGroups(
+    argType === 'id' ? splitValueGroups(value) : [[value]],
+    term => hearthstoneTextMatch(column, term, lang, operator, qualifier.includes('!')),
+  );
+}
+
+/** Matches a regex against any localized DBF term for raw regular-expression queries. */
+function rawSearchTermRegexMatch(searchTerms: SQLWrapper, pattern: RegExp) {
+  return sql`EXISTS (
+    SELECT 1 FROM unnest(${searchTerms}) AS search_term(value)
+    WHERE regexp_like(search_term.value, ${pgRegexSource(pattern.source)}, 'i')
+  )`;
+}
+
+/** Orders classes by their public model order. */
 function classOrderCase(column: ReturnType<typeof sql>) {
   const whenClauses = classSchema.options
     .map((c, i) => `WHEN '${c}' THEN ${i}`)
@@ -19,6 +100,7 @@ function classOrderCase(column: ReturnType<typeof sql>) {
   return sql`CASE ${column} ${sql.raw(whenClauses)} ELSE 99 END`;
 }
 
+/** Orders card types by their public model order. */
 function typeOrderCase(column: typeof LatestCardEntityView.type) {
   const whenClauses = typeSchema.options
     .flatMap((t, i) => t === 'null' ? [] : `WHEN '${t}' THEN ${i}`)
@@ -39,11 +121,6 @@ const tagSlugToId = Object.fromEntries(
   ]),
 );
 
-const matchText = (
-  qualifier: string[],
-  ...queries: Array<ReturnType<typeof builtin.text.call>>
-) => (!qualifier.includes('!') ? or : and)(...queries)!;
-
 const matchStats = (
   qualifier: string[],
   ...queries: Array<ReturnType<typeof builtin.number.call>>
@@ -51,25 +128,110 @@ const matchStats = (
 
 export const raw = cs
   .commands.raw
-  .handler(({ value }, { table }) => {
-    return or(
-      builtin.text.call({
-        column: table => table.localization.name,
-        args:   { value, operator: ':', qualifier: [] },
-        ctx:    { meta: { multiline: false, caseSensitive: false }, table },
-      }),
-      builtin.text.call({
-        column: table => table.localization.text,
-        args:   { value, operator: ':', qualifier: [] },
-        ctx:    { meta: { multiline: true, caseSensitive: false }, table },
-      }),
-      builtin.text.call({
-        column: table => table.localization.displayText,
-        args:   { value, operator: ':', qualifier: [] },
-        ctx:    { meta: { multiline: true, caseSensitive: false }, table },
-      }),
-    )!;
+  .handler(({ value, argType }, { table, meta }) => {
+    const searchTerms = rawSearchTermsColumn(table as RawSearchTable);
+    const lang = ((meta as { lang?: Locale }).lang ?? 'en') as Locale;
+    const cardTerm = typeof value === 'string' && argType === 'id'
+      ? resolveHearthstoneRawCardTerm(value, lang)
+      : undefined;
+    if (cardTerm != null && !hasHearthstoneRawCardTermTextFallback(cardTerm)) {
+      return rawCardTermMatch(cardTerm, table as RawSearchTable);
+    }
+    const searchTermQuery = typeof value === 'string'
+      ? matchValueGroups(
+        argType === 'id' ? splitValueGroups(value) : [[value]],
+        term => rawSearchTermMatch(searchTerms, term, lang),
+      )
+      : rawSearchTermRegexMatch(searchTerms, value);
+
+    const queries: SQLWrapper[] = [
+      typeof value === 'string'
+        ? gameTextCommand(value, ':', [], argType, table.localization.name, lang)
+        : builtin.text.call({
+          column: table => table.localization.name,
+          args:   { value, operator: ':', qualifier: [], argType },
+          ctx:    { meta: { multiline: false, caseSensitive: false }, table },
+        }),
+      typeof value === 'string'
+        ? gameTextCommand(value, ':', [], argType, table.localization.text, lang)
+        : builtin.text.call({
+          column: table => table.localization.text,
+          args:   { value, operator: ':', qualifier: [], argType },
+          ctx:    { meta: { multiline: true, caseSensitive: false }, table },
+        }),
+      searchTermQuery,
+    ];
+
+    if (cardTerm != null) {
+      queries.push(rawCardTermMatch(cardTerm, table as RawSearchTable));
+    }
+
+    return or(...queries)!;
   });
+
+/** Adds the card-data predicate selected by one exact localized raw term. */
+function rawCardTermMatch(
+  term: NonNullable<ReturnType<typeof resolveHearthstoneRawCardTerm>>,
+  table: RawSearchTable,
+): SQLWrapper {
+  switch (term) {
+  case 'golden':
+    return goldenImageEligibility(table);
+  case 'diamond':
+    return sql`${cardTagColumn(table)} ? ${String(TAG_ID.HAS_DIAMOND)}`;
+  case 'signature':
+    return sql`${cardTagColumn(table)} ? ${String(TAG_ID.HAS_SIGNATURE)}`;
+  case 'whelp':
+    return sql`${cardTagColumn(table)} ? ${String(TAG_ID.WHELP)}`;
+  case 'imp':
+    return sql`${cardTagColumn(table)} ? ${String(TAG_ID.IMP)}`;
+  case 'rune-blood':
+    return sql`${table.rune} @> ARRAY['blood']::text[]`;
+  case 'rune-frost':
+    return sql`${table.rune} @> ARRAY['frost']::text[]`;
+  case 'rune-unholy':
+    return sql`${table.rune} @> ARRAY['undead']::text[]`;
+  }
+}
+
+/** Reads only the projected tag data needed by localized raw terms. */
+function cardTagColumn(table: RawSearchTable): SQLWrapper {
+  const candidate = table as { simpleTags?: SQLWrapper, mechanics?: SQLWrapper };
+  const column = candidate.simpleTags ?? candidate.mechanics;
+  if (column == null) {
+    throw new Error('Localized Hearthstone raw terms require a tag projection.');
+  }
+  return column;
+}
+
+/** Mirrors the card-image selector's golden eligibility for the chosen result template. */
+function goldenImageEligibility(table: RawSearchTable): SQLWrapper {
+  const resultUsesBattlegroundsTemplate = or(
+    eq(table.set, 'bgs'),
+    inArray(table.type, ['trinket', 'anomaly']),
+    and(isNotNull(table.techLevel), eq(table.collectible, false)),
+  )!;
+  const gameHasBattlegroundsTemplate = or(eq(table.set, 'bgs'), isNotNull(table.techLevel))!;
+  const premium = enabledCardTag(table, TAG_ID.PREMIUM);
+
+  return or(
+    and(resultUsesBattlegroundsTemplate, gameHasBattlegroundsTemplate, premium),
+    and(
+      not(resultUsesBattlegroundsTemplate),
+      notInArray(table.type, ['mercenary_ability', 'enchantment']),
+    ),
+  )!;
+}
+
+/** Treats numeric zero and boolean false like the card-image eligibility helper. */
+function enabledCardTag(table: RawSearchTable, tagId: number): SQLWrapper {
+  const value = sql`${cardTagColumn(table)} -> ${String(tagId)}`;
+  return sql`CASE jsonb_typeof(${value})
+    WHEN 'boolean' THEN ${value} = 'true'::jsonb
+    WHEN 'number' THEN (${value} #>> '{}')::numeric <> 0
+    ELSE FALSE
+  END`;
+}
 
 export const fullStats = cs
   .commands.fullStats
@@ -140,27 +302,30 @@ export const lang = cs
 
 export const name = cs
   .commands.name
-  .apply(table => table.localization.name, {
-    multiline:     false,
-    caseSensitive: false,
+  .handler(({ value, operator, qualifier, argType }, { table, meta }) => {
+    if (typeof value === 'string') {
+      const lang = ((meta as { lang?: Locale }).lang ?? 'en') as Locale;
+      return gameTextCommand(value, operator, qualifier, argType, table.localization.name, lang);
+    }
+    return builtin.text.call({
+      column: table => table.localization.name,
+      args:   { value, operator, qualifier, argType },
+      ctx:    { meta: { multiline: false, caseSensitive: false }, table },
+    });
   });
 
 export const text = cs
   .commands.text
-  .handler(({ value, operator, qualifier }, { table }) => {
-    return matchText(
-      qualifier,
-      builtin.text.call({
-        column: table => table.localization.text,
-        args:   { value, operator, qualifier },
-        ctx:    { meta: { multiline: true, caseSensitive: false }, table },
-      }),
-      builtin.text.call({
-        column: table => table.localization.displayText,
-        args:   { value, operator, qualifier },
-        ctx:    { meta: { multiline: true, caseSensitive: false }, table },
-      }),
-    );
+  .handler(({ value, operator, qualifier, argType }, { table, meta }) => {
+    if (typeof value === 'string') {
+      const lang = ((meta as { lang?: Locale }).lang ?? 'en') as Locale;
+      return gameTextCommand(value, operator, qualifier, argType, table.localization.text, lang);
+    }
+    return builtin.text.call({
+      column: table => table.localization.text,
+      args:   { value, operator, qualifier, argType },
+      ctx:    { meta: { multiline: true, caseSensitive: false }, table },
+    });
   });
 
 export const flavorText = cs
@@ -284,6 +449,55 @@ export const artist = cs
     caseSensitive: false,
   });
 
+export const collectible = cs
+  .commands.collectible
+  .handler(({ value }, { table }) => {
+    switch (value.toLowerCase()) {
+    case 'true':
+      return eq(table.collectible, true);
+    case 'false':
+      return eq(table.collectible, false);
+    case 'all':
+      return sql`true`;
+    default:
+      throw new QueryError({ type: 'invalid-query' });
+    }
+  });
+
+/** Validates explicit boolean values without adding collectible's all sentinel. */
+function booleanValue(value: string, qualifier: string[]): boolean {
+  switch (value.toLowerCase()) {
+  case 'true':
+    return !qualifier.includes('!');
+  case 'false':
+    return qualifier.includes('!');
+  default:
+    throw new QueryError({ type: 'invalid-query' });
+  }
+}
+
+export const elite = cs.commands.elite
+  .handler(({ value, qualifier }, { table }) => eq(table.elite, booleanValue(value, qualifier)));
+
+export const inTavern = cs.commands.inTavern
+  .handler(({ value, qualifier }, { table }) => eq(table.inBobsTavern, booleanValue(value, qualifier)));
+
+export const cooldown = cs.commands.cooldown
+  .apply(table => table.colddown, { allowFloat: false });
+
+export const ambit = cs
+  .commands.ambit
+  .handler(({ value, operator }, { table }) => {
+    // `:` is the ceiling, a legacy alias of `<=` (ADR 0015).
+    const comparison = ({ ':': '<=', '<=': '<=', '<': '<', '=': '=', '>': '>', '>=': '>=' } as Record<string, string>)[operator];
+
+    if (comparison == null) {
+      throw new QueryError({ type: 'invalid-operator', payload: { operator } });
+    }
+
+    return sql`${table.ambit} ${sql.raw(comparison)} ${parseAmbitValue(value)}`;
+  });
+
 export const change = cs
   .commands.change
   .handler(({ value }, { table }) => {
@@ -296,25 +510,15 @@ export const change = cs
 export const format = cs
   .commands.format
   .handler(({ value, qualifier }, { table }) => {
-    if (value.includes('=')) {
-      const [formatName, status] = value.split('=');
+    const { format, status } = parseFormatFilter(value);
 
-      if (formatName == null || status == null) {
-        throw new QueryError({ type: 'invalid-query' });
-      }
-
-      if (!qualifier.includes('!')) {
-        return eq(sql`${table.legalities} ->> ${formatName}`, status);
-      }
-
-      return not(eq(sql`${table.legalities} ->> ${formatName}`, status));
-    }
-
-    if (!qualifier.includes('!')) {
-      return inArray(sql`${table.legalities} ->> ${value}`, ['derived', 'legal', 'minor']);
-    }
-
-    return notInArray(sql`${table.legalities} ->> ${value}`, ['derived', 'legal', 'minor']);
+    // An overall status applies to every format, including ended formats.
+    const stored = sql`CASE
+      WHEN jsonb_typeof(${table.legalities}) = 'string' THEN ${table.legalities} #>> '{}'
+      ELSE ${table.legalities} ->> ${format}
+    END`;
+    const match = eq(stored, status);
+    return qualifier.includes('!') ? not(match) : match;
   });
 
 export const order = cs
@@ -388,6 +592,17 @@ export const order = cs
       default:
         throw new QueryError({ type: 'invalid-query' });
       }
+    }
+
+    // Deterministic tail keys: tied sort values (e.g. identical names) get a
+    // stable total order, so pagination cannot shuffle rows between requests.
+    if (!parts.some(({ type }) => type === 'id')) {
+      sorter.push(asc(table.cardId));
+    }
+    sorter.push(asc(table.lang));
+    // Essential rows have one identity per language and do not store revision hashes.
+    if (table.revisionHash != null) {
+      sorter.push(asc(table.revisionHash), asc(table.localizationHash));
     }
 
     return sorter;
