@@ -670,38 +670,46 @@ export default {
     },
 
     card: {
-      $self:         'Cards',
-      versions:      'Versions',
-      related:       'Related cards',
-      noRelated:     'No related cards',
-      notFound:      'Card not found',
-      tagCopied:     'Tag copied',
-      changeHistory: 'Change history',
+      '$self':         'Cards',
+      'versions':      'Version information',
+      'related':       'Related cards',
+      'noRelated':     'No related cards',
+      'notFound':      'Card not found',
+      'tagCopied':     'Tag copied',
+      'changeHistory': 'Change history',
 
-      compareEntity: 'Compare Card JSON',
-      compareRender: 'Compare Render JSON',
+      'showAllVersions':   'Show all {n} versions',
+      'showFewerVersions': 'Show fewer versions',
 
-      relation: {
-        collection_related: 'Upgrades and related forms',
-        cataclysm:          'Cataclysms',
-        emblem:             'Emblem',
-        entourage:          'Tokens',
-        fabled_related:     'Fabled related cards',
-        herald_token:       'Herald tokens',
-        heroic_hero_power:  'Hero Power',
-        hero_power:         'Hero Power',
-        intext:             'Text reference',
-        meld:               'Meld',
-        plague_token:       'Plagues',
-        source:             'Source card',
-        specialization:     'Specialization',
-        spellbook:          'Spellbook',
-        stick_on:           'Attached card',
-        titan_ability:      'Titan abilities',
-        token:              'Token',
+      'compareEntity': 'Compare Card JSON',
+      'compareRender': 'Compare Render JSON',
+
+      'relation': {
+        'copy-from':                  'Copied from',
+        'related-card-in-collection': 'Collection-related card',
+
+        'collection_related': 'Upgrades and related forms',
+        'cataclysm':          'Cataclysms',
+        'emblem':             'Emblem',
+        'entourage':          'Tokens',
+        'fabled_related':     'Fabled related cards',
+        'herald_token':       'Herald tokens',
+        'heroic_hero_power':  'Hero Power',
+        'hero_power':         'Hero Power',
+        'intext':             'Text reference',
+        'meld':               'Meld',
+        'other':              'Related card',
+        'plague_token':       'Plagues',
+        'source':             'Source card',
+        'specialization':     'Specialization',
+        'spellbook':          'Spellbook',
+        'stick_on':           'Attached card',
+        'titan_ability':      'Titan abilities',
+        'token':              'Token',
       },
 
-      variant: {
+      'variant-label': 'Card image version',
+      'variant':       {
         normal:        'Normal',
         golden:        'Golden',
         diamond:       'Diamond',
@@ -709,7 +717,7 @@ export default {
         battlegrounds: 'Battlegrounds',
       },
 
-      type: {
+      'type': {
         null:                     'Unknown',
         game:                     'Game',
         player:                   'Player',
@@ -734,7 +742,7 @@ export default {
         pet:                      'Pet',
       },
 
-      race: {
+      'race': {
         bloodelf:  'Blood Elf',
         draenei:   'Draenei',
         dwarf:     'Dwarf',
@@ -779,7 +787,7 @@ export default {
         vulpera:   'Vulpera',
       },
 
-      spellSchool: {
+      'spellSchool': {
         arcane:          'Arcane',
         fire:            'Fire',
         frost:           'Frost',

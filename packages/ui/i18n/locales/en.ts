@@ -1,4 +1,6 @@
 export default {
+  cardArtistCredit: 'Artist · {name}',
+
   seriesCatalog: {
     title:        'Sets',
     types:        'Set types',

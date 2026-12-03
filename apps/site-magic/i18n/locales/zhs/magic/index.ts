@@ -60,6 +60,18 @@ export default {
     format:             '赛制',
   },
 
+  printVersions: {
+    title:       '版本信息',
+    showAllSets: '显示全部 {n} 个系列',
+    release:     '发行日期',
+    finish:      {
+      nonfoil: '非闪',
+      foil:    '闪卡',
+      etched:  '蚀刻闪',
+      glossy:  '亮面',
+    },
+  },
+
   cardImageSource: {
     label:   '图片来源',
     sources: {
@@ -731,6 +743,7 @@ export default {
   rarity: {
     $self: '稀有度',
 
+    bonus:    '奖励',
     common:   '普通',
     uncommon: '非普通',
     rare:     '稀有',

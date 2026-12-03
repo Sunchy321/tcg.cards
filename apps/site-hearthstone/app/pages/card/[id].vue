@@ -1,10 +1,10 @@
 <template>
-  <div class="container mx-auto px-4 pt-2 pb-6">
+  <div class="container mx-auto">
     <div v-if="data" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <!-- Left column: Card image -->
       <div class="lg:col-span-3">
         <div class="sticky top-24">
-          <UCard class="hs-surface-card overflow-hidden">
+          <UCard class="text-(--color-hs-surface-text) overflow-hidden">
             <CardImageWithAttachment
               :card-id="data.cardId"
               :version="minVersion"
@@ -15,31 +15,80 @@
               :mechanics="data.mechanics"
               :attachment="heroPowerAttachment"
               loading="eager"
+              class="isolate"
             />
 
-            <div class="mt-4">
-              <USelect
-                v-model="variant"
-                :items="variantOptions"
+            <!-- Keep the controls above the scaled artwork, including when the main card is raised. -->
+            <CardImageVariantPicker
+              v-if="variantOptions.length > 0"
+              v-model="variant"
+              :options="variantOptions"
+              class="relative z-10 mt-4"
+            />
+
+            <p v-if="data.artist" class="mt-3 text-center text-sm text-(--color-hs-surface-subtle)">
+              {{ $t('cardArtistCredit', { name: data.artist }) }}
+            </p>
+
+            <div class="mt-4 flex gap-2">
+              <UButton
+                class="min-w-0 flex-1"
                 size="sm"
-                class="w-full"
-              />
+                variant="outline"
+                :to="`/api/hearthstone/card?cardId=${data.cardId}&lang=${lang}&version=${version}`"
+                target="_blank"
+                icon="lucide:braces"
+              >
+                <span class="min-w-0">Card JSON</span>
+              </UButton>
+              <UButton
+                class="min-w-0 flex-1"
+                size="sm"
+                variant="outline"
+                :to="`/api/hearthstone/render-model?cardId=${data.cardId}&lang=${lang}&version=${version}`"
+                target="_blank"
+                icon="lucide:braces"
+              >
+                <span class="min-w-0">Render JSON</span>
+              </UButton>
             </div>
 
-            <div v-if="data.artist" class="mt-3 flex justify-center">
-              <span class="hs-chip hs-artist-link">
-                <UIcon name="lucide:paintbrush" />
-                {{ data.artist }}
-              </span>
+            <div class="mt-3 space-y-1 border-t border-default pt-3 text-xs">
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-muted hover:text-default"
+                :title="data.revisionHash"
+                @click="copyHash('revisionHash', data.revisionHash)"
+              >
+                <span class="shrink-0">revision</span>
+                <span class="truncate font-mono">{{ data.revisionHash }}</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-muted hover:text-default"
+                :title="data.localizationHash"
+                @click="copyHash('localizationHash', data.localizationHash)"
+              >
+                <span class="shrink-0">localization</span>
+                <span class="truncate font-mono">{{ data.localizationHash }}</span>
+              </button>
+              <button
+                type="button"
+                class="flex w-full cursor-pointer items-center justify-between gap-2 text-left text-muted hover:text-default"
+                :title="data.renderHash ?? undefined"
+                @click="copyHash('renderHash', data.renderHash ?? '')"
+              >
+                <span class="shrink-0">render</span>
+                <span class="truncate font-mono">{{ data.renderHash ?? '—' }}</span>
+              </button>
             </div>
-
           </UCard>
         </div>
       </div>
 
       <!-- Middle column: Card details -->
       <div class="lg:col-span-6">
-        <UCard class="hs-surface-card overflow-hidden">
+        <UCard class="text-(--color-hs-surface-text) overflow-hidden">
           <!-- Name + Cost -->
           <div class="flex items-center justify-between gap-2 mb-2">
             <h1 class="text-3xl font-bold">{{ data.localization.name }}</h1>
@@ -47,7 +96,7 @@
           </div>
 
           <!-- Type + Race + Stats -->
-          <div class="hs-surface-muted flex items-center gap-2 py-2 my-4 px-3 rounded-lg border">
+          <div class="flex items-center gap-2 py-2 my-4 bg-gray-50 dark:bg-gray-800 px-3 rounded">
             <span class="font-medium flex-1">
               {{ cardTypeLabel(data.type) }}
               <template v-if="data.race && data.race.length > 0">
@@ -65,12 +114,12 @@
           </div>
 
           <!-- Card text -->
-          <div v-if="data.localization.displayText" class="hs-surface-panel border-l-2 border-primary rounded-r-lg p-4 mb-6 leading-relaxed">
+          <div v-if="data.localization.displayText" class="hs-surface-panel bg-gray-50! dark:bg-gray-800! border-l-2 border-primary rounded-r-lg p-4 mb-6 leading-relaxed">
             <RichText :key="`${data.cardId}:${gameLocale}:${data.localization.displayText}`" :flatten-line-breaks="true">{{ data.localization.displayText }}</RichText>
           </div>
 
           <!-- Flavor text -->
-          <div v-if="data.localization.flavorText" class="hs-surface-panel hs-subtle-text border-l-2 border-primary italic rounded-r-lg p-4 mb-6">
+          <div v-if="data.localization.flavorText" class="hs-surface-panel bg-gray-50! dark:bg-gray-800! hs-subtle-text border-l-2 border-primary italic rounded-r-lg p-4 mb-6">
             {{ data.localization.flavorText }}
           </div>
 
@@ -98,156 +147,112 @@
             </UBadge>
           </div>
 
-          <!-- Set -->
-          <div v-if="setText" class="mb-6">
-            <div class="hs-set-display">
-              <HearthstoneSetIcon v-if="data.set" :set-id="data.set" />
-              <span class="hs-set-name">{{ setText }}</span>
-            </div>
-          </div>
-
-          <!-- Related cards -->
-          <div v-if="relatedGroups.length > 0" class="mb-6">
-            <h2 class="text-xl font-semibold mb-4">{{ $t('hearthstone.card.related') }}</h2>
-
-            <div class="space-y-4">
-              <div
-                v-for="group in relatedGroups"
-                :key="`${group.relation}:${gameLocale}`"
-                class="border rounded-lg overflow-hidden"
-              >
-                <div class="flex items-center gap-2 px-3 py-2 bg-gray-50 dark:bg-gray-800 text-sm font-medium">
-                  <UIcon :name="relationIcon(group.relation)" class="shrink-0 text-gray-400" />
-                  <span>{{ relationText(group.relation) }}</span>
-                </div>
-                <div class="grid gap-2 p-3 sm:grid-cols-2">
-                  <NuxtLink
-                    v-for="rel in group.cards"
-                    :key="`${rel.relation}:${rel.cardId}:${gameLocale}`"
-                    :to="relatedLink(rel)"
-                    class="block min-w-0 rounded-md border border-gray-200 dark:border-gray-700 px-3 py-2 hover:opacity-80"
-                  >
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="font-medium text-primary truncate">
-                        {{ rel.name ?? rel.cardId }}
-                      </span>
-                      <UBadge v-if="rel.type" color="neutral" variant="subtle" size="sm">
-                        {{ cardTypeLabel(rel.type) }}
-                      </UBadge>
-                    </div>
-                    <RichText
-                      v-if="rel.displayText"
-                      :key="`${rel.cardId}:${gameLocale}:${rel.displayText}`"
-                      :flatten-line-breaks="true"
-                      class="mt-2 text-sm leading-6 text-gray-700 dark:text-gray-300"
-                    >
-                      {{ rel.displayText }}
-                    </RichText>
-                  </NuxtLink>
-                </div>
-              </div>
-            </div>
-          </div>
-
           <!-- Legalities -->
           <div v-if="legalityEntries.length > 0" class="grid grid-cols-2 gap-x-4 gap-y-1 mb-6 text-sm">
             <div
               v-for="[fmt, legalityStatus] in legalityEntries"
               :key="fmt"
-              class="hs-legality-row scheme-light dark:scheme-dark"
-              :style="legalityRowStyle(legalityStatus)"
+              class="flex items-center justify-between gap-2"
             >
-              <span class="truncate min-w-0">
-                {{ fmt === 'all-formats' ? $t('hearthstone.legalityDisplay.allFormats') : ($te(`hearthstone.format.${fmt}`) ? $t(`hearthstone.format.${fmt}`) : fmt) }}
-              </span>
-              <span class="inline-flex shrink-0 items-center gap-1 font-medium text-xs">
+              <span class="text-gray-500 dark:text-gray-400 truncate min-w-0">{{ legalityLabel(fmt) }}</span>
+              <span
+                class="inline-flex items-center gap-1 w-32 flex-row-reverse justify-start text-right scheme-light dark:scheme-dark"
+                :style="{ color: statusColors(legalityStatus).ink }"
+              >
                 <StatusIcon :status="legalityStatus" />
-                {{ $te(`hearthstone.legality.${legalityStatus}`) ? $t(`hearthstone.legality.${legalityStatus}`) : $t('hearthstone.legality.unknown') }}
+                <span>{{ $te(`hearthstone.legality.${legalityStatus}`) ? $t(`hearthstone.legality.${legalityStatus}`) : $t('hearthstone.legality.unknown') }}</span>
               </span>
-            </div>
-          </div>
-
-          <!-- Hashes -->
-          <div class="border-t pt-4 space-y-1 text-xs font-mono">
-            <div class="flex items-center gap-2 mb-2">
-              <span class="text-sm text-gray-500 dark:text-gray-400">Card JSON</span>
-              <UButton
-                size="xs"
-                variant="outline"
-                icon="lucide:external-link"
-                :to="`/api/hearthstone/card?cardId=${data.cardId}&lang=${lang}&version=${version}`"
-                target="_blank"
-              >
-                Card
-              </UButton>
-              <UButton
-                size="xs"
-                variant="outline"
-                icon="lucide:external-link"
-                :to="`/api/hearthstone/render-model?cardId=${data.cardId}&lang=${lang}&version=${version}`"
-                target="_blank"
-              >
-                Render
-              </UButton>
-            </div>
-            <div
-              class="flex items-center gap-2 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-400 cursor-pointer select-all"
-              @click="copyHash('revisionHash', data.revisionHash)"
-            >
-              <span class="shrink-0 w-24 text-gray-500 dark:text-gray-400">revision</span>
-              <span class="truncate">{{ data.revisionHash }}</span>
-            </div>
-            <div
-              class="flex items-center gap-2 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-400 cursor-pointer select-all"
-              @click="copyHash('localizationHash', data.localizationHash)"
-            >
-              <span class="shrink-0 w-24 text-gray-500 dark:text-gray-400">localization</span>
-              <span class="truncate">{{ data.localizationHash }}</span>
-            </div>
-            <div
-              class="flex items-center gap-2 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-400 cursor-pointer select-all"
-              @click="copyHash('renderHash', data.renderHash ?? '')"
-            >
-              <span class="shrink-0 w-24 text-gray-500 dark:text-gray-400">render</span>
-              <span class="truncate">{{ data.renderHash ?? '—' }}</span>
             </div>
           </div>
         </UCard>
       </div>
 
-      <!-- Right column: Versions -->
+      <!-- Right column: Versions, related cards, and changes -->
       <div class="lg:col-span-3">
         <div class="sticky top-24">
-          <UCard class="hs-surface-card overflow-hidden">
-            <h2 class="text-xl font-semibold mb-4">{{ $t('hearthstone.card.versions') }}</h2>
-
-            <div v-if="versionInfos.length > 0" class="divide-y">
-              <div
-                v-for="v in versionInfos"
-                :key="v.versions[0]"
-                class="py-2 first:pt-0 cursor-pointer hover:opacity-70 flex items-center gap-2"
-                @click="version = v.versions[0]!"
-              >
-                <div
-                  class="w-2.5 h-2.5 rounded-full shrink-0 border"
-                  :class="v.versions.includes(version)
-                    ? 'bg-primary border-primary'
-                    : 'bg-white dark:bg-gray-900 border-gray-400'"
-                />
-                <div>
-                  <div :class="v.versions.includes(version) ? 'text-primary font-semibold' : ''">
-                    {{ v.firstName }}
-                  </div>
-                  <div v-if="v.versions.length > 1 && v.lastName !== v.firstName" class="text-xs text-gray-500 dark:text-gray-400">
-                    ~ {{ v.lastName }}
-                  </div>
+          <UCard
+            class="text-default overflow-hidden"
+            :ui="{ ...sidebarCardUi, header: 'bg-slate-800 px-3 py-3 text-slate-50 sm:px-4 sm:py-3' }"
+          >
+            <template v-if="setText" #header>
+              <div class="flex items-center gap-2.5">
+                <HearthstoneSetIcon v-if="data.set" :set-id="data.set" plain class="[&_img]:invert" />
+                <div class="min-w-0 wrap-break-word">
+                  <h2 class="text-sm font-semibold leading-snug">{{ setText }}</h2>
+                  <p v-if="currentSet?.releaseDate" class="mt-0.5 text-xs text-slate-300">
+                    {{ currentSet.releaseDate }}
+                  </p>
                 </div>
               </div>
-            </div>
+            </template>
+
+            <ul v-if="versionInfos.length > 0" id="hearthstone-card-versions" class="divide-y divide-default">
+              <li v-for="v in visibleVersionInfos" :key="v.versions[0]">
+                <button
+                  type="button"
+                  class="w-full rounded px-1 py-1.5 text-left text-sm hover:bg-elevated"
+                  :class="v.versions.includes(version) ? 'font-semibold text-primary' : undefined"
+                  :aria-pressed="v.versions.includes(version)"
+                  @click="version = v.versions[0]!"
+                >
+                  {{ v.startLabel }}
+                  <span v-if="v.endLabel !== v.startLabel" class="text-muted">– {{ v.endLabel }}</span>
+                </button>
+              </li>
+            </ul>
+
+            <UButton
+              v-if="versionInfos.length > VERSION_LIMIT"
+              type="button"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              class="mt-1"
+              :aria-expanded="showAllVersions"
+              aria-controls="hearthstone-card-versions"
+              @click="showAllVersions = !showAllVersions"
+            >
+              {{ showAllVersions ? $t('hearthstone.card.showFewerVersions') : $t('hearthstone.card.showAllVersions', { n: versionInfos.length }) }}
+            </UButton>
           </UCard>
 
-          <UCard v-if="changeItems.length > 0" class="hs-surface-card mt-4 overflow-hidden">
-            <h2 class="text-xl font-semibold mb-4">{{ $t('hearthstone.card.changeHistory') }}</h2>
+          <UCard v-if="relatedCards.length > 0" class="mt-4 text-default" :ui="sidebarCardUi">
+            <h2 class="-mx-3 mb-2 border-b border-default px-3 pb-2 text-base font-semibold sm:-mx-4 sm:px-4">
+              {{ $t('hearthstone.card.related') }}
+            </h2>
+
+            <ul class="divide-y divide-default">
+              <li v-for="rel in relatedCards" :key="rel.cardId">
+                <UTooltip :text="rel.relationLabel">
+                  <NuxtLink
+                    :to="relatedLink(rel)"
+                    :aria-label="`${rel.name ?? rel.cardId} · ${rel.relationLabel}`"
+                    class="flex min-w-0 items-center gap-2 px-1 py-2 text-sm hover:bg-elevated"
+                  >
+                    <UIcon :name="relationIcon(rel.relation)" mode="svg" class="size-4 shrink-0 text-muted" aria-hidden="true" />
+                    <span class="truncate font-medium text-primary">{{ rel.name ?? rel.cardId }}</span>
+                  </NuxtLink>
+                </UTooltip>
+              </li>
+            </ul>
+          </UCard>
+
+          <UCard v-if="changeItems.length > 0" class="text-(--color-hs-surface-text) mt-4 overflow-hidden" :ui="sidebarCardUi">
+            <h2 class="-mx-3 mb-4 flex items-center gap-2 border-b border-default px-3 pb-2 text-base font-semibold sm:-mx-4 sm:px-4">
+              <svg
+                class="size-5 shrink-0 text-black"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.75"
+                stroke-linecap="round"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M2.5 7h5M5 4.5v5m-2.5 7.5h5M11 7h9m-9 10h6" />
+              </svg>
+              {{ $t('hearthstone.card.changeHistory') }}
+            </h2>
             <div class="space-y-2">
               <AnnouncementItemCell
                 v-for="item in changeItems"
@@ -260,8 +265,8 @@
             </div>
           </UCard>
 
-          <UCard v-if="splitVersionGroups.length > 0" class="hs-surface-card mt-4 overflow-hidden">
-            <h2 class="text-xl font-semibold mb-4">Diff</h2>
+          <UCard v-if="splitVersionGroups.length > 0" class="text-(--color-hs-surface-text) mt-4 overflow-hidden" :ui="sidebarCardUi">
+            <h2 class="-mx-3 mb-4 border-b border-default px-3 pb-2 text-base font-semibold sm:-mx-4 sm:px-4">Diff</h2>
             <div class="flex gap-2 mb-3">
               <USelect
                 v-model="diffFrom"
@@ -357,8 +362,6 @@
 </template>
 
 <script setup lang="ts">
-import { last } from 'lodash-es';
-
 import type { Locale } from '#model/hearthstone/schema/basic';
 import type { CardProfile } from '@tcg-cards/model/hearthstone/schema/card';
 import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
@@ -377,6 +380,8 @@ const { setActions } = useActions();
 const actionMeta = getHearthstoneActionMeta();
 const actions = useHearthstoneActions();
 const { t, te } = useI18n();
+
+const sidebarCardUi = { body: 'p-3 sm:p-4 sm:py-3' };
 
 definePageMeta({
   layout:    'main',
@@ -547,21 +552,31 @@ const { data: patchProfiles } = await useAsyncData(
   { watch: [splitVersionGroups] },
 );
 
-const versionInfos = computed(() => splitVersionGroups.value.map(v => {
-  const first = v[0]!;
-  const lastV = last(v)!;
+const versionInfos = computed(() => splitVersionGroups.value.map(versions => {
+  const first = versions[0]!;
+  const last = versions.at(-1)!;
 
-  const firstName = (n: number) => {
-    const p = patchProfiles.value?.[n];
-    return p?.shortName ? `${p.shortName} (${n})` : `${n}`;
-  };
+  const firstName = patchProfiles.value?.[first]?.shortName;
+  const lastName = patchProfiles.value?.[last]?.shortName;
 
   return {
-    versions:  v,
-    firstName: firstName(first),
-    lastName:  firstName(lastV),
+    versions,
+    startLabel: firstName ? firstName : String(first),
+    endLabel:   lastName ? lastName : String(last),
+    diffLabel:  firstName ? `${firstName} (${first})` : String(first),
   };
 }));
+
+const VERSION_LIMIT = 10;
+const showAllVersions = ref(false);
+
+const visibleVersionInfos = computed(() =>
+  showAllVersions.value ? versionInfos.value : versionInfos.value.slice(0, VERSION_LIMIT),
+);
+
+watch(() => route.params.id, () => {
+  showAllVersions.value = false;
+});
 
 // Stats
 
@@ -652,23 +667,25 @@ const legalityEntries = computed(() => {
   const ended = new Set(endedFormats.value);
   return Object.entries(legalities).filter(([format]) => !ended.has(format));
 });
-const bannedLegalities = new Set(['banned', 'banned_in_card_pool', 'banned_in_deck']);
 
-/** Applies the shared emphasis colors to legal and banned card rows. */
-function legalityRowStyle(status: string) {
-  if (status !== 'legal' && !bannedLegalities.has(status)) {
-    return undefined;
+/** Labels the overall status and individual formats. */
+function legalityLabel(format: string) {
+  if (format === 'all-formats') {
+    return t('hearthstone.legalityDisplay.allFormats');
   }
-  const { ink, tint } = statusColors(status);
-  return { color: ink, backgroundColor: tint };
+
+  const key = `hearthstone.format.${format}`;
+  return te(key) ? t(key) : format;
 }
 
 // Set
 
 const { data: sets } = await useHearthstoneSets();
 
+const currentSet = computed(() => sets.value.find(set => set.setId === data.value?.set));
+
 const setText = computed(() => {
-  const set = sets.value.find(set => set.setId === data.value?.set);
+  const set = currentSet.value;
   return set?.localization[lang.value]?.full
     ?? set?.localization.en?.full
     ?? set?.rawName
@@ -693,24 +710,31 @@ const relationOrder = [
   'source',
 ];
 
-const relatedGroups = computed(() => {
-  const groups = new Map<string, NonNullable<typeof data.value>['relatedCards']>();
+const relationRanks = new Map(relationOrder.map((relation, index) => [relation, index]));
 
-  for (const rel of data.value?.relatedCards ?? []) {
-    const cards = groups.get(rel.relation) ?? [];
-    cards.push(rel);
-    groups.set(rel.relation, cards);
+/** Holds the card and revision linked by a relation. */
+type RelatedCard = NonNullable<typeof data.value>['relatedCards'][number];
+
+const relatedCards = computed(() => {
+  const cards = [...(data.value?.relatedCards ?? [])].sort((a, b) =>
+    (relationRanks.get(a.relation) ?? relationRanks.size) - (relationRanks.get(b.relation) ?? relationRanks.size),
+  );
+  const rows = new Map<string, { card: RelatedCard, labels: Set<string> }>();
+
+  // Keep the first relation's icon and link, and retain every relation in the tooltip.
+  for (const card of cards) {
+    const row = rows.get(card.cardId) ?? { card, labels: new Set<string>() };
+    row.labels.add(relationText(card.relation));
+    rows.set(card.cardId, row);
   }
 
-  return [...groups.entries()]
-    .sort(([a], [b]) => {
-      const ai = relationOrder.indexOf(a);
-      const bi = relationOrder.indexOf(b);
-      return (ai === -1 ? relationOrder.length : ai) - (bi === -1 ? relationOrder.length : bi);
-    })
-    .map(([relation, cards]) => ({ relation, cards }));
+  return [...rows.values()].map(({ card, labels }) => ({
+    ...card,
+    relationLabel: [...labels].join(' / '),
+  }));
 });
 
+/** Labels a card relation for the tooltip and accessible link name. */
 const relationText = (relation: string): string => {
   if (relation === 'colossal_token') {
     return lang.value === 'zht' ? '巨型衍生物' : lang.value === 'zhs' ? '巨型衍生物' : 'Colossal tokens';
@@ -721,17 +745,20 @@ const relationText = (relation: string): string => {
   }
 
   const label = getHearthstoneLabel('relation', relation, lang.value);
-  if (label !== relation) return label;
+  if (label !== relation) {
+    return label;
+  }
 
   const key = `hearthstone.card.relation.${relation}`;
-  return te(key) ? t(key) : relation;
+  return te(key) ? t(key) : t('hearthstone.card.relation.other');
 };
 
 const cardTypeLabel = (value: string) => getHearthstoneLabel('type', value, lang.value);
 const raceLabel = (value: string) => getHearthstoneLabel('race', value, lang.value);
 const spellSchoolLabel = (value: string) => getHearthstoneLabel('spellSchool', value, lang.value);
 
-const relatedLink = (rel: NonNullable<typeof data.value>['relatedCards'][number]) => ({
+/** Links to the related card at the applicable revision. */
+const relatedLink = (rel: RelatedCard) => ({
   path:  `/card/${rel.cardId}`,
   query: rel.version[0] != null ? { version: rel.version[0] } : undefined,
 });
@@ -772,7 +799,7 @@ const variantOptions = computed(() => {
   };
   const isPremium = hasMechanic(String(TAG_ID.PREMIUM));
 
-  const candidates: CardImageOption[] = ['normal', 'golden', 'diamond', 'signature', 'battlegrounds'];
+  const candidates: CardImageOption[] = ['normal', 'golden', 'signature', 'diamond', 'battlegrounds'];
   return candidates
     .filter(option => {
       const variant: ImageVariant = option === 'battlegrounds'
@@ -800,29 +827,31 @@ watch(variantOptions, options => {
   }
 }, { immediate: true });
 
-// Relation icon
-
+/** Selects a symbol for a card relation. */
 const relationIcon = (relation: string): string => ({
-  collection_related: 'lucide:refresh-cw',
-  colossal_token:     'lucide:boxes',
-  cataclysm:          'lucide:flame',
-  emblem:             'lucide:shield',
-  intext:             'lucide:search',
-  meld:               'lucide:git-merge',
-  specialization:     'lucide:git-fork',
-  spellbook:          'lucide:book',
-  source:             'lucide:list-tree',
-  stick_on:           'lucide:layers',
-  token:              'lucide:square',
-  entourage:          'lucide:boxes',
-  fabled_related:     'lucide:sparkles',
-  herald_token:       'lucide:sparkles',
-  herald_upgrade:     'lucide:chevrons-up',
-  hero_power:         'lucide:zap',
-  heroic_hero_power:  'lucide:zap',
-  plague_token:       'lucide:biohazard',
-  titan_ability:      'lucide:zap',
-} as Record<string, string>)[relation] ?? 'lucide:copy';
+  'copy-from':                  'lucide:copy',
+  'related-card-in-collection': 'lucide:link-2',
+
+  'collection_related': 'lucide:refresh-cw',
+  'colossal_token':     'lucide:boxes',
+  'cataclysm':          'lucide:flame',
+  'emblem':             'lucide:shield',
+  'intext':             'lucide:search',
+  'meld':               'lucide:git-merge',
+  'specialization':     'lucide:git-fork',
+  'spellbook':          'lucide:book',
+  'source':             'lucide:list-tree',
+  'stick_on':           'lucide:layers',
+  'token':              'lucide:square',
+  'entourage':          'lucide:boxes',
+  'fabled_related':     'lucide:sparkles',
+  'herald_token':       'lucide:sparkles',
+  'herald_upgrade':     'lucide:chevrons-up',
+  'hero_power':         'lucide:zap',
+  'heroic_hero_power':  'lucide:zap',
+  'plague_token':       'lucide:biohazard',
+  'titan_ability':      'lucide:zap',
+} as Record<string, string>)[relation] ?? 'lucide:link';
 
 // Diff
 
@@ -852,7 +881,7 @@ watch([version, versionInfos], () => {
 }, { immediate: true });
 
 const diffVersionOptions = computed(() =>
-  versionInfos.value.map(v => ({ label: v.firstName, value: v.versions[0] })));
+  versionInfos.value.map(v => ({ label: v.diffLabel, value: v.versions[0] })));
 
 const diffEntityOld = computed(() => diffResult.value?.entityBefore ? JSON.stringify(diffResult.value.entityBefore, null, 2) : '');
 const diffEntityNew = computed(() => diffResult.value?.entityAfter ? JSON.stringify(diffResult.value.entityAfter, null, 2) : '');

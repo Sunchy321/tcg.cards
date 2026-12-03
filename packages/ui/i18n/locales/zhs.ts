@@ -1,4 +1,6 @@
 export default {
+  cardArtistCredit: '画师 · {name}',
+
   seriesCatalog: {
     title:        '系列',
     types:        '系列类型',

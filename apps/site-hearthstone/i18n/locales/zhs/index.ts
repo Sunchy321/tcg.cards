@@ -676,38 +676,46 @@ export default {
     },
 
     card: {
-      $self:         '卡牌',
-      versions:      '版本历史',
-      related:       '相关卡牌',
-      noRelated:     '暂无相关卡牌',
-      notFound:      '找不到卡牌',
-      tagCopied:     '标签已复制',
-      changeHistory: '变更历史',
+      '$self':         '卡牌',
+      'versions':      '版本信息',
+      'related':       '相关卡牌',
+      'noRelated':     '暂无相关卡牌',
+      'notFound':      '找不到卡牌',
+      'tagCopied':     '标签已复制',
+      'changeHistory': '变更历史',
 
-      compareEntity: '对比卡牌 JSON',
-      compareRender: '对比渲染 JSON',
+      'showAllVersions':   '显示全部 {n} 个版本',
+      'showFewerVersions': '收起早期版本',
 
-      relation: {
-        collection_related: '升级与相关形态',
-        cataclysm:          '灾变',
-        emblem:             '标记',
-        entourage:          '衍生物',
-        fabled_related:     '奇闻相关',
-        herald_token:       '兆示衍生物',
-        heroic_hero_power:  '英雄技能',
-        hero_power:         '英雄技能',
-        intext:             '文本引用',
-        meld:               '融合',
-        plague_token:       '疫病牌',
-        source:             '来源卡牌',
-        specialization:     '专精',
-        spellbook:          '法术书',
-        stick_on:           '贴附卡牌',
-        titan_ability:      '泰坦技能',
-        token:              '衍生物',
+      'compareEntity': '对比卡牌 JSON',
+      'compareRender': '对比渲染 JSON',
+
+      'relation': {
+        'copy-from':                  '复制自',
+        'related-card-in-collection': '收藏关联卡牌',
+
+        'collection_related': '升级与相关形态',
+        'cataclysm':          '灾变',
+        'emblem':             '标记',
+        'entourage':          '衍生物',
+        'fabled_related':     '奇闻相关',
+        'herald_token':       '兆示衍生物',
+        'heroic_hero_power':  '英雄技能',
+        'hero_power':         '英雄技能',
+        'intext':             '文本引用',
+        'meld':               '融合',
+        'other':              '关联卡牌',
+        'plague_token':       '疫病牌',
+        'source':             '来源卡牌',
+        'specialization':     '专精',
+        'spellbook':          '法术书',
+        'stick_on':           '贴附卡牌',
+        'titan_ability':      '泰坦技能',
+        'token':              '衍生物',
       },
 
-      variant: {
+      'variant-label': '卡图版本',
+      'variant':       {
         normal:        '普通',
         golden:        '金卡',
         diamond:       '钻石',
@@ -715,7 +723,7 @@ export default {
         battlegrounds: '酒馆战棋',
       },
 
-      type: {
+      'type': {
         null:                     '无',
         game:                     '游戏',
         player:                   '玩家',
@@ -740,7 +748,7 @@ export default {
         pet:                      '宠物',
       },
 
-      race: {
+      'race': {
         bloodelf:  '血精灵',
         draenei:   '德莱尼',
         dwarf:     '矮人',
@@ -785,7 +793,7 @@ export default {
         vulpera:   '狐人',
       },
 
-      spellSchool: {
+      'spellSchool': {
         arcane: '奥术',
         fire:   '火焰',
         frost:  '冰霜',
@@ -931,9 +939,9 @@ export default {
       twist:         '幻变',
       classic:       '经典',
       battlegrounds: '酒馆战棋',
-      mercenaries:   '雇佣兵',
+      mercenaries:   '佣兵',
       arena:         '竞技场',
-      duel:          '决斗',
+      duel:          '对决',
       tavern_brawl:  '乱斗',
       adventure:     '冒险',
     },

@@ -60,6 +60,18 @@ export default {
     format:             'Format',
   },
 
+  printVersions: {
+    title:       'Version information',
+    showAllSets: 'Show all ({n} sets)',
+    release:     'Release:',
+    finish:      {
+      nonfoil: 'Nonfoil',
+      foil:    'Foil',
+      etched:  'Etched Foil',
+      glossy:  'Glossy',
+    },
+  },
+
   cardImageSource: {
     label:   'Image source',
     sources: {
@@ -1148,6 +1160,7 @@ export default {
   rarity: {
     $self: 'Rarity',
 
+    bonus:    'Bonus',
     common:   'Common',
     uncommon: 'Uncommon',
     rare:     'Rare',

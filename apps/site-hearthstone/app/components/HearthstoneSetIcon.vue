@@ -1,10 +1,10 @@
 <template>
-  <span v-if="!failedUrls.has(url)" class="hs-set-icon-tile">
+  <span v-if="!failedUrls.has(url)" :class="plain ? 'inline-flex shrink-0' : 'hs-set-icon-tile'">
     <img
       ref="image"
       :src="url"
       alt=""
-      class="hs-set-icon-image hs-set-icon-image--mono"
+      :class="plain ? 'size-5 object-contain brightness-0 dark:invert' : 'hs-set-icon-image hs-set-icon-image--mono'"
       @error="failedUrls.add(url)"
     >
   </span>
@@ -13,7 +13,7 @@
 <script setup lang="ts">
 import { hearthstoneSetIconUrl } from '~/utils/hearthstone-set-icons';
 
-const props = defineProps<{ setId: string }>();
+const props = defineProps<{ setId: string, plain?: boolean }>();
 const { public: { assetBaseUrl } } = useRuntimeConfig();
 const fallbackUrl = `${String(assetBaseUrl).replace(/\/+$/, '')}/hearthstone/set/icon/default.svg`;
 const failedUrls = ref(new Set<string>());

@@ -20,6 +20,9 @@
             <div v-if="imageSource" class="mt-2 text-center text-xs text-gray-400">
               {{ $t('magic.cardImageSource.label') }}：{{ $te(imageSource.key) ? $t(imageSource.key) : imageSource.id }}
             </div>
+            <p v-if="data.printPart.artist" class="mt-3 text-center text-sm text-muted">
+              {{ $t('cardArtistCredit', { name: data.printPart.artist }) }}
+            </p>
             <div class="mt-4 space-y-2">
               <UButton
                 v-if="scryfallLink"
@@ -58,24 +61,24 @@
               </UButton>
               <div class="flex gap-2">
                 <UButton
-                  class="flex-1"
+                  class="min-w-0 flex-1"
                   size="sm"
                   variant="outline"
                   :to="jsonCardLink"
                   target="_blank"
                   icon="lucide:braces"
                 >
-                  Card JSON
+                  <span class="min-w-0">Card JSON</span>
                 </UButton>
                 <UButton
-                  class="flex-1"
+                  class="min-w-0 flex-1"
                   size="sm"
                   variant="outline"
                   :to="jsonPrintLink"
                   target="_blank"
                   icon="lucide:braces"
                 >
-                  Print JSON
+                  <span class="min-w-0">Print JSON</span>
                 </UButton>
               </div>
             </div>
@@ -244,10 +247,39 @@
       <!-- Right column: Card printing information -->
       <div class="lg:col-span-3">
         <div class="sticky top-24">
-          <UCard>
-            <h2 class="text-xl font-semibold mb-4">
-              Versions
-            </h2>
+          <UCard
+            class="overflow-hidden"
+            :ui="{
+              body:   'p-3 sm:p-4 sm:py-3',
+              header: 'bg-slate-800 px-3 py-1.5 text-slate-50 sm:px-4 sm:py-1.5',
+            }"
+          >
+            <template #header>
+              <div class="flex items-center gap-2.5">
+                <img
+                  :key="`${data.set}:${data.print.rarity}:${partIndex}`"
+                  :src="getSetIconUrl(data.set === 'v17' && partIndex === 1 ? 'v17-back' : data.set, data.print.rarity)"
+                  class="size-5 shrink-0 object-contain brightness-0 invert"
+                  alt=""
+                  @error="fallIconBack"
+                >
+                <div class="min-w-0 wrap-break-word">
+                  <h2 class="text-sm font-semibold leading-snug">
+                    {{ getSetName(data.set) }}
+                    <span v-if="getSetName(data.set) !== data.set" class="text-xs font-medium text-slate-300">({{ data.set.toUpperCase() }})</span>
+                  </h2>
+                  <p class="mt-0.5 text-xs text-slate-300">
+                    #{{ data.number }} · {{ $t(`magic.rarity.${data.print.rarity}`) }} · {{ $t(`locale.${data.lang}`) }}
+                    <template v-if="data.print.finishes.length">
+                      · {{ data.print.finishes.map(finish => $t(`magic.printVersions.finish.${finish}`)).join(' / ') }}
+                    </template>
+                  </p>
+                  <p class="mt-0.5 text-xs text-slate-300">
+                    {{ $t('magic.printVersions.release') }} <time :datetime="data.print.releaseDate">{{ data.print.releaseDate }}</time>
+                  </p>
+                </div>
+              </div>
+            </template>
 
             <div class="space-y-4">
               <!-- Locale/lang row -->
@@ -336,25 +368,11 @@
 
               <div v-if="!showAllSets && groupedVersions.length > SETS_LIMIT">
                 <UButton size="sm" variant="ghost" @click="showAllSets = true">
-                  Show all ({{ groupedVersions.length }} sets)
+                  {{ $t('magic.printVersions.showAllSets', { n: groupedVersions.length }) }}
                 </UButton>
               </div>
             </div>
 
-            <div class="mt-4 space-y-2 border-t pt-4 text-sm">
-              <div class="flex justify-between">
-                <span class="text-gray-600 dark:text-gray-400">Release:</span>
-                <span>{{ data.print.releaseDate }}</span>
-              </div>
-              <div v-if="data.printPart.artist" class="flex justify-between">
-                <span class="text-gray-600 dark:text-gray-400">Artist:</span>
-                <span>{{ data.printPart.artist }}</span>
-              </div>
-              <div class="flex justify-between">
-                <span class="text-gray-600 dark:text-gray-400">Number:</span>
-                <span>{{ data.number }}</span>
-              </div>
-            </div>
           </UCard>
         </div>
       </div>
