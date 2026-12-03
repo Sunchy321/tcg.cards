@@ -56,7 +56,7 @@ export default {
 
   'parameter': {
     'format-status': {
-      legal:      '合法',
+      legal:      '可用',
       restricted: '限制',
       not_legal:  '不合法',
       banned:     '禁止',

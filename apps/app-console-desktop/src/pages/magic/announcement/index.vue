@@ -55,7 +55,7 @@ const statusLabels: Record<string, string> = {
   banned_in_bo1:       'BO1 禁用',
   banned:              '禁用',
   game_changer:        '主宰牌',
-  legal:               '合法',
+  legal:               '可用',
   restricted:          '限制',
   suspended:           '暂停',
   unavailable:         '不可用',

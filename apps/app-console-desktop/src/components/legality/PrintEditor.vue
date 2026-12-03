@@ -204,7 +204,7 @@ const orderedRules = computed<PrintRule[]>({
 });
 
 const labels: Record<string, string> = {
-  legal:               '合法', banned:              '禁用', unavailable:         '不可用', restricted:          '限制', suspended:           '暂停',
+  legal:               '可用', banned:              '禁用', unavailable:         '不可用', restricted:          '限制', suspended:           '暂停',
   banned_as_commander: '指挥官禁用', banned_as_companion: '行侣禁用', banned_in_bo1:       '单局禁用',
   game_changer:        '主宰牌', score:               '计分', banned_in_card_pool: '牌池禁用', banned_in_deck:      '牌组禁用', minor:               '次要',
 };

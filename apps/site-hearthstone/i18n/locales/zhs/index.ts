@@ -861,7 +861,7 @@ export default {
       score:               '计分',
       banned_in_card_pool: '随机池禁用',
       banned_in_deck:      '构筑禁用',
-      legal:               '合法',
+      legal:               '可用',
       banned:              '禁止',
       derived:             '可派生',
       cosmetic:            '仅外观',

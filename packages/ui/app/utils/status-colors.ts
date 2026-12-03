@@ -1,7 +1,7 @@
 export const statusPalette = {
   red:         { ink: '#AD3043', darkInk: '#FF9AA8', tint: '#FBE8EC', darkTint: '#423541' },
   amber:       { ink: '#895304', darkInk: '#F1C777', tint: '#FEF1D7', darkTint: '#403D38' },
-  green:       { ink: '#087655', darkInk: '#78DEB0', tint: '#E1F5EC', darkTint: '#2A4142' },
+  green:       { ink: '#008539', darkInk: '#78DEB0', tint: '#E1F5EC', darkTint: '#2A4142' },
   blue:        { ink: '#215FA9', darkInk: '#94C6FF', tint: '#E7F0FD', darkTint: '#2F3D50' },
   violet:      { ink: '#6845AD', darkInk: '#CCB5FF', tint: '#F0E9FC', darkTint: '#393A50' },
   chartreuse:  { ink: '#536900', darkInk: '#DBF75B', tint: '#F0F6D5', darkTint: '#343C21' },
