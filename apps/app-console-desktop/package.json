@@ -44,6 +44,7 @@
     "@orpc/server": "^1.14.0",
     "@ai-sdk/openai-compatible": "^3.0.12",
     "@ai-sdk/vue": "4.0.31",
+    "@tanstack/vue-virtual": "3.13.24",
     "@tcg-cards/base": "workspace:*",
     "@tcg-cards/model": "workspace:*",
     "@tcg-cards/search": "workspace:*",

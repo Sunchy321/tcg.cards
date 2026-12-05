@@ -38,7 +38,8 @@
             <UButton label="保存" size="sm" :loading="saving" @click="handleSubmit" />
           </div>
         </div>
-          <div class="min-h-0 flex-1 overflow-y-auto p-5 space-y-4">
+          <div ref="editorScroll" class="min-h-0 flex-1 overflow-y-auto p-5 space-y-4">
+          <div ref="editorFields">
           <AnnouncementFields :form="form" :sources="sourceOptions" @url-change="handleUrlChange">
             <template #fields-extra>
               <div class="grid grid-cols-2 gap-4">
@@ -65,6 +66,7 @@
               />
             </template>
           </AnnouncementFields>
+          </div>
 
           <!-- Items -->
           <div class="border-t border-slate-200 pt-4">
@@ -112,8 +114,15 @@
               </div>
               <p v-if="imageItems.length === 0" class="col-span-full py-8 text-center text-sm text-slate-400">暂无卡牌条目</p>
             </div>
-            <div v-else class="space-y-3">
-              <div v-for="(item, index) in form.items" :key="item._key" class="rounded-lg border border-slate-200">
+            <div v-else ref="itemList" class="relative [overflow-anchor:none]" :style="{ height: `${itemVirtualizer.getTotalSize()}px` }">
+              <div
+                v-for="{ item, index, start } in visibleItems"
+                :key="item._key"
+                :ref="measureItem"
+                :data-index="index"
+                class="absolute inset-x-0 top-0 rounded-lg border border-slate-200"
+                :style="{ transform: `translateY(${start - itemListOffset}px)` }"
+              >
                 <div
                   class="flex cursor-pointer items-center gap-2 px-3 py-2"
                   :class="itemHasWarning(item) ? 'bg-amber-50 dark:bg-amber-500/10' : ''"
@@ -418,7 +427,8 @@
 import { useDesktopRuntimeClient } from '~/composables/useDesktopRuntimeClient';
 import { useAnnouncementCrud } from '~/composables/useAnnouncementCrud';
 import { provideAnnouncementForm } from '~/composables/useAnnouncementForm';
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/vue-virtual';
 import { VueDraggable } from 'vue-draggable-plus';
 import { battlegroundsMechanics, changeStatusByType, glowPart, group as groupEnum } from '@tcg-cards/model/hearthstone/schema/announcement';
 import type { ChangeStatus, GameChangeType, GlowEntry } from '@tcg-cards/model/hearthstone/schema/announcement';
@@ -470,8 +480,8 @@ const crawling = ref(false);
 const parseLinkIndex = ref<number | null>(null);
 /** Item key of the currently expanded item editor; accordion-style (single expanded). */
 const expandedKey = ref<string>('');
-/** True once the form has been loaded/hydrated; suppresses cardId refresh on initial load. */
-const hydrated = ref(false);
+/** Increments when saved data replaces the form, which already loads its images in bulk. */
+const formLoad = ref(0);
 const patches = ref<Array<{ buildNumber: number, name: string }>>([]);
 const patchOptions = computed(() => patches.value.map(p => ({ label: `${p.buildNumber} · ${p.name}`, value: p.buildNumber })));
 const patchOptionsWithEmpty = computed(() => [{ label: '(与版本相同)', value: 'same' }, ...patchOptions.value]);
@@ -1120,6 +1130,75 @@ const form = reactive({
 
 provideAnnouncementForm(form);
 
+const editorScroll = ref<HTMLElement | null>(null);
+const editorFields = ref<HTMLElement | null>(null);
+const itemList = ref<HTMLElement | null>(null);
+const itemListOffset = ref(0);
+const itemKeys = computed(() => form.items.map(item => item._key));
+const expandedIndex = computed(() => itemKeys.value.indexOf(expandedKey.value));
+
+const itemVirtualizer = useVirtualizer(computed(() => {
+  const keys = itemKeys.value;
+  const active = expandedIndex.value;
+  const scroll = itemList.value ? editorScroll.value : null;
+  return {
+    count:            keys.length,
+    getScrollElement: () => scroll,
+    getItemKey:       (index: number) => keys[index]!,
+    estimateSize:     () => 42,
+    gap:              12,
+    overscan:         4,
+    scrollMargin:     itemListOffset.value,
+    // Keep the open editor mounted so scrolling preserves its pending input and focus.
+    rangeExtractor:   (range: Parameters<typeof defaultRangeExtractor>[0]) => {
+      const indices = defaultRangeExtractor(range);
+      if (active >= 0 && !indices.includes(active)) {
+        indices.push(active);
+        indices.sort((a, b) => a - b);
+      }
+      return indices;
+    },
+  };
+}));
+
+const visibleItems = computed(() => itemVirtualizer.value.getVirtualItems().flatMap(({ index, start }) => {
+  const item = form.items[index];
+  return item ? [{ item, index, start }] : [];
+}));
+
+// The list shares the editor scrollbar with the fields above it, whose height can change.
+watch([editorScroll, editorFields, itemList], ([scroll, fields, list], _, onCleanup) => {
+  if (!scroll || !fields || !list) {
+    return;
+  }
+  const updateOffset = () => {
+    itemListOffset.value = list.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop;
+  };
+  updateOffset();
+  const observer = new ResizeObserver(updateOffset);
+  observer.observe(fields);
+  observer.observe(scroll);
+  onCleanup(() => observer.disconnect());
+}, { flush: 'post' });
+
+/** Measures the rendered row, including the variable-height expanded form. */
+function measureItem(element: Element | ComponentPublicInstance | null) {
+  itemVirtualizer.value.measureElement(element instanceof HTMLElement ? element : null);
+}
+
+/** Opens a row and brings its header into view after its virtual position is available. */
+async function revealItem(index: number) {
+  const key = form.items[index]?._key;
+  if (!key) {
+    return;
+  }
+  expandedKey.value = key;
+  await nextTick();
+  if (mode.value === 'form' && expandedKey.value === key && expandedIndex.value >= 0) {
+    itemVirtualizer.value.scrollToIndex(expandedIndex.value, { align: 'start' });
+  }
+}
+
 /** Card items shown in the image-only gallery (only types that render a card image). */
 const imageItems = computed(() => form.items.filter(item => expectedSides(item.type).length > 0));
 
@@ -1388,8 +1467,6 @@ function resetForm() {
   mode.value = 'form';
   textErrors.value = [];
   textPendingCount.value = 0;
-  // An empty/new form is a resting state: subsequent card picks should refresh.
-  hydrated.value = true;
 }
 
 function fillForm(row: any) {
@@ -1414,6 +1491,7 @@ function fillForm(row: any) {
   mode.value = 'form';
   textErrors.value = [];
   textPendingCount.value = 0;
+  formLoad.value++;
 }
 
 function selectAnnouncement(item: any) {
@@ -1427,8 +1505,6 @@ async function loadDetail(id: string) {
   if (detail == null || selectedId.value !== id) return;
   fillForm(detail);
   await loadExistingImages();
-  // Initial hydration done; from here on, cardId edits refresh their own image.
-  hydrated.value = true;
 }
 
 async function loadExistingImages() {
@@ -1487,13 +1563,17 @@ async function refreshItemImage(item: ItemForm) {
 
 // Refresh the rendered preview whenever a cardId changes, but skip the initial
 // hydration pass (loadExistingImages already covers it).
-watch(() => form.items.map(item => [item._key, item.cardId] as const), (pairs, prevPairs) => {
-  if (!hydrated.value) return;
-  const prev = new Map(prevPairs ?? []);
-  for (const [key, cardId] of pairs) {
-    if (prev.get(key) !== cardId) {
-      const item = form.items.find(i => i._key === key);
-      if (item) void handleItemCardIdChanged(item);
+watch([formLoad, () => form.items.map(item => [item._key, item.cardId] as const)], ([load, pairs], [prevLoad, prevPairs]) => {
+  if (load !== prevLoad) {
+    return;
+  }
+  const prev = new Map(prevPairs);
+  for (const [index, [key, cardId]] of pairs.entries()) {
+    if ((prev.get(key) ?? '') !== cardId) {
+      const item = form.items[index];
+      if (item) {
+        void handleItemCardIdChanged(item);
+      }
     }
   }
 });
@@ -1565,7 +1645,7 @@ function addItem() {
   };
   form.items.push(item);
   // Auto-expand the newly added item so it is immediately editable.
-  expandedKey.value = item._key;
+  void revealItem(form.items.length - 1);
 }
 
 /** Inserts a new item after the given one, inheriting its type/format/status. */
@@ -1579,7 +1659,7 @@ function addItemAfter(index: number) {
   };
   form.items.splice(index + 1, 0, item);
   // Auto-expand the newly added item so it is immediately editable.
-  expandedKey.value = item._key;
+  void revealItem(index + 1);
 }
 
 function removeItem(i: number) {
@@ -1709,7 +1789,7 @@ function setEditorMode(value: unknown) {
 /** Switches to form mode and expands the given item for immediate editing. */
 function jumpToItem(item: ItemForm) {
   setEditorMode('form');
-  expandedKey.value = item._key;
+  void revealItem(form.items.indexOf(item));
 }
 
 /** Opens the batch-insert modal using the given item as the config template. */
@@ -2041,9 +2121,7 @@ async function handleSubmit() {
   }
   // Save the editor mode and the expanded item so they survive the reload.
   const prevMode = mode.value;
-  const expandedIndex = expandedKey.value
-    ? form.items.findIndex(item => item._key === expandedKey.value)
-    : -1;
+  const savedExpandedIndex = expandedIndex.value;
   try {
     const nextId = await saveAnnouncement();
     if (nextId == null) return;
@@ -2056,8 +2134,12 @@ async function handleSubmit() {
     // Restore the editor mode (and re-serialize text when applicable).
     setEditorMode(prevMode);
     // Items keep their order after reload, so re-expand the saved index.
-    if (expandedIndex >= 0 && form.items[expandedIndex]) {
-      expandedKey.value = form.items[expandedIndex]._key;
+    if (savedExpandedIndex >= 0 && form.items[savedExpandedIndex]) {
+      if (prevMode === 'form') {
+        await revealItem(savedExpandedIndex);
+      } else {
+        expandedKey.value = form.items[savedExpandedIndex]._key;
+      }
     }
   } catch (e: any) {
     showToast('保存失败', e.message, 'error');
