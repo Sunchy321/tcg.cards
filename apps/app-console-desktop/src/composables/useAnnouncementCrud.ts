@@ -46,10 +46,6 @@ export function useAnnouncementCrud(game: string) {
       return client[game].announcement.remove({ id });
     },
 
-    async project(announcementId: string): Promise<void> {
-      return client[game].announcement.project({ announcementId });
-    },
-
     async apply(dryRun: boolean): Promise<any> {
       return client[game].announcement.apply({ dryRun });
     },

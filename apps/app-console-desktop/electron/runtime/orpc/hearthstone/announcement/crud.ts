@@ -5,45 +5,13 @@ import { ORPCError, os } from '@orpc/server';
 import { z } from 'zod';
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
-import { Announcement, AnnouncementItem, Entity, Format as HearthstoneFormat } from '@tcg-cards/db/schema/local/hearthstone';
+import { Announcement, AnnouncementItem, Format as HearthstoneFormat } from '@tcg-cards/db/schema/local/hearthstone';
 
 import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
 import { replayConstructedAnnouncements } from '../../../lib/hearthstone/announcement/apply-constructed';
+import { readProjectionUpdates } from '../../../lib/hearthstone/announcement/projection';
 import { sortGlow } from '@tcg-cards/shared/hearthstone/glow';
 import { changeStatus, gameChangeType, group } from '@tcg-cards/model/hearthstone/schema/announcement';
-
-const FORMAT_KEYWORD_MAP: Record<string, string[]> = {
-  standard:    ['standard'],
-  wild:        ['wild'],
-  constructed: ['standard', 'wild'],
-  twist:       ['twist'],
-  mercenaries: ['mercenaries'],
-};
-
-function resolveFormats(format: string | null): string[] {
-  if (!format) return [];
-  return FORMAT_KEYWORD_MAP[format] ?? [format];
-}
-
-async function resolveCards(
-  type: string,
-  cardId: string | null,
-  setId: string | null,
-  relatedCards: string[],
-): Promise<string[]> {
-  const ids = new Set<string>();
-  if (cardId) ids.add(cardId);
-  // A set_change fans out to every card in the set so the card page can surface it.
-  if (type === 'set_change' && setId) {
-    const db = getLocalDb();
-    const rows = await db.select({ cardId: Entity.cardId }).from(Entity).where(eq(Entity.set, setId));
-    for (const row of rows) {
-      if (row.cardId) ids.add(row.cardId);
-    }
-  }
-  for (const id of relatedCards) ids.add(id);
-  return [...ids];
-}
 
 const list = os
   .route({
@@ -153,19 +121,20 @@ const create = os
   }))
   .output(z.any())
   .handler(async ({ input }) => {
-    const db = getLocalDb();
-    const result = await db.insert(Announcement).values({
-      source:        input.source, date:          input.date, name:          input.name,
-      version:       input.version, lastVersion:   input.lastVersion,
-      effectiveDate: input.effectiveDate ?? null, link:          input.link,
-    }).returning();
-    const row = result[0]!;
+    return getLocalDb().transaction(async db => {
+      const result = await db.insert(Announcement).values({
+        source:        input.source, date:          input.date, name:          input.name,
+        version:       input.version, lastVersion:   input.lastVersion,
+        effectiveDate: input.effectiveDate ?? null, link:          input.link,
+      }).returning();
+      const row = result[0]!;
 
-    if (input.items.length > 0) {
-      await db.insert(AnnouncementItem).values(input.items.map((item, i) => toItemRow(item, row.id, i)));
-    }
+      if (input.items.length > 0) {
+        await db.insert(AnnouncementItem).values(input.items.map((item, i) => toItemRow(item, row.id, i)));
+      }
 
-    return { ...row, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
+      return { ...row, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() };
+    });
   });
 
 const update = os
@@ -182,19 +151,23 @@ const update = os
   }))
   .output(z.void())
   .handler(async ({ input }) => {
-    const db = getLocalDb();
-    const { id, ...data } = input;
-    await db.update(Announcement).set({
-      source:        data.source, date:          data.date, name:          data.name,
-      version:       data.version, lastVersion:   data.lastVersion,
-      effectiveDate: data.effectiveDate ?? null, link:          data.link,
-    }).where(eq(Announcement.id, id));
+    return getLocalDb().transaction(async db => {
+      const { id, ...data } = input;
+      const [updated] = await db.update(Announcement).set({
+        source:        data.source, date:          data.date, name:          data.name,
+        version:       data.version, lastVersion:   data.lastVersion,
+        effectiveDate: data.effectiveDate ?? null, link:          data.link,
+      }).where(eq(Announcement.id, id)).returning({ id: Announcement.id });
+      if (!updated) {
+        throw new ORPCError('NOT_FOUND', { message: '公告已删除。' });
+      }
 
-    // Full replace: the form edits the complete item list and rows carry no user-facing identity.
-    await db.delete(AnnouncementItem).where(eq(AnnouncementItem.announcementId, id));
-    if (data.items.length > 0) {
-      await db.insert(AnnouncementItem).values(data.items.map((item, i) => toItemRow(item, id, i)));
-    }
+      // Full replace: the form edits the complete item list and rows carry no user-facing identity.
+      await db.delete(AnnouncementItem).where(eq(AnnouncementItem.announcementId, id));
+      if (data.items.length > 0) {
+        await db.insert(AnnouncementItem).values(data.items.map((item, i) => toItemRow(item, id, i)));
+      }
+    });
   });
 
 const remove = os
@@ -205,86 +178,75 @@ const remove = os
   .input(z.object({ id: z.uuid() }))
   .output(z.void())
   .handler(async ({ input }) => {
-    const db = getLocalDb();
-    await db.delete(AnnouncementItem).where(eq(AnnouncementItem.announcementId, input.id));
-    await db.delete(Announcement).where(eq(Announcement.id, input.id));
+    return getLocalDb().transaction(async db => {
+      // Match the save lock order so a concurrent edit cannot leave orphaned items.
+      await db.delete(Announcement).where(eq(Announcement.id, input.id));
+      await db.delete(AnnouncementItem).where(eq(AnnouncementItem.announcementId, input.id));
+    });
   });
 
-const projectItems = os
+const apply = os
   .route({
-    method:      'POST', description: 'Run projection on all items of an announcement',
-    tags:        ['Desktop', 'Hearthstone', 'Announcement'],
-  })
-  .input(z.object({ announcementId: z.uuid() }))
-  .output(z.void())
-  .handler(async ({ input }) => {
-    const db = getLocalDb();
-    const items = await db.select().from(AnnouncementItem).where(eq(AnnouncementItem.announcementId, input.announcementId));
-    for (const item of items) {
-      const cards = await resolveCards(item.type, item.cardId, item.setId, item.relatedCards);
-      await db.update(AnnouncementItem).set({
-        projection: {
-          formats: resolveFormats(item.format),
-          cards,
-        },
-      }).where(eq(AnnouncementItem.id, item.id));
-    }
-  });
-
-const applyConstructed = os
-  .route({
-    method:      'POST', description: 'Rebuild constructed formats from their announcement history',
+    method:      'POST', description: 'Rebuild announcement projections and constructed format state',
     tags:        ['Desktop', 'Hearthstone', 'Announcement'],
   })
   .input(z.object({ dryRun: z.boolean().optional() }))
   .output(z.object({ warnings: z.string().array(), formatCount: z.number().int(), dryRun: z.boolean() }))
   .handler(async ({ input }) => {
-    const db = getLocalDb();
-    const [formats, announcements, items] = await Promise.all([
-      db.select({ formatId: HearthstoneFormat.formatId }).from(HearthstoneFormat),
-      db.select().from(Announcement).orderBy(asc(Announcement.date), asc(Announcement.id)),
-      db.select().from(AnnouncementItem).orderBy(asc(AnnouncementItem.order), asc(AnnouncementItem.id)),
-    ]);
-    const itemsByAnnouncement = new Map<string, typeof items>();
-    for (const item of items) {
-      const announcementItems = itemsByAnnouncement.get(item.announcementId) ?? [];
-      announcementItems.push(item);
-      itemsByAnnouncement.set(item.announcementId, announcementItems);
-    }
+    return getLocalDb().transaction(async tx => {
+      const [formats, announcements, items] = await Promise.all([
+        tx.select({ formatId: HearthstoneFormat.formatId }).from(HearthstoneFormat),
+        tx.select().from(Announcement).orderBy(asc(Announcement.date), asc(Announcement.id)),
+        tx.select().from(AnnouncementItem).orderBy(asc(AnnouncementItem.order), asc(AnnouncementItem.id)),
+      ]);
+      const itemsByAnnouncement = new Map<string, typeof items>();
+      for (const item of items) {
+        const announcementItems = itemsByAnnouncement.get(item.announcementId) ?? [];
+        announcementItems.push(item);
+        itemsByAnnouncement.set(item.announcementId, announcementItems);
+      }
 
-    const result = replayConstructedAnnouncements({
-      formatIds:     formats.map(format => format.formatId),
-      announcements: announcements.map(announcement => ({
-        id:            announcement.id,
-        date:          announcement.date,
-        effectiveDate: announcement.effectiveDate,
-        items:         (itemsByAnnouncement.get(announcement.id) ?? []).map(item => ({
-          order:         item.order,
-          type:          item.type,
-          effectiveDate: item.effectiveDate,
-          format:        item.format,
-          status:        item.status,
-          score:         item.score,
-          group:         item.group,
-          cardId:        item.cardId,
-          setId:         item.setId,
+      const result = replayConstructedAnnouncements({
+        formatIds:     formats.map(format => format.formatId),
+        announcements: announcements.map(announcement => ({
+          id:            announcement.id,
+          date:          announcement.date,
+          effectiveDate: announcement.effectiveDate,
+          items:         (itemsByAnnouncement.get(announcement.id) ?? []).map(item => ({
+            order:         item.order,
+            type:          item.type,
+            effectiveDate: item.effectiveDate,
+            format:        item.format,
+            status:        item.status,
+            score:         item.score,
+            group:         item.group,
+            cardId:        item.cardId,
+            setId:         item.setId,
+          })),
         })),
-      })),
-      today: new Date().toISOString().slice(0, 10),
-    });
+        today: new Date().toISOString().slice(0, 10),
+      });
 
-    if (!input.dryRun) {
-      await db.transaction(async tx => {
+      if (!input.dryRun) {
+        const updates = await readProjectionUpdates(tx, items);
+        if (updates.length > 0) {
+          await tx.execute(sql`
+            update ${AnnouncementItem}
+            set projection = changes.projection, updated_at = now()
+            from jsonb_to_recordset(${JSON.stringify(updates)}::jsonb) as changes(id uuid, projection jsonb)
+            where ${AnnouncementItem.id} = changes.id
+          `);
+        }
         for (const format of result.formats) {
           await tx.update(HearthstoneFormat).set({
             sets:    format.sets,
             banlist: format.banlist,
           }).where(eq(HearthstoneFormat.formatId, format.formatId));
         }
-      });
-    }
+      }
 
-    return { warnings: result.warnings, formatCount: result.formats.length, dryRun: input.dryRun ?? false };
+      return { warnings: result.warnings, formatCount: result.formats.length, dryRun: input.dryRun ?? false };
+    }, { isolationLevel: 'repeatable read' });
   });
 
 export const announcementCrudRouter = {
@@ -293,6 +255,5 @@ export const announcementCrudRouter = {
   create,
   update,
   remove,
-  project: projectItems,
-  apply:   applyConstructed,
+  apply,
 };

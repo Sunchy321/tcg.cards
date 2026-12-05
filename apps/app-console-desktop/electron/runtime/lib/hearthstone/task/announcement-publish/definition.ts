@@ -11,6 +11,7 @@ import {
 } from '@tcg-cards/db/schema/remote/hearthstone';
 
 import { createDefinition } from '#task/definition';
+import { readProjectionUpdates } from '../../announcement/projection';
 import { getLocalDb } from '../../hsdata-local-db';
 import { requireHearthstonePublishTargetByIdentity } from '../../hsdata-publish-target';
 import { chunkValues } from '../../hsdata-publish';
@@ -59,8 +60,15 @@ export const announcementPublishTaskDefinition = createDefinition(announcementPu
     const { target, dryRun } = ctx;
     const localDb = getLocalDb();
 
-    const localAnnouncements = await localDb.select().from(LocalAnnouncement);
-    const localItems = await localDb.select().from(LocalAnnouncementItem);
+    const { localAnnouncements, localItems } = await localDb.transaction(async tx => {
+      const localAnnouncements = await tx.select().from(LocalAnnouncement);
+      const localItems = await tx.select().from(LocalAnnouncementItem);
+      const updates = await readProjectionUpdates(tx, localItems);
+      if (updates.length > 0) {
+        throw new Error('有公告变更尚未应用。请在公告编辑页点击「应用」后再发布。');
+      }
+      return { localAnnouncements, localItems };
+    }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 
     if (!dryRun) {
       const remoteDb = createDb(target.connectionString);
@@ -68,14 +76,16 @@ export const announcementPublishTaskDefinition = createDefinition(announcementPu
         // Full mirror: replace the remote tables with the local rows (ids are
         // preserved UUIDs, so existing site references stay valid). Inserts are
         // chunked so a large item set stays under the driver's parameter limit.
-        await remoteDb.delete(RemoteAnnouncementItem);
-        await remoteDb.delete(RemoteAnnouncement);
-        for (const chunk of chunkValues(localAnnouncements)) {
-          await remoteDb.insert(RemoteAnnouncement).values(chunk);
-        }
-        for (const chunk of chunkValues(localItems)) {
-          await remoteDb.insert(RemoteAnnouncementItem).values(chunk);
-        }
+        await remoteDb.transaction(async tx => {
+          await tx.delete(RemoteAnnouncementItem);
+          await tx.delete(RemoteAnnouncement);
+          for (const chunk of chunkValues(localAnnouncements)) {
+            await tx.insert(RemoteAnnouncement).values(chunk);
+          }
+          for (const chunk of chunkValues(localItems)) {
+            await tx.insert(RemoteAnnouncementItem).values(chunk);
+          }
+        });
       } finally {
         await remoteDb.$client.end({ timeout: 1 });
       }

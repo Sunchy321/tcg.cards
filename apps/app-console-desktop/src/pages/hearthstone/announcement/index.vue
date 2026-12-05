@@ -23,7 +23,6 @@
           <span class="text-sm text-slate-500">编辑公告</span>
           <div class="flex items-center gap-2">
             <UButton v-if="form.id" icon="i-lucide-play" label="应用" color="neutral" variant="ghost" size="sm" :loading="applying" @click="handleApply" />
-            <UButton v-if="form.id" icon="i-lucide-wand" label="投影" color="neutral" variant="ghost" size="sm" :loading="projecting" @click="handleProject" />
             <USelect v-model="renderLang" :items="renderLangOptions" class="w-28" />
             <UButton
               icon="i-lucide-database"
@@ -464,7 +463,6 @@ const selectedId = ref<string | null>(null);
 const route = useRoute();
 const isCreating = ref(false);
 const saving = ref(false);
-const projecting = ref(false);
 const applying = ref(false);
 const aiConfigured = ref(false);
 const crawling = ref(false);
@@ -2066,21 +2064,7 @@ async function handleSubmit() {
   }
 }
 
-async function handleProject() {
-  if (!form.id) return;
-  projecting.value = true;
-  try {
-    await crud.project(form.id);
-    showToast('投影完成', '', 'success');
-    await loadDetail(form.id);
-  } catch (e: any) {
-    showToast('投影失败', e.message, 'error');
-  } finally {
-    projecting.value = false;
-  }
-}
-
-/** Rebuilds constructed format facts from the saved announcements. */
+/** Applies all saved announcements to the timeline and constructed formats. */
 async function handleApply() {
   applying.value = true;
   try {
