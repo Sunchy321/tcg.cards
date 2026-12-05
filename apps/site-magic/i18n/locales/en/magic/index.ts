@@ -1198,10 +1198,12 @@ export default {
 
   ui: {
     format: {
-      banlist:  'Banlist',
-      set:      'Sets',
-      no_data:  'No data',
-      save_svg: 'Save SVG',
+      banlist:   'Banlist',
+      set:       'Sets',
+      no_data:   'No data',
+      save_svg:  'Save SVG',
+      birthday:  'Start date',
+      deathdate: 'End date',
 
       group: {
         ante:       'Ante',

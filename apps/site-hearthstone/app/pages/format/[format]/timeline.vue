@@ -1,93 +1,83 @@
 <template>
-  <div class="container mx-auto px-4 pt-2 pb-6">
+  <div class="pt-6">
+    <div v-if="!pending" class="mb-6 flex justify-end">
+      <UButton
+        :icon="layout === 'compact' ? 'lucide:layout-list' : 'lucide:layout-grid'"
+        :label="layout === 'compact' ? $t('hearthstone.announcement.layoutCompact') : $t('hearthstone.announcement.layoutFull')"
+        color="neutral"
+        variant="outline"
+        size="sm"
+        @click="cycleLayout"
+      />
+    </div>
+
     <div v-if="pending" class="flex justify-center py-12">
       <UIcon name="lucide:loader" class="text-2xl animate-spin" />
     </div>
 
-    <div v-else-if="items.length === 0">
-      <UCard>
-        <div class="mb-4 flex items-center justify-end">
-          <UButton
-            :icon="layout === 'compact' ? 'lucide:layout-list' : 'lucide:layout-grid'"
-            :label="layout === 'compact' ? $t('hearthstone.announcement.layoutCompact') : $t('hearthstone.announcement.layoutFull')"
-            color="neutral"
-            variant="soft"
-            size="sm"
-            @click="cycleLayout"
+    <UCard v-else-if="items.length === 0">
+      <div class="py-12 text-center text-gray-500">{{ $t('hearthstone.timeline.empty') }}</div>
+    </UCard>
+
+    <template v-else>
+      <UCard v-for="ann in announcementGroups" :key="ann.announcementId" class="mb-4">
+        <div class="mb-3 flex items-center gap-2">
+          <time v-if="ann.date" :datetime="ann.date" class="font-mono text-lg font-semibold">{{ ann.date }}</time>
+          <NuxtLink
+            :to="`/announcement/${ann.announcementId}`"
+            :aria-label="ann.name ?? $t('hearthstone.announcement.$self')"
+            :title="ann.name ?? undefined"
+            class="inline-flex items-center text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+          >
+            <UIcon name="lucide:link" class="block size-4" />
+          </NuxtLink>
+        </div>
+
+        <AnnouncementHeader
+          class="mb-3"
+          heading="h2"
+          :name="ann.name"
+          :source="ann.source"
+          :date="null"
+          :link="ann.link"
+        />
+
+        <div v-if="ann.ungrouped.length > 0" :class="gridClass">
+          <AnnouncementItemCell
+            v-for="(cell, ci) in ann.ungrouped"
+            :key="ci"
+            :entity="cell.entity"
+            :item="cell.item"
+            :layout="layout"
           />
         </div>
-        <div class="text-center py-12 text-gray-500">
-          {{ $t('hearthstone.timeline.empty') }}
-        </div>
-      </UCard>
-    </div>
 
-    <div v-else>
-      <UCard>
-        <div
-          v-for="(ann, ai) in announcementGroups"
-          :key="ann.announcementId"
-          class="mb-6"
-        >
-          <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
-            <AnnouncementHeader
-              :name="ann.name"
-              :source="ann.source"
-              :date="ann.date"
-              :link="ann.link"
-            />
-            <UButton
-              v-if="ai === 0"
-              :icon="layout === 'compact' ? 'lucide:layout-list' : 'lucide:layout-grid'"
-              :label="layout === 'compact' ? $t('hearthstone.announcement.layoutCompact') : $t('hearthstone.announcement.layoutFull')"
-              color="neutral"
-              variant="soft"
-              size="sm"
-              @click="cycleLayout"
-            />
+        <div v-for="g in ann.groups" :key="g.group" class="mt-4">
+          <div class="mb-2 flex items-center gap-2">
+            <button
+              class="flex items-center gap-1.5 text-base font-semibold hover:opacity-70"
+              @click="toggleGroup(g.group)"
+            >
+              {{ g.label }}
+              <UIcon
+                :name="collapsedGroups.has(g.group) ? 'lucide:chevron-right' : 'lucide:chevron-down'"
+                class="text-gray-400 dark:text-gray-500"
+              />
+            </button>
+            <UBadge color="neutral" variant="soft" size="sm">{{ g.cells.length }}</UBadge>
           </div>
-
-          <div v-if="ann.ungrouped.length > 0" :class="gridClass" class="mb-4">
+          <div v-if="!collapsedGroups.has(g.group)" :class="gridClass">
             <AnnouncementItemCell
-              v-for="(cell, ci) in ann.ungrouped"
+              v-for="(cell, ci) in g.cells"
               :key="ci"
               :entity="cell.entity"
               :item="cell.item"
               :layout="layout"
             />
           </div>
-
-          <div
-            v-for="g in ann.groups"
-            :key="g.group"
-            class="mt-4"
-          >
-            <div class="mb-2 flex items-center gap-2">
-              <button
-                class="flex items-center gap-1.5 text-base font-semibold hover:opacity-70"
-                @click="toggleGroup(g.group)"
-              >
-                {{ g.label }}
-                <UIcon
-                  :name="collapsedGroups.has(g.group) ? 'lucide:chevron-right' : 'lucide:chevron-down'"
-                  class="text-gray-400 dark:text-gray-500"
-                />
-              </button>
-              <UBadge color="neutral" variant="soft" size="sm">{{ g.cells.length }}</UBadge>
-            </div>
-            <div v-if="!collapsedGroups.has(g.group)" :class="gridClass">
-              <AnnouncementItemCell
-                v-for="(cell, ci) in g.cells"
-                :key="ci"
-                :entity="cell.entity"
-                :item="cell.item"
-                :layout="layout"
-              />
-            </div>
-          </div>
         </div>
       </UCard>
-    </div>
+    </template>
   </div>
 </template>
 
@@ -143,10 +133,11 @@ interface AnnouncementBlock {
 }
 
 definePageMeta({
-  layout: 'main',
-  params: [
+  layout:     'main',
+  titleParam: 'format',
+  params:     [
     { id: 'format', type: 'select' },
-    { id: 'view', type: 'switch', icon: 'lucide:clock' },
+    { id: 'view', type: 'switch', icon: 'lucide:chart-gantt' },
   ],
 });
 
@@ -160,17 +151,13 @@ const { setParams } = useParams();
 const { config: gameConfig, setConfig: setGameConfig } = useUserConfig<HearthstoneConfig>();
 
 const formatId = computed(() => route.params.format as string);
+const { displayName, formatLabel, ready } = useHearthstoneFormat(formatId);
 
 const { data: items, pending } = useAsyncData(`timeline-${formatId.value}`, () => {
   return $orpc.hearthstone.announcement.timeline({ format: formatId.value, lang: lang.value }) as Promise<TimelineItem[]>;
 }, { default: () => [], watch: [formatId, lang] });
 
 // ── Params ────────────────────────────────────────────────────────────────────
-
-const formatLabel = (format: string) => {
-  const key = `hearthstone.format.${format}`;
-  return te(key) ? t(key) : format;
-};
 
 const groupLabel = (group: string) => {
   const key = `hearthstone.group.${group}`;
@@ -268,8 +255,9 @@ function toggleGroup(group: string) {
 }
 
 const gridClass = computed(() => layout.value === 'compact'
-  ? 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2'
+  ? 'grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3'
   : 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,400px),1fr))] gap-3');
 
-useTitle(() => `${formatLabel(formatId.value)} · ${t('hearthstone.timeline.$self')}`);
+await ready;
+useTitle(() => displayName.value);
 </script>

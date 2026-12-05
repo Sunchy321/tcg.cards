@@ -781,10 +781,12 @@ export default {
 
   ui: {
     format: {
-      banlist:  '禁限表',
-      set:      '系列',
-      no_data:  '无数据',
-      save_svg: '保存 SVG',
+      banlist:   '禁限表',
+      set:       '系列',
+      no_data:   '无数据',
+      save_svg:  '保存 SVG',
+      birthday:  '开始日期',
+      deathdate: '结束日期',
 
       group: {
         ante:       '赌注牌',

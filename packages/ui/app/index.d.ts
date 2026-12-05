@@ -21,10 +21,12 @@ declare module 'nuxt/schema' {
 
 declare module '#app' {
   interface PageMeta {
-    titleType?: 'text' | 'input';
-    title?:     string;
-    params?:    { id: string, type: 'select' | 'switch', icon?: string }[];
-    actions?:   ActionDef[];
+    titleType?:  'text' | 'input';
+    title?:      string;
+    /** Keep the current title between pages that share this route parameter and its value. */
+    titleParam?: string;
+    params?:     { id: string, type: 'select' | 'switch', icon?: string }[];
+    actions?:    ActionDef[];
   }
 }
 

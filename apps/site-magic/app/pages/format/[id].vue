@@ -1,15 +1,16 @@
 <template>
   <div class="pt-6">
-    <!-- Title row -->
-    <div class="flex items-center gap-3 mb-6">
-      <h1 class="text-2xl font-bold text-white">
-        {{ $t('magic.format.' + format) }}
-      </h1>
-      <span v-if="birthAndDeath" class="text-white/70 text-sm">{{ birthAndDeath }}</span>
+    <div v-if="!showTimeline || data?.birthday || data?.deathdate" class="mb-6 flex flex-wrap items-center gap-3">
+      <div v-if="data?.birthday || data?.deathdate" class="flex flex-wrap gap-2 text-sm">
+        <span v-if="data?.birthday" class="rounded-md border border-accented bg-default px-2 py-1 text-default">
+          {{ $t('magic.ui.format.birthday') }} · <time :datetime="data.birthday">{{ data.birthday }}</time>
+        </span>
+        <span v-if="data?.deathdate" class="rounded-md border border-accented bg-default px-2 py-1 text-default">
+          {{ $t('magic.ui.format.deathdate') }} · <time :datetime="data.deathdate">{{ data.deathdate }}</time>
+        </span>
+      </div>
 
-      <div class="flex-1" />
-
-      <div v-if="!showTimeline" class="flex items-center gap-2 bg-white dark:bg-gray-900 rounded-lg px-2 py-1">
+      <div v-if="!showTimeline" class="ml-auto flex items-center gap-2 bg-white dark:bg-gray-900 rounded-lg px-2 py-1">
         <UButton icon="lucide:arrow-left-circle" variant="ghost" color="neutral" size="sm" @click="toPrevDate" />
         <input
           type="date"
@@ -289,11 +290,12 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 // ── Page setup ────────────────────────────────────────────────────────────────
 
 definePageMeta({
-  layout: 'main',
-  game:   'magic',
+  layout:     'main',
+  game:       'magic',
+  titleParam: 'id',
   // Static param definitions — dynamic state (items, value, onChange) is
   // registered at runtime via setParams() below.
-  params: [
+  params:     [
     { id: 'format', type: 'select' },
     { id: 'timeline', type: 'switch', icon: 'lucide:chart-gantt' },
   ],
@@ -438,15 +440,6 @@ watch(format, loadData, { immediate: true });
 const dateFrom = computed(() => data.value?.birthday ?? magicBirthday);
 
 const dateTo = computed(() => data.value?.deathdate ?? new Date().toISOString().split('T')[0] ?? '');
-
-const birthAndDeath = computed(() => {
-  if (data.value?.birthday != null) {
-    return data.value.deathdate != null
-      ? `${data.value.birthday} ~ ${data.value.deathdate}`
-      : `${data.value.birthday} ~`;
-  }
-  return '';
-});
 
 /** Timeline change nodes (sorted by date ascending) */
 const nodes = computed<TimelineNode[]>(() => {

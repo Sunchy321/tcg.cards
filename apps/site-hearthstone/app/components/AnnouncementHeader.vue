@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <h1 class="text-xl font-bold">{{ name }}</h1>
+      <component :is="heading ?? 'h1'" class="text-xl font-bold">{{ name }}</component>
       <span v-if="source" :class="sourceClass(source)">{{ sourceLabel(source) }}</span>
       <span v-if="date" class="text-sm text-gray-500 dark:text-gray-400">{{ date }}</span>
     </div>
@@ -29,10 +29,11 @@ interface HeaderLink {
 }
 
 defineProps<{
-  name:   string | null;
-  source: string | null;
-  date:   string | null;
-  link?:  HeaderLink[] | null;
+  name:     string | null;
+  source:   string | null;
+  date:     string | null;
+  link?:    HeaderLink[] | null;
+  heading?: 'h1' | 'h2';
 }>();
 
 const { t, te } = useI18n();
