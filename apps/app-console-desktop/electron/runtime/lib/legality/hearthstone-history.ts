@@ -33,6 +33,7 @@ type BattlegroundsReplayItem = {
   format:        string | null;
   status:        string | null;
   cardId:        string | null;
+  group?:        string | null;
   ruleId?:       string | null;
 };
 
@@ -41,6 +42,7 @@ type BattlegroundsReplayAnnouncement = {
   id:            string;
   date:          string;
   effectiveDate: string | null;
+  version?:      number | null;
   items:         BattlegroundsReplayItem[];
 };
 
@@ -67,6 +69,8 @@ export function replayBattlegroundsAnnouncements(input: {
   const cardSources: PoolAnnouncementSources = new Map();
   const enabledMechanics = new Set<string>();
   const warnings: string[] = [];
+  /** Cards each group's authored entries have touched, used by `#full` bulk resets. */
+  const groupMembers = new Map<string, Set<string>>();
   for (const { announcement, item, effectiveDate } of events) {
     if (item.type === 'rule_change') {
       const toggle = item.ruleId?.match(/^(.+):(on|off)$/);
@@ -74,6 +78,32 @@ export function replayBattlegroundsAnnouncements(input: {
         enabledMechanics.add(toggle[1]!);
       } else if (toggle?.[2] === 'off') {
         enabledMechanics.delete(toggle[1]!);
+        // Switching a mechanic off closes its content: every card its groups authored
+        // so far becomes unavailable until a later entry re-lists it.
+        for (const group of mechanicGroups(toggle[1]!)) {
+          for (const cardId of groupMembers.get(group) ?? []) {
+            statuses.set(cardId, 'unavailable');
+            cardSources.set(cardId, { id: announcement.id, effectiveDate, version: announcement.version ?? undefined });
+          }
+        }
+      }
+      continue;
+    }
+    if (item.status == null || !legality.safeParse(item.status).success) {
+      warnings.push(`公告“${announcement.date}”中卡牌 ${item.cardId} 的状态无法用于可用性计算。`);
+      continue;
+    }
+    if (item.cardId === '#full') {
+      // `#full` resets the whole group: every card the group's earlier entries touched
+      // takes the item's status, and later entries in the same announcement re-open
+      // whatever the new season keeps.
+      if (item.group == null || item.group.length === 0) {
+        warnings.push(`公告“${announcement.date}”的整组调整缺少分组，未应用。`);
+        continue;
+      }
+      for (const cardId of groupMembers.get(item.group) ?? []) {
+        statuses.set(cardId, item.status);
+        cardSources.set(cardId, { id: announcement.id, effectiveDate, version: announcement.version ?? undefined });
       }
       continue;
     }
@@ -81,13 +111,14 @@ export function replayBattlegroundsAnnouncements(input: {
       warnings.push(`公告“${announcement.date}”的战棋卡牌调整缺少有效卡牌，未应用。`);
       continue;
     }
-    if (item.status == null || !legality.safeParse(item.status).success) {
-      warnings.push(`公告“${announcement.date}”中卡牌 ${item.cardId} 的状态无法用于可用性计算。`);
-      continue;
-    }
     for (const cardId of input.equivalentCardIds?.get(item.cardId) ?? [item.cardId]) {
       statuses.set(cardId, item.status);
-      cardSources.set(cardId, { id: announcement.id, effectiveDate });
+      cardSources.set(cardId, { id: announcement.id, effectiveDate, version: announcement.version ?? undefined });
+      if (item.group != null && item.group.length > 0) {
+        const members = groupMembers.get(item.group) ?? new Set<string>();
+        members.add(cardId);
+        groupMembers.set(item.group, members);
+      }
     }
   }
 
@@ -97,6 +128,12 @@ export function replayBattlegroundsAnnouncements(input: {
     warnings,
     cardSources,
   };
+}
+
+/** Groups whose authored entries belong to a mechanic toggle key. */
+function mechanicGroups(mechanic: string): string[] {
+  // Announcement groups name their mechanic as `bg_<key>`; quest rewards use the bare key.
+  return [`bg_${mechanic}`, mechanic];
 }
 
 /** Reads the mechanic names referenced anywhere in a rule condition. */

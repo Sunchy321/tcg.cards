@@ -29,6 +29,12 @@ const fallbackWarning = z.strictObject({
   formatId:   z.string(),
   formatName: z.string(),
 });
+const fallbackCount = z.strictObject({
+  formatId:   z.string(),
+  formatName: z.string(),
+  type:       z.string(),
+  count:      z.number().int().nonnegative(),
+});
 const comparisonDifference = z.strictObject({
   cardId:         z.string(),
   cardName:       z.string(),
@@ -56,6 +62,7 @@ const output = z.strictObject({
   elapsedMs:                  z.number().int().nonnegative(),
   databaseCalls:              z.number().int().nonnegative(),
   fallbackWarnings:           z.array(fallbackWarning),
+  fallbackCounts:             z.array(fallbackCount),
   unusedMechanics:            z.array(z.string()).optional(),
   missingDerivationRelations: z.array(missingDerivationRelation).optional(),
   comparison,

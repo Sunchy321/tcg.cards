@@ -1281,6 +1281,7 @@ const formatOptions = [
 const GROUP_LABELS: Record<string, string> = {
   core_rotation:   '核心系列轮替',
   bg_hero:         '战棋英雄',
+  bg_hero_armor:   '战棋英雄护甲',
   bg_minion:       '战棋随从',
   bg_trinket:      '战棋饰品',
   bg_tavern_spell: '战棋酒馆法术',

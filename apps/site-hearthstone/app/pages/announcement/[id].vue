@@ -82,16 +82,36 @@
                     class="text-gray-400 dark:text-gray-500"
                   />
                 </button>
-                <UBadge color="neutral" variant="soft" size="sm">{{ g.cells.length }}</UBadge>
+                <UBadge color="neutral" variant="soft" size="sm">{{ g.cells.length + g.armorRows.length }}</UBadge>
               </div>
-              <div v-if="!collapsedGroups.has(g.group)" :class="gridClass">
-                <AnnouncementItemCell
-                  v-for="(cell, ci) in g.cells"
-                  :key="ci"
-                  :entity="cell.entity"
-                  :item="cell.item"
-                  :layout="layout"
-                />
+              <div v-if="!collapsedGroups.has(g.group)">
+                <div v-if="g.armorRows.length > 0" :class="gridClass">
+                  <div
+                    v-for="row in g.armorRows"
+                    :key="row.id"
+                    class="flex min-w-0 items-center justify-between gap-2 px-1 py-0.5"
+                  >
+                    <NuxtLink
+                      :to="`/card/${row.id}`"
+                      target="_blank"
+                      class="min-w-0 truncate text-sm font-medium hover:underline"
+                    >
+                      {{ row.name }}
+                    </NuxtLink>
+                    <span class="shrink-0 text-sm tabular-nums text-gray-500 dark:text-gray-400">
+                      {{ row.prev ?? '—' }} → <span class="font-medium text-gray-900 dark:text-gray-100">{{ row.curr ?? '—' }}</span>
+                    </span>
+                  </div>
+                </div>
+                <div v-else :class="gridClass">
+                  <AnnouncementItemCell
+                    v-for="(cell, ci) in g.cells"
+                    :key="ci"
+                    :entity="cell.entity"
+                    :item="cell.item"
+                    :layout="layout"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -129,6 +149,7 @@ interface AnnouncementDetailItem {
   relatedCardNames:  string[];
   relatedCardHashes: (string | null)[];
   images:            AnnouncementSide[];
+  delta:             { prev?: { armor?: number }, curr?: { armor?: number } } | null;
   cardName:          string | null;
   setName:           string | null;
 }
@@ -138,10 +159,18 @@ interface SectionCell {
   item:   AnnouncementDetailItem | null;
 }
 
+interface ArmorRow {
+  id:   string;
+  name: string;
+  prev: number | null;
+  curr: number | null;
+}
+
 interface GroupSection {
-  group: string;
-  label: string;
-  cells: SectionCell[];
+  group:     string;
+  label:     string;
+  cells:     SectionCell[];
+  armorRows: ArmorRow[];
 }
 
 interface FormatSection {
@@ -196,6 +225,20 @@ const groupLabel = (group: string) => {
   return te(key) ? t(key) : group;
 };
 
+const armorValue = (value: unknown): number | null => typeof value === 'number' ? value : null;
+
+function armorRowsOf(items: AnnouncementDetailItem[]): ArmorRow[] {
+  return items.flatMap((item): ArmorRow[] => {
+    const prev = armorValue(item.delta?.prev?.armor);
+    const curr = armorValue(item.delta?.curr?.armor);
+    if (prev == null && curr == null) {
+      return [];
+    }
+    const id = item.cardId ?? item.id;
+    return [{ id, name: item.cardName ?? id, prev, curr }];
+  });
+}
+
 function splitGroups(items: AnnouncementDetailItem[]): { ungrouped: AnnouncementDetailItem[], groups: GroupSection[] } {
   const ungrouped: AnnouncementDetailItem[] = [];
   const groups: GroupSection[] = [];
@@ -210,9 +253,18 @@ function splitGroups(items: AnnouncementDetailItem[]): { ungrouped: Announcement
     }
   }
   for (const [group, list] of byGroup) {
-    groups.push({ group, label: groupLabel(group), cells: buildUpdateCells(list) });
+    const armorRows = group === 'bg_hero_armor' ? armorRowsOf(list) : [];
+    groups.push({
+      group,
+      label: groupLabel(group),
+      cells: armorRows.length > 0 ? [] : buildUpdateCells(list),
+      armorRows,
+    });
   }
-  return { ungrouped, groups };
+  // Armor is secondary detail and always sits after the other Battlegrounds blocks.
+  const ordered = groups.filter(group => group.group !== 'bg_hero_armor');
+  ordered.push(...groups.filter(group => group.group === 'bg_hero_armor'));
+  return { ungrouped, groups: ordered };
 }
 
 const sections = computed<FormatSection[]>(() => {
@@ -242,7 +294,7 @@ const sections = computed<FormatSection[]>(() => {
       label: formatLabel(format),
       cells,
       groups,
-      total: cells.length + groups.reduce((n, g) => n + g.cells.length, 0),
+      total: cells.length + groups.reduce((n, g) => n + g.cells.length + g.armorRows.length, 0),
     });
   }
   return result;

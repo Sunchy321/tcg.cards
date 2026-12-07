@@ -7,9 +7,10 @@ import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { Announcement, AnnouncementItem, Format as HearthstoneFormat } from '@tcg-cards/db/schema/local/hearthstone';
 
-import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
-import { replayConstructedAnnouncements } from '../../../lib/hearthstone/announcement/apply-constructed';
+import { getLocalDb, type LocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { announcementFormatKeywords, replayConstructedAnnouncements } from '../../../lib/hearthstone/announcement/apply-constructed';
 import { readProjectionUpdates } from '../../../lib/hearthstone/announcement/projection';
+import { loadCardSetLookup } from '../../../lib/legality/hearthstone-card-sets';
 import { sortGlow } from '@tcg-cards/shared/hearthstone/glow';
 import { changeStatus, gameChangeType, group } from '@tcg-cards/model/hearthstone/schema/announcement';
 
@@ -107,6 +108,23 @@ function toItemRow(item: ItemInput, announcementId: string, order?: number) {
   };
 }
 
+/**
+ * Rejects item format strings that are neither a saved format id nor a known
+ * keyword, so a typo cannot silently remove the item from every pool.
+ */
+async function assertKnownItemFormats(items: ItemInput[]): Promise<void> {
+  const requested = [...new Set(items.flatMap(item => item.format == null ? [] : [item.format]))];
+  if (requested.length === 0) {
+    return;
+  }
+  const rows = await getLocalDb().select({ formatId: HearthstoneFormat.formatId }).from(HearthstoneFormat);
+  const known = new Set([...rows.map(row => row.formatId), ...announcementFormatKeywords]);
+  const unknown = requested.filter(format => !known.has(format));
+  if (unknown.length > 0) {
+    throw new ORPCError('BAD_REQUEST', { message: `无法识别的赛制：${unknown.join('、')}` });
+  }
+}
+
 const create = os
   .route({
     method:      'POST', description: 'Create a new announcement',
@@ -121,6 +139,7 @@ const create = os
   }))
   .output(z.any())
   .handler(async ({ input }) => {
+    await assertKnownItemFormats(input.items);
     return getLocalDb().transaction(async db => {
       const result = await db.insert(Announcement).values({
         source:        input.source, date:          input.date, name:          input.name,
@@ -151,6 +170,7 @@ const update = os
   }))
   .output(z.void())
   .handler(async ({ input }) => {
+    await assertKnownItemFormats(input.items);
     return getLocalDb().transaction(async db => {
       const { id, ...data } = input;
       const [updated] = await db.update(Announcement).set({
@@ -206,12 +226,18 @@ const apply = os
         itemsByAnnouncement.set(item.announcementId, announcementItems);
       }
 
+      const legalCardIds = [...new Set(items
+        .filter(item => item.type === 'card_change' && item.status === 'legal' && item.cardId != null)
+        .map(item => item.cardId!))];
+      const cardSetAt = await loadCardSetLookup(tx as unknown as LocalDb, legalCardIds);
       const result = replayConstructedAnnouncements({
         formatIds:     formats.map(format => format.formatId),
+        cardSetAt,
         announcements: announcements.map(announcement => ({
           id:            announcement.id,
           date:          announcement.date,
           effectiveDate: announcement.effectiveDate,
+          version:       announcement.version,
           items:         (itemsByAnnouncement.get(announcement.id) ?? []).map(item => ({
             order:         item.order,
             type:          item.type,

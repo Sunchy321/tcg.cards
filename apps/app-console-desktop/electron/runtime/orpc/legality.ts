@@ -25,10 +25,13 @@ import { assertUniqueRuleSlugs, defaultRuleSlug, RuleSlugValidationError } from 
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import { resolveCardNames } from '../lib/hearthstone/card-search';
 import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
-import type { HearthstoneEntityFact } from '../lib/legality/bulk';
+import type { HearthstoneCardFlags, HearthstoneEntityFact } from '../lib/legality/bulk';
 import { addPoolComparisonException, readPoolComparisonExceptions, removePoolComparisonException } from '../lib/legality/hearthstone-comparison';
 import { loadHearthstonePoolFacts, loadTrinketPoolMemberIds } from '../lib/legality/hearthstone-pool-facts';
 import { loadHearthstoneLegalityHistory, loadImportedHearthstonePatches } from '../lib/legality/hearthstone-history-data';
+import { loadMercenaryCardIds } from '../lib/legality/hearthstone-mercenaries';
+import { loadCoinSkinCardIds } from '../lib/legality/hearthstone-coins';
+import { loadBattlegroundsHeroSkinCardIds } from '../lib/legality/hearthstone-skins';
 import { loadHearthstoneDerivation, readDerivationRelations } from '../lib/legality/hearthstone-derivation-data';
 import { attachHearthstoneCoreFacts, loadHearthstoneCoreFacts, loadHearthstoneCoreVersions, readHearthstoneEntityFacts } from '../lib/legality/hearthstone-core-versions';
 import { latestImportedBuildNumber, unusedBattlegroundsMechanics } from '../lib/legality/hearthstone-history';
@@ -134,7 +137,12 @@ export type QueryTracking = { onQuery?: () => void };
 type CardFactSnapshot = { facts: Facts, hearthstoneEntities: HearthstoneEntityFact[] };
 
 /** Loads the same registered facts a future bulk run will pass to the calculator. */
-async function readFacts(game: Game, cardId: string, buildNumber?: number): Promise<CardFactSnapshot> {
+async function readFacts(
+  game: Game,
+  cardId: string,
+  buildNumber?: number,
+  flags: HearthstoneCardFlags = {},
+): Promise<CardFactSnapshot> {
   const db = getLocalDb();
   if (game === 'magic') {
     const cards = await db.select({ version: MagicCard.version, category: MagicCard.category, manaValue: MagicCard.manaValue })
@@ -192,7 +200,7 @@ async function readFacts(game: Game, cardId: string, buildNumber?: number): Prom
   }
   const entities = await readHearthstoneEntityFacts(db, [cardId]);
   return {
-    facts:               currentHearthstoneFacts(cardId, entities, buildNumber),
+    facts:               currentHearthstoneFacts(cardId, entities, buildNumber, flags),
     hearthstoneEntities: entities,
   };
 }
@@ -878,7 +886,25 @@ function createBaseLegalityRouter(game: Game) {
       const history = coreVersions != null
         ? await loadHearthstoneLegalityHistory(db, validatedConfig.formats, { equivalentCardIds: coreVersions })
         : null;
-      const factSnapshot = await readFacts(game, input.cardId, history?.latestImportedBuildNumber);
+      const mercenaryCardIds = history != null
+        && history.latestImportedBuildNumber != null
+        && validatedConfig.formats.includes('mercenaries')
+        ? await loadMercenaryCardIds(db, history.latestImportedBuildNumber)
+        : null;
+      const battlegroundsSkinIds = history?.latestImportedBuildNumber != null
+        ? await loadBattlegroundsHeroSkinCardIds(db, history.latestImportedBuildNumber)
+        : null;
+      const coinSkinIds = history?.latestImportedBuildNumber != null
+        ? await loadCoinSkinCardIds(db, history.latestImportedBuildNumber)
+        : null;
+      const mercenary = {
+        mercenaryCollectible:      mercenaryCardIds?.collectible.has(input.cardId) === true,
+        mercenarySkin:             mercenaryCardIds?.skins.has(input.cardId) === true,
+        mercenarySkillOrEquipment: mercenaryCardIds?.skillOrEquipment.has(input.cardId) === true,
+        battlegroundsSkin:         battlegroundsSkinIds?.has(input.cardId) === true,
+        coinSkin:                  coinSkinIds?.has(input.cardId) === true,
+      };
+      const factSnapshot = await readFacts(game, input.cardId, history?.latestImportedBuildNumber, mercenary);
       const facts = factSnapshot.facts;
       const usesPennyList = validatedConfig.rules.some(rule => !('kind' in rule) && conditionReferencesPennyList(rule.payload.condition));
       const pennySnapshot = game === 'magic' && usesPennyList && validatedConfig.formats.includes('penny')
@@ -894,7 +920,16 @@ function createBaseLegalityRouter(game: Game) {
         const [poolFactsByCard, coreFacts, derivation] = await Promise.all([
           loadHearthstonePoolFacts(db, [input.cardId], history.patchByFormat.battlegrounds ?? history.latestImportedBuildNumber),
           loadHearthstoneCoreFacts(db, coreVersions, history, undefined, undefined, [input.cardId]),
-          loadHearthstoneDerivation(db, validatedConfig, availableFormats, history, undefined, undefined, { versions: coreVersions }),
+          loadHearthstoneDerivation(db, validatedConfig, availableFormats, history, undefined, undefined, {
+            versions: coreVersions,
+            flags:    cardId => ({
+              mercenaryCollectible:      mercenaryCardIds?.collectible.has(cardId) === true,
+              mercenarySkin:             mercenaryCardIds?.skins.has(cardId) === true,
+              mercenarySkillOrEquipment: mercenaryCardIds?.skillOrEquipment.has(cardId) === true,
+              battlegroundsSkin:         battlegroundsSkinIds?.has(cardId) === true,
+              coinSkin:                  coinSkinIds?.has(cardId) === true,
+            }),
+          }),
         ]);
         const poolFacts = poolFactsByCard[input.cardId]!;
         const historicalFactsByFormat = hearthstoneFactsAtPatches(
@@ -902,6 +937,7 @@ function createBaseLegalityRouter(game: Game) {
           history.patchByFormat,
           history.formatFacts,
           factSnapshot.hearthstoneEntities,
+          mercenary,
         );
         const attachedFacts = attachHearthstoneCoreFacts(
           attachHearthstonePoolFacts(facts, historicalFactsByFormat, poolFacts),

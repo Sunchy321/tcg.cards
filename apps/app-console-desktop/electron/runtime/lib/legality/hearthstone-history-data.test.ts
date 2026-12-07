@@ -38,6 +38,66 @@ test('replays only effective Battlegrounds mechanic toggles in announcement orde
   expect(result.banlist).toEqual([]);
 });
 
+test('switching a mechanic off closes the content its groups listed', () => {
+  const result = replayBattlegroundsAnnouncements({
+    today:         '2026-12-02',
+    announcements: [{
+      id:            'announcement-a',
+      date:          '2026-04-13',
+      effectiveDate: '2026-04-14',
+      items:         [
+        { order: 0, type: 'rule_change', effectiveDate: null, format: 'battlegrounds', status: null, cardId: null, ruleId: 'trinket:on' },
+        { order: 1, type: 'card_change', effectiveDate: null, format: 'battlegrounds', status: 'legal', cardId: 'BG_TRINKET_A', group: 'bg_trinket' },
+        { order: 2, type: 'card_change', effectiveDate: null, format: 'battlegrounds', status: 'legal', cardId: 'BG_MINION_A', group: 'bg_minion' },
+      ],
+    }, {
+      id:            'announcement-b',
+      date:          '2026-11-23',
+      effectiveDate: '2026-12-01',
+      items:         [
+        { order: 0, type: 'rule_change', effectiveDate: null, format: 'battlegrounds', status: null, cardId: null, ruleId: 'trinket:off' },
+      ],
+    }],
+  });
+
+  expect(result.enabledMechanics).toEqual(new Set());
+  expect(result.banlist).toEqual([
+    { cardId: 'BG_MINION_A', status: 'legal' },
+    { cardId: 'BG_TRINKET_A', status: 'unavailable' },
+  ]);
+});
+
+test('a #full entry closes every card its group listed earlier, then later entries re-open', () => {
+  const result = replayBattlegroundsAnnouncements({
+    today:         '2026-12-02',
+    announcements: [{
+      id:            'announcement-a',
+      date:          '2026-08-03',
+      effectiveDate: '2026-08-04',
+      items:         [
+        { order: 0, type: 'card_change', effectiveDate: null, format: 'battlegrounds', status: 'legal', cardId: 'BG_ANOMALY_A', group: 'bg_anomaly' },
+        { order: 1, type: 'card_change', effectiveDate: null, format: 'battlegrounds', status: 'legal', cardId: 'BG_ANOMALY_B', group: 'bg_anomaly' },
+        { order: 2, type: 'card_change', effectiveDate: null, format: 'battlegrounds', status: 'legal', cardId: 'BG_MINION_A', group: 'bg_minion' },
+      ],
+    }, {
+      id:            'announcement-b',
+      date:          '2026-09-01',
+      effectiveDate: '2026-09-01',
+      items:         [
+        { order: 0, type: 'card_change', effectiveDate: null, format: 'battlegrounds', status: 'unavailable', cardId: '#full', group: 'bg_anomaly' },
+        { order: 1, type: 'card_change', effectiveDate: null, format: 'battlegrounds', status: 'legal', cardId: 'BG_ANOMALY_A', group: 'bg_anomaly' },
+      ],
+    }],
+  });
+
+  expect(result.banlist).toEqual([
+    { cardId: 'BG_ANOMALY_A', status: 'legal' },
+    { cardId: 'BG_ANOMALY_B', status: 'unavailable' },
+    { cardId: 'BG_MINION_A', status: 'legal' },
+  ]);
+  expect(result.warnings).toEqual([]);
+});
+
 test('configured rules use automatic trinket membership and manual anomaly membership in preview and batch', () => {
   const poolId = '00000000-0000-4000-8000-000000000010';
   const config: Config = {

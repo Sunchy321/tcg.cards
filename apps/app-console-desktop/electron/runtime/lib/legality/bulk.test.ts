@@ -43,6 +43,7 @@ describe('batch legality calculation', () => {
       cardChanges:      [{ cardId: 'card-a', version: '', legalities: { standard: 'banned' } }],
       printChanges:     [],
       fallbackWarnings: [],
+      fallbackCounts:   [],
       comparison:       { covered: 0, missing: 1, same: 0, explained: [], unresolved: [] },
     });
   });
@@ -332,6 +333,33 @@ describe('batch legality calculation', () => {
       formatName: 'Standard',
     }]);
     expect(result.comparison).toEqual({ covered: 0, missing: 0, same: 0, explained: [], unresolved: [] });
+  });
+
+  test('aggregates unmatched uncollectible cards by format and type', () => {
+    const result = computeLegalityBatch({
+      game:        'hearthstone',
+      config:      { formats: ['standard'], overallRules: [], rules: [] },
+      availableFormats,
+      formatNames,
+      formatFacts: {},
+      cards:       [
+        { cardId: 'token-a', version: '', name: 'Token A', legalities: {}, facts: { collectible: false, type: 'minion' }, prints: [] },
+        { cardId: 'token-b', version: '', name: 'Token B', legalities: {}, facts: { collectible: false, type: 'minion' }, prints: [] },
+        { cardId: 'token-c', version: '', name: 'Token C', legalities: {}, facts: { collectible: false, type: 'spell' }, prints: [] },
+        { cardId: 'playable', version: '', name: 'Playable', legalities: {}, facts: { collectible: true, type: 'minion' }, prints: [] },
+      ],
+    });
+
+    expect(result.fallbackWarnings).toEqual([{
+      cardId:     'playable',
+      cardName:   'Playable',
+      formatId:   'standard',
+      formatName: 'Standard',
+    }]);
+    expect(result.fallbackCounts).toEqual([
+      { formatId: 'standard', formatName: 'Standard', type: 'minion', count: 2 },
+      { formatId: 'standard', formatName: 'Standard', type: 'spell', count: 1 },
+    ]);
   });
 
   test('does not return unchanged card or print values on a repeated run', () => {

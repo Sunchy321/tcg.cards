@@ -51,6 +51,11 @@ export const battlegroundsMechanics = [
   { value: 'trinket', label: '饰品' },
   { value: 'anomaly', label: '畸变' },
   { value: 'dark-gift', label: '黑暗之赐' },
+  { value: 'buddy', label: '伙伴' },
+  { value: 'timewarped', label: '时空扭曲' },
+  { value: 'quest', label: '任务' },
+  { value: 'darkmoon-prize', label: '暗月奖品' },
+  { value: 'armor', label: '护甲' },
 ] as const;
 
 /** Allowed statuses and the fallback status per change type (see game-change). */
@@ -87,6 +92,7 @@ export const group = z.enum([
   'bg_buddy',
   'bg_timewarped',
   'bg_dm_prize',
+  'bg_hero_armor',
   'quest',
   'c_thun',
   'hero',

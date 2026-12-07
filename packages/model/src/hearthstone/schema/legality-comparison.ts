@@ -18,6 +18,7 @@ export const poolAnnouncementSource = z.strictObject({
   id:            z.string(),
   effectiveDate: z.string(),
   name:          z.string().optional(),
+  version:       z.number().int().nullable().optional(),
 });
 
 /** One difference between the client's direct pool and the computed state. */

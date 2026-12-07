@@ -10,7 +10,8 @@ import {
 import type { PoolAnnouncementSources } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
-import { replayConstructedAnnouncements } from '../hearthstone/announcement/apply-constructed';
+import { constructedFormats, replayConstructedAnnouncements } from '../hearthstone/announcement/apply-constructed';
+import { loadCardSetLookup } from './hearthstone-card-sets';
 import { hearthstoneFormatFacts } from './bulk';
 import {
   latestImportedBuildNumber,
@@ -88,13 +89,30 @@ export async function loadHearthstoneLegalityHistory(
   const replayCutoffs = Object.fromEntries(formats.flatMap(format =>
     format.deathdate != null && format.deathdate <= today ? [[format.formatId, format.deathdate]] : [],
   ));
+  const needsCardSets = selectedFormatIds.some(formatId => (constructedFormats as readonly string[]).includes(formatId));
+  const legalCardIds = new Set<string>();
+  if (needsCardSets) {
+    for (const item of items) {
+      if (item.type !== 'card_change' || item.status !== 'legal' || item.cardId == null) {
+        continue;
+      }
+      for (const cardId of equivalentCardIds?.get(item.cardId) ?? [item.cardId]) {
+        legalCardIds.add(cardId);
+      }
+    }
+  }
+  const cardSetAt = needsCardSets
+    ? await loadCardSetLookup(database, [...legalCardIds], () => tracking?.onQuery?.())
+    : undefined;
   const replay = replayConstructedAnnouncements({
     equivalentCardIds,
+    cardSetAt,
     formatIds:     formats.map(format => format.formatId),
     announcements: announcements.map(announcement => ({
       id:            announcement.id,
       date:          announcement.date,
       effectiveDate: announcement.effectiveDate,
+      version:       announcement.version,
       items:         (itemsByAnnouncement.get(announcement.id) ?? []).map(item => ({
         order:         item.order,
         type:          item.type,
@@ -123,6 +141,7 @@ export async function loadHearthstoneLegalityHistory(
       id:            announcement.id,
       date:          announcement.date,
       effectiveDate: announcement.effectiveDate,
+      version:       announcement.version,
       items:         (itemsByAnnouncement.get(announcement.id) ?? []).map(item => ({
         order:         item.order,
         type:          item.type,
@@ -130,6 +149,7 @@ export async function loadHearthstoneLegalityHistory(
         format:        item.format,
         status:        item.status,
         cardId:        item.cardId,
+        group:         item.group,
         ruleId:        item.ruleId,
       })),
     })),

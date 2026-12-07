@@ -105,13 +105,23 @@ export function appendHearthstoneComparison(target: PoolComparisonReport, page: 
   target.unresolved.push(...page.unresolved);
 }
 
+/** Statuses that intentionally differ from "the client lists this card in the pool". */
+const restrictedStatuses = new Set(['banned', 'banned_in_card_pool', 'banned_in_deck', 'minor', 'cosmetic', 'score']);
+
+/** Reads the replayed status, its source, and whether the card's mechanic is currently enabled. */
+export type PoolDiffResolution = {
+  status?: string;
+  source?: PoolAnnouncementSource;
+  active?: boolean;
+};
+
 /** Compares direct entry and keeps the computed status on every difference. */
 export function compareHearthstonePool(
   card: BatchCard,
   legalities: LegalitiesValue,
   formats: { formatId: ComparisonFormat, formatName: string }[],
   exceptions: ReadonlySet<string>,
-  explain: (format: ComparisonFormat, clientInPool: boolean) => PoolAnnouncementSource | undefined,
+  resolve: (format: ComparisonFormat, clientInPool: boolean) => PoolDiffResolution,
 ): PoolComparisonReport {
   const report = emptyHearthstoneComparison();
   for (const { formatId, formatName } of formats) {
@@ -125,15 +135,20 @@ export function compareHearthstonePool(
       report.missing++;
       continue;
     }
-    if (clientInPool === (computed.data === 'legal')) {
+    const resolution = resolve(formatId, clientInPool);
+    // A mechanic that is switched off makes its content unobtainable, so a stale
+    // client pool marker must not be read as "the client expects this card to be legal".
+    const expectedInPool = resolution.active === false ? false : clientInPool;
+    if (expectedInPool === (computed.data === 'legal')) {
       report.same++;
       continue;
     }
 
     const difference = { cardId: card.cardId, cardName: card.name, formatId, formatName, computedStatus: computed.data, clientInPool };
-    const announcement = explain(formatId, clientInPool);
-    if (announcement) {
-      report.explained.push({ ...difference, announcement });
+    // An announcement explains a difference only when it carries a restriction
+    // status; a plain pool status that contradicts the client stays unresolved.
+    if (resolution.source != null && resolution.status != null && restrictedStatuses.has(resolution.status)) {
+      report.explained.push({ ...difference, announcement: resolution.source });
     } else if (exceptions.has(poolComparisonExceptionKey(difference))) {
       report.explained.push(difference);
     } else {

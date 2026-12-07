@@ -42,10 +42,10 @@ test('locates the effective announcements for the eleven marked heroes in local 
     cards:                          groups.slice(0, -1).flatMap(group => group.ids.map(id => card(id, { battlegrounds: true }))),
   };
   const result = computeLegalityBatch(input);
-  expect(result.hearthstoneComparison?.explained).toHaveLength(11);
-  expect(result.hearthstoneComparison?.explained.find(item => item.cardId === 'BG24_HERO_100')?.announcement)
-    .toEqual({ id: '29.2', effectiveDate: '2024-04-11' });
-  expect(result.hearthstoneComparison?.unresolved).toHaveLength(0);
+  // A pool-status announcement that says "unavailable" while the client still lists
+  // the hero in the pool is a mismatch, not an explanation.
+  expect(result.hearthstoneComparison?.unresolved).toHaveLength(3);
+  expect(result.hearthstoneComparison?.explained).toHaveLength(8);
   expect(result.cardChanges.find(item => item.cardId === 'BG33_HERO_001')?.legalities).toEqual({ battlegrounds: 'banned' });
 
   const reordered = computeLegalityBatch({ ...input, config: { ...config, rules: [fallbackRule, announcementRule] } });
@@ -57,6 +57,48 @@ test('locates the effective announcements for the eleven marked heroes in local 
   });
   expect(redundant.hearthstoneComparison?.explained).toHaveLength(0);
   expect(redundant.hearthstoneComparison?.unresolved).toHaveLength(11);
+});
+
+test('explains only restriction statuses and ignores markers of a switched-off mechanic', () => {
+  const config: Config = { formats: ['battlegrounds'], overallRules: [], rules: [announcementRule, fallbackRule] };
+  const base = {
+    game:                           'hearthstone' as const,
+    config,
+    availableFormats:               config.formats,
+    formatNames:                    {},
+    hearthstoneAnnouncementSources: {},
+  };
+
+  const unavailable = computeLegalityBatch({
+    ...base,
+    formatFacts: { formatBanlist: { battlegrounds: { BG_A: 'unavailable' } } },
+    cards:       [card('BG_A', { battlegrounds: true })],
+  });
+  expect(unavailable.hearthstoneComparison?.unresolved).toHaveLength(1);
+
+  const banned = computeLegalityBatch({
+    ...base,
+    formatFacts:                    { formatBanlist: { battlegrounds: { BG_B: 'banned' } } },
+    hearthstoneAnnouncementSources: { battlegrounds: new Map([['BG_B', { id: 'ban', effectiveDate: '2026-08-01' }]]) },
+    cards:                          [card('BG_B', { battlegrounds: true })],
+  });
+  expect(banned.hearthstoneComparison?.explained).toHaveLength(1);
+  expect(banned.hearthstoneComparison?.unresolved).toHaveLength(0);
+
+  const trinket = { ...card('BG_T', { battlegrounds: true }), facts: { type: 'trinket' } };
+  const switchedOff = computeLegalityBatch({
+    ...base,
+    formatFacts: { formatBanlist: { battlegrounds: { BG_T: 'unavailable' } }, enabledMechanics: new Set<string>() },
+    cards:       [trinket],
+  });
+  expect(switchedOff.hearthstoneComparison?.same).toBe(1);
+
+  const switchedOn = computeLegalityBatch({
+    ...base,
+    formatFacts: { formatBanlist: { battlegrounds: { BG_T: 'unavailable' } }, enabledMechanics: new Set(['trinket']) },
+    cards:       [trinket],
+  });
+  expect(switchedOn.hearthstoneComparison?.unresolved).toHaveLength(1);
 });
 
 test('uses Classic terminal entities and distinguishes all four report outcomes', () => {
@@ -134,7 +176,7 @@ test('compares explicit applicable client markers and only treats legal as direc
     card('minion', { battlegrounds: false }),
     'minor',
     [{ formatId: 'battlegrounds', formatName: 'Battlegrounds' }],
-    new Set(), () => undefined,
+    new Set(), () => ({}),
   );
   expect(report.same).toBe(1);
 });

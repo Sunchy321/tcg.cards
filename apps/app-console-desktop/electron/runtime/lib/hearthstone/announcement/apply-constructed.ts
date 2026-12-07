@@ -2,10 +2,15 @@ import { legality } from '@tcg-cards/model/hearthstone/schema/legality';
 import type { PoolAnnouncementSources } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import type { Legality } from '@tcg-cards/model/hearthstone/schema/legality';
 
-/** Constructed Hearthstone formats whose pools are rebuilt from announcements. */
-export const constructedFormats = ['classic', 'standard', 'twist', 'wild'] as const;
+/**
+ * Hearthstone formats whose series pools and card overrides are rebuilt from
+ * announcements. Arena and Duel use the same set and card changes as the
+ * constructed formats; only Battlegrounds has its own replay.
+ */
+export const constructedFormats = ['arena', 'classic', 'duel', 'standard', 'twist', 'wild'] as const;
 
 const constructedFormatSet = new Set<string>(constructedFormats);
+
 const formatKeywords: Readonly<Record<string, readonly string[]>> = {
   constructed: ['standard', 'wild'],
   standard:    ['standard'],
@@ -13,6 +18,9 @@ const formatKeywords: Readonly<Record<string, readonly string[]>> = {
   twist:       ['twist'],
   classic:     ['classic'],
 };
+
+/** Format keywords accepted in announcement items in addition to saved format ids. */
+export const announcementFormatKeywords = Object.keys(formatKeywords);
 
 /** One authored announcement item used to rebuild constructed pool facts. */
 export type ConstructedReplayItem = {
@@ -32,6 +40,7 @@ export type ConstructedReplayAnnouncement = {
   id:            string;
   date:          string;
   effectiveDate: string | null;
+  version?:      number | null;
   items:         ConstructedReplayItem[];
 };
 
@@ -42,6 +51,8 @@ export type ConstructedReplayInput = {
   announcements:      ConstructedReplayAnnouncement[];
   today:              string;
   formatCutoffs?:     Record<string, string>;
+  /** Resolves the set a card belonged to on a date, used to expire legal overrides. */
+  cardSetAt?:         (cardId: string, date: string) => string | undefined;
 };
 
 /** One replayed per-card status preserved for the shared legality rules. */
@@ -95,6 +106,7 @@ function resolveConstructedTargets(format: string | null, availableFormats: Read
 /** Rebuilds constructed series pools and card overrides from the announcement history. */
 export function replayConstructedAnnouncements(input: ConstructedReplayInput): ConstructedReplayResult {
   const availableFormats = new Set(input.formatIds.filter(formatId => constructedFormatSet.has(formatId)));
+  const knownFormats = new Set([...input.formatIds, ...announcementFormatKeywords]);
   const formats = [...availableFormats].sort();
   const states = new Map<string, FormatState>(formats.map(formatId => [formatId, {
     sets:        new Set<string>(),
@@ -103,10 +115,16 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
   }] as const));
   const warnings: string[] = [];
   const events: ReplayEvent[] = [];
+  const pooledSets = new Map<string, Set<string>>(formats.map(formatId => [formatId, new Set<string>()]));
 
   for (const announcement of input.announcements) {
     for (const item of announcement.items) {
       if (item.type !== 'set_change' && item.type !== 'card_change') {
+        continue;
+      }
+
+      if (item.format != null && !knownFormats.has(item.format)) {
+        warnings.push(`公告“${announcement.date}”的赛制“${item.format}”无法识别，未应用。`);
         continue;
       }
 
@@ -135,12 +153,18 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
     }
 
     if (item.type === 'set_change') {
+      // A season reset drops the whole series pool before its additions apply.
+      if (item.setId === '#full') {
+        state.sets.clear();
+        continue;
+      }
       if (item.setId == null) {
         warnings.push(`公告“${announcement.date}”的系列调整缺少系列，未应用。`);
         continue;
       }
       if (item.status === 'legal' || item.status === 'extend') {
         state.sets.add(item.setId);
+        pooledSets.get(formatId)!.add(item.setId);
       } else if (item.status === 'unavailable') {
         state.sets.delete(item.setId);
       } else {
@@ -165,8 +189,33 @@ export function replayConstructedAnnouncements(input: ConstructedReplayInput): C
         state.cardSources.delete(cardId);
         continue;
       }
-      state.cardSources.set(cardId, { id: announcement.id, effectiveDate });
+      state.cardSources.set(cardId, { id: announcement.id, effectiveDate, version: announcement.version ?? undefined });
       state.banlist.set(cardId, { cardId, status: status.data, score: item.score, date: effectiveDate, group: item.group });
+    }
+  }
+
+  // A per-card legal override cannot outlive the pool membership of the set it
+  // was tied to, nor of the card's current set. Sets that never entered the
+  // format (promo, legacy, brawl, and other mixed containers) keep per-card
+  // entries because cards there are managed one by one.
+  if (input.cardSetAt != null) {
+    for (const [formatId, state] of states) {
+      const pooled = pooledSets.get(formatId)!;
+      for (const [cardId, entry] of state.banlist) {
+        if (entry.status !== 'legal') {
+          continue;
+        }
+        const entrySet = input.cardSetAt(cardId, entry.date);
+        if (entrySet == null || !pooled.has(entrySet)) {
+          continue;
+        }
+        const currentSet = input.cardSetAt(cardId, input.today);
+        const currentMissing = currentSet != null && pooled.has(currentSet) && !state.sets.has(currentSet);
+        if (!state.sets.has(entrySet) || currentMissing) {
+          state.banlist.delete(cardId);
+          state.cardSources.delete(cardId);
+        }
+      }
     }
   }
 

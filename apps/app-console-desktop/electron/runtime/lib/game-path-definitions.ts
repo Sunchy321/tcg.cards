@@ -20,6 +20,7 @@ registerGamePaths('magic', {
 registerGamePaths('hearthstone', {
   data: [
     { name: 'hsdata', label: 'hsdata' },
+    { name: 'unpack', label: 'unpack' },
   ],
   image: [
     { name: 'card', label: '卡图' },

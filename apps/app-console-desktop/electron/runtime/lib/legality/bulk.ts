@@ -55,12 +55,21 @@ export type FallbackWarning = {
   formatName: string;
 };
 
+/** Fallback matches for uncollectible cards, grouped instead of listed per card. */
+export type FallbackCount = {
+  formatId:   string;
+  formatName: string;
+  type:       string;
+  count:      number;
+};
+
 /** Observable result for one database batch. */
 export type BatchCalculation = {
   processedCards:         number;
   cardChanges:            CardLegalityChange[];
   printChanges:           PrintLegalityChange[];
   fallbackWarnings:       FallbackWarning[];
+  fallbackCounts:         FallbackCount[];
   comparison:             ComparisonReport;
   hearthstoneComparison?: PoolComparisonReport;
 };
@@ -80,16 +89,35 @@ export type HearthstoneEntityFact = {
   releaseDate:  string | null;
 };
 
+/** Card facts that come from the unpacked client tables rather than an entity row. */
+export type HearthstoneCardFlags = {
+  mercenaryCollectible?:      boolean;
+  mercenarySkin?:             boolean;
+  mercenarySkillOrEquipment?: boolean;
+  battlegroundsSkin?:         boolean;
+  coinSkin?:                  boolean;
+};
+
 /** Builds the current rule facts from the latest finished import and recorded versions. */
-export function currentHearthstoneFacts(cardId: string, rows: HearthstoneEntityFact[], buildNumber?: number): Facts {
+export function currentHearthstoneFacts(
+  cardId: string,
+  rows: HearthstoneEntityFact[],
+  buildNumber?: number,
+  flags: HearthstoneCardFlags = {},
+): Facts {
   const current = buildNumber == null ? undefined : rows.find(row => row.version.includes(buildNumber));
   return {
     card: {
-      id:           cardId,
-      set:          current?.set ?? null,
-      type:         current?.type ?? null,
-      inBobsTavern: current?.inBobsTavern ?? false,
-      collectible:  current?.collectible ?? false,
+      id:                        cardId,
+      set:                       current?.set ?? null,
+      type:                      current?.type ?? null,
+      inBobsTavern:              current?.inBobsTavern ?? false,
+      collectible:               current?.collectible ?? false,
+      mercenaryCollectible:      flags.mercenaryCollectible === true,
+      mercenarySkin:             flags.mercenarySkin === true,
+      mercenarySkillOrEquipment: flags.mercenarySkillOrEquipment === true,
+      battlegroundsSkin:         flags.battlegroundsSkin === true,
+      coinSkin:                  flags.coinSkin === true,
     },
     prints: rows.map(row => ({ set: row.set, rarity: row.rarity, releaseDate: row.releaseDate })),
   };
@@ -101,6 +129,7 @@ export function hearthstoneFactsAtPatches(
   buildNumbers: Record<string, number>,
   formatFacts: FormatFacts,
   entities: HearthstoneEntityFact[],
+  flags: HearthstoneCardFlags = {},
 ): Record<string, Facts> {
   return Object.fromEntries(Object.entries(buildNumbers).map(([formatId, buildNumber]) => {
     const rows = entities.filter(entity => entity.cardId === cardId && entity.version.includes(buildNumber));
@@ -108,11 +137,16 @@ export function hearthstoneFactsAtPatches(
     return [formatId, {
       ...formatFacts,
       card: {
-        id:           cardId,
-        set:          entity?.set ?? null,
-        type:         entity?.type ?? null,
-        inBobsTavern: entity?.inBobsTavern ?? false,
-        collectible:  entity?.collectible ?? false,
+        id:                        cardId,
+        set:                       entity?.set ?? null,
+        type:                      entity?.type ?? null,
+        inBobsTavern:              entity?.inBobsTavern ?? false,
+        mercenaryCollectible:      flags.mercenaryCollectible === true,
+        mercenarySkin:             flags.mercenarySkin === true,
+        mercenarySkillOrEquipment: flags.mercenarySkillOrEquipment === true,
+        battlegroundsSkin:         flags.battlegroundsSkin === true,
+        coinSkin:                  flags.coinSkin === true,
+        collectible:               entity?.collectible ?? false,
       },
       prints:           rows.map(row => ({ set: row.set, rarity: row.rarity, releaseDate: row.releaseDate })),
       formatCardExists: { [formatId]: entity != null },
@@ -244,9 +278,11 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
       cardChanges:           [],
       printChanges:          [],
       fallbackWarnings:      [],
+      fallbackCounts:        [],
       comparison:            emptyComparisonReport(),
       hearthstoneComparison: hearthstoneFormats.length > 0 ? emptyHearthstoneComparison() : undefined,
     };
+    const fallbackCounts = new Map<string, FallbackCount>();
 
     for (const card of cards) {
       const facts: Facts = {
@@ -255,6 +291,11 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         prints:                card.prints.map(print => print.facts),
         classificationPoolIds: card.classificationPoolIds,
         cardVariants:          card.cardVariants,
+      };
+      /** Resolves the exact card facts used for the selected format and patch. */
+      const factsForFormat = (format: string): Facts => {
+        const formatFacts = card.formatFactsByFormat?.[format];
+        return formatFacts == null ? facts : { ...input.formatFacts, ...formatFacts };
       };
       let legalities: LegalitiesValue;
       let printLegalities: PrintLegalities[] = [];
@@ -265,11 +306,6 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         printLegalities = computed.printLegalities;
         fallbackFormats = computed.fallbackFormats;
       } else {
-        /** Resolves the exact card facts used for the selected format and patch. */
-        const factsForFormat = (format: string): Facts => {
-          const formatFacts = card.formatFactsByFormat?.[format];
-          return formatFacts == null ? facts : { ...input.formatFacts, ...formatFacts };
-        };
         const computed = calculator.computeCard(card.cardId, facts, factsForFormat);
         legalities = computed.legalities;
         fallbackFormats = computed.fallbackFormats;
@@ -277,8 +313,13 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         if (result.hearthstoneComparison) {
           const withoutAnnouncements = new Map<string, LegalitiesValue>();
           const comparison = compareHearthstonePool(card, legalities, hearthstoneFormats, hearthstoneExceptions, (format, clientInPool) => {
+            const formatFacts = factsForFormat(format);
+            // Only a card whose mechanic is enabled can be expected to be obtainable.
+            const active = card.facts.type === 'trinket'
+              ? formatFacts.enabledMechanics?.has('trinket') === true
+              : true;
             if (typeof legalities === 'string') {
-              return undefined;
+              return { active };
             }
 
             // Check the format itself first, then look for an announcement that
@@ -306,10 +347,10 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
               }
               const status = typeof withoutAnnouncement === 'string' ? withoutAnnouncement : withoutAnnouncement[format];
               if (status != null && (status === 'legal') === clientInPool) {
-                return source;
+                return { source, status: factsForFormat(sourceFormat).formatBanlist?.[sourceFormat]?.[card.cardId], active };
               }
             }
-            return undefined;
+            return { active };
           });
           appendHearthstoneComparison(result.hearthstoneComparison, comparison);
         }
@@ -359,14 +400,33 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
       }
 
       for (const formatId of fallbackFormats) {
-        result.fallbackWarnings.push({
-          cardId:     card.cardId,
-          cardName:   card.name,
-          formatId,
-          formatName: input.formatNames[formatId] ?? formatId,
-        });
+        const formatFacts = factsForFormat(formatId);
+        const formatName = input.formatNames[formatId] ?? formatId;
+        // Visible playable cards stay actionable one by one; the rest is counted.
+        if (formatFacts.card.collectible !== false) {
+          result.fallbackWarnings.push({
+            cardId:   card.cardId,
+            cardName: card.name,
+            formatId,
+            formatName,
+          });
+          continue;
+        }
+
+        const type = String(formatFacts.card.type ?? 'unknown');
+        const key = `${formatId}\u0000${type}`;
+        const entry = fallbackCounts.get(key);
+        if (entry == null) {
+          fallbackCounts.set(key, { formatId, formatName, type, count: 1 });
+        } else {
+          entry.count += 1;
+        }
       }
     }
+
+    result.fallbackCounts = [...fallbackCounts.values()].sort((left, right) => left.formatId.localeCompare(right.formatId)
+      || right.count - left.count
+      || left.type.localeCompare(right.type));
 
     return result;
   };

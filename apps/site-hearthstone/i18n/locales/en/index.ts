@@ -620,6 +620,7 @@ export default {
     group: {
       core_rotation:   'Core rotation',
       bg_hero:         'Battlegrounds heroes',
+      bg_hero_armor:   'Battlegrounds hero armor',
       bg_minion:       'Battlegrounds minions',
       bg_trinket:      'Battlegrounds trinkets',
       bg_tavern_spell: 'Battlegrounds spells',

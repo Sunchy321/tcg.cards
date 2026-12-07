@@ -4,7 +4,7 @@ import { LegalityDerivationRelation } from '@tcg-cards/db/schema/local/hearthsto
 import type { Config } from '@tcg-cards/model/legality/config';
 
 import type { LocalDb } from '../hearthstone/hsdata-local-db';
-import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, type HearthstoneEntityFact } from './bulk';
+import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, type HearthstoneCardFlags, type HearthstoneEntityFact } from './bulk';
 import type { HearthstoneLegalityHistory, HistoryQueryTracking } from './hearthstone-history-data';
 import { attachHearthstoneCoreFacts, loadHearthstoneCoreFacts, readHearthstoneEntityFacts, type HearthstoneCoreFacts, type HearthstoneCoreVersions } from './hearthstone-core-versions';
 import { calculateHearthstoneDerivation, type DerivationCard } from './hearthstone-derivation';
@@ -24,15 +24,19 @@ export async function loadHearthstoneDerivation(
   history: HearthstoneLegalityHistory,
   tracking?: HistoryQueryTracking,
   membership?: ReadonlyMap<string, ReadonlySet<string>>,
-  core?: { versions: HearthstoneCoreVersions, facts?: ReadonlyMap<string, HearthstoneCoreFacts> },
+  options?: {
+    versions: HearthstoneCoreVersions;
+    facts?:   ReadonlyMap<string, HearthstoneCoreFacts>;
+    flags?:   (cardId: string) => HearthstoneCardFlags;
+  },
 ) {
   const onQuery = tracking?.onQuery;
   onQuery?.();
   const relations = await readDerivationRelations(database);
   const cardIds = [...new Set(relations.flatMap(relation => [relation.sourceCardId, relation.targetCardId]))];
-  const coreFacts = core?.facts ?? (core == null
+  const coreFacts = options?.facts ?? (options == null
     ? undefined
-    : (await loadHearthstoneCoreFacts(database, core.versions, history, tracking, membership, cardIds)).byCard);
+    : (await loadHearthstoneCoreFacts(database, options.versions, history, tracking, membership, cardIds)).byCard);
   const cards = new Map<string, DerivationCard>();
   const currentBuild = history.latestImportedBuildNumber;
   if (currentBuild != null) {
@@ -52,10 +56,11 @@ export async function loadHearthstoneDerivation(
         if (!rows.some(row => row.version.includes(currentBuild))) {
           continue;
         }
+        const flags = options?.flags?.(cardId) ?? {};
         const attached = attachHearthstonePoolFacts({
           ...history.formatFacts,
-          ...currentHearthstoneFacts(cardId, rows, currentBuild),
-        }, hearthstoneFactsAtPatches(cardId, history.patchByFormat, history.formatFacts, rows), poolFacts[cardId]!);
+          ...currentHearthstoneFacts(cardId, rows, currentBuild, flags),
+        }, hearthstoneFactsAtPatches(cardId, history.patchByFormat, history.formatFacts, rows, flags), poolFacts[cardId]!);
         const { facts, formatFactsByFormat } = attachHearthstoneCoreFacts(attached, coreFacts?.get(cardId));
         cards.set(cardId, { facts, byFormat: formatFactsByFormat });
       }
