@@ -24,7 +24,8 @@ const itemInput = z.object({
     prev: z.any().optional(),
     curr: z.any().optional(),
   }).nullable().optional(),
-  glow: z.any().nullable().optional(),
+  glow:         z.any().nullable().optional(),
+  relatedCards: z.string().array().default([]),
 });
 
 const previewImageSchema = z.object({
@@ -62,32 +63,32 @@ function buildRequirementFile(requests: unknown[]) {
 
 export const getRenderRequests = os
   .input(itemOperationInput)
-  .output(z.object({ entries: z.array(z.object({ side: z.string(), lang: z.string(), request: z.any().optional(), error: z.string().optional() })), requirements: z.any() }))
+  .output(z.object({ entries: z.array(z.object({ cardId: z.string(), side: z.string(), lang: z.string(), request: z.any().optional(), error: z.string().optional() })), requirements: z.any() }))
   .handler(async ({ input }) => {
     const entries = await prepareItemRequests(input.item, input, resolveLangs(input.langs));
     const requests = entries.flatMap(entry => entry.request ? [entry.request] : []);
     return {
-      entries:      entries.map(entry => ({ side: entry.side, lang: entry.lang, request: entry.request, error: entry.error })),
+      entries:      entries.map(entry => ({ cardId: entry.cardId, side: entry.side, lang: entry.lang, request: entry.request, error: entry.error })),
       requirements: buildRequirementFile(requests),
     };
   });
 
 export const previewItem = os
   .input(itemOperationInput)
-  .output(z.object({ files: z.array(z.object({ side: z.string(), lang: z.string(), fileName: z.string(), base64: z.string().optional(), error: z.string().optional() })) }))
+  .output(z.object({ files: z.array(z.object({ cardId: z.string(), side: z.string(), lang: z.string(), fileName: z.string(), base64: z.string().optional(), error: z.string().optional() })) }))
   .handler(async ({ input }) => {
     const entries = await prepareItemRequests(input.item, input, resolveLangs(input.langs));
     const files = [];
     for (const entry of entries) {
       if (!entry.request) {
-        files.push({ side: entry.side, lang: entry.lang, fileName: '', error: entry.error });
+        files.push({ cardId: entry.cardId, side: entry.side, lang: entry.lang, fileName: '', error: entry.error });
         continue;
       }
       try {
         const bytes = await renderPreparedRequest(entry);
-        files.push({ side: entry.side, lang: entry.lang, fileName: entry.request.output.fileName, base64: Buffer.from(bytes).toString('base64') });
+        files.push({ cardId: entry.cardId, side: entry.side, lang: entry.lang, fileName: entry.request.output.fileName, base64: Buffer.from(bytes).toString('base64') });
       } catch (error) {
-        files.push({ side: entry.side, lang: entry.lang, fileName: entry.request.output.fileName, error: error instanceof Error ? error.message : String(error) });
+        files.push({ cardId: entry.cardId, side: entry.side, lang: entry.lang, fileName: entry.request.output.fileName, error: error instanceof Error ? error.message : String(error) });
       }
     }
     return { files };
@@ -184,6 +185,7 @@ export const getItemImages = os
       hash:     z.string().nullable(),
       category: z.string(),
       template: z.string(),
+      premium:  z.enum(['normal', 'golden']),
       error:    z.string().optional(),
     })),
   }))
@@ -211,6 +213,7 @@ export const getItemImages = os
         hash:     h.hash,
         category: h.category,
         template: h.template,
+        premium:  h.premium,
         error:    h.error,
       })),
     };
@@ -236,6 +239,7 @@ export const renderItems = os
       lang:       z.string(),
       renderHash: z.string(),
       category:   z.string(),
+      premium:    z.enum(['normal', 'golden']),
       skipped:    z.boolean(),
       error:      z.string().optional(),
     })),
@@ -262,6 +266,7 @@ export const renderItems = os
         lang:       r.lang,
         renderHash: r.renderHash,
         category:   r.category,
+        premium:    r.premium,
         skipped:    r.skipped,
         error:      r.error,
       })),

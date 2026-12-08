@@ -91,18 +91,18 @@
                 class="flex flex-col items-center gap-2 rounded-lg border border-slate-200 p-3"
               >
                 <span class="truncate text-sm font-medium">{{ tileTitle(item) }}</span>
-                <div class="flex items-center justify-center gap-2">
-                  <div v-for="side in expectedSides(item.type)" :key="side" class="flex flex-col items-center gap-1">
+                <div class="flex flex-wrap items-center justify-center gap-2">
+                  <div v-for="img in imageModePreviews(item)" :key="`${img.cardId}:${img.side}`" class="flex flex-col items-center gap-1">
                     <CardImage
                       class="w-28"
-                      :src="previewSrc(item, side)"
-                      :card-id="item.cardId"
+                      :src="previewSrc(item, img.side, img.cardId)"
+                      :card-id="img.cardId"
                       :version="form.version ?? 0"
-                      :type="cardMetaOf(item)?.type ?? 'minion'"
+                      :type="cardMetaOfId(img.cardId)?.type ?? 'minion'"
                       :variant="item.format === 'battlegrounds' ? 'battlegrounds' : 'normal'"
-                      :mechanics="cardMetaOf(item)?.mechanics"
+                      :mechanics="cardMetaOfId(img.cardId)?.mechanics"
                     />
-                    <span class="text-xs text-slate-400">{{ side }}</span>
+                    <span class="max-w-28 truncate text-xs text-slate-400" :title="imageLabel(img)">{{ imageLabel(img) }}</span>
                   </div>
                 </div>
                 <div class="flex items-center gap-1">
@@ -250,7 +250,7 @@
                       />
                       <span
                         class="text-xs"
-                        :class="previewSourceOf(item._key, side) === 'preview' ? 'font-medium text-amber-600' : 'text-slate-500'"
+                        :class="previewSourceOf(item._key, side, item.cardId ?? undefined) === 'preview' ? 'font-medium text-amber-600' : 'text-slate-500'"
                       >{{ side }}</span>
                     </div>
                   </div>
@@ -579,8 +579,30 @@ function expectedSides(type: string): string[] {
   return [];
 }
 
-function findPreview(itemKey: string, side: string): SidePreview | undefined {
-  return selectPreview(itemPreviews[itemKey] ?? [], side, renderLang.value);
+/** Lists every image the item will write, using loaded previews when available. */
+function imageModePreviews(item: ItemForm): Array<{ cardId: string, side: string }> {
+  const previews = itemPreviews[item._key] ?? [];
+  const seen = new Set<string>();
+  const result: Array<{ cardId: string, side: string }> = [];
+  for (const preview of previews) {
+    const key = `${preview.cardId}\0${preview.side}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ cardId: preview.cardId, side: preview.side });
+  }
+  if (result.length > 0) return result;
+  if (!item.cardId) return [];
+  return expectedSides(item.type).map(side => ({ cardId: item.cardId!, side }));
+}
+
+/** Labels one image tile with its card name and side. */
+function imageLabel(image: { cardId: string, side: string }) {
+  const name = cardMetaOfId(image.cardId)?.name ?? image.cardId;
+  return `${name} · ${image.side}`;
+}
+
+function findPreview(itemKey: string, side: string, cardId?: string): SidePreview | undefined {
+  return selectPreview(itemPreviews[itemKey] ?? [], side, renderLang.value, cardId);
 }
 
 /** The premium mechanic tag marking a card as golden. */
@@ -598,11 +620,13 @@ async function readStoredImage(hash: string, category: string, template: string,
 
 /** Loads one existing bucket image for display inside the isolated application origin. */
 async function makeStoragePreview(image: any, item: ItemForm): Promise<SidePreview> {
-  const premium = cardMetaOf(item)?.mechanics?.[PREMIUM_MECHANIC] ? 'golden' : 'normal';
+  const meta = cardMetaOfId(image.cardId) ?? cardMetaOf(item);
+  const premium = image.premium ?? (meta?.mechanics?.[PREMIUM_MECHANIC] ? 'golden' : 'normal');
   const dataUrl = image.hash
     ? await readStoredImage(image.hash, image.category, image.template, premium).catch(() => null)
     : null;
   return {
+    cardId:   image.cardId,
     side:     image.side,
     lang:     image.lang,
     hash:     image.hash ?? '',
@@ -614,8 +638,8 @@ async function makeStoragePreview(image: any, item: ItemForm): Promise<SidePrevi
 }
 
 /** Resolves a preview side to a URL (storage) or data URL (transient render). */
-function previewSrc(item: ItemForm, side: string): string | null {
-  const preview = findPreview(item._key, side);
+function previewSrc(item: ItemForm, side: string, cardId = item.cardId): string | null {
+  const preview = findPreview(item._key, side, cardId ?? undefined);
   if (!preview) return null;
   if (preview.source === 'storage' && preview.hash) {
     return preview.base64 ? `data:image/webp;base64,${preview.base64}` : null;
@@ -624,8 +648,13 @@ function previewSrc(item: ItemForm, side: string): string | null {
 }
 
 /** Returns the source of the current preview for an item side, or null when none is loaded. */
-function previewSourceOf(itemKey: string, side: string): SidePreview['source'] | null {
-  return findPreview(itemKey, side)?.source ?? null;
+function previewSourceOf(itemKey: string, side: string, cardId?: string): SidePreview['source'] | null {
+  return findPreview(itemKey, side, cardId)?.source ?? null;
+}
+
+/** Returns the cached type and mechanics for a card id, or null when unknown. */
+function cardMetaOfId(cardId: string) {
+  return cardMetas[cardId] ?? null;
 }
 
 /** Returns the cached type and mechanics for an item's card, or null when unknown. */
@@ -738,9 +767,10 @@ watch(renderLang, () => {
 function itemOperationInput(item: ItemForm, langs: Locale[]) {
   return {
     item: {
-      itemKey:     item._key, type:        item.type, cardId:      item.cardId, format:      item.format,
-      version:     item.version ?? null, lastVersion: item.lastVersion ?? null,
-      delta:       item.delta, glow:        item.glow,
+      itemKey:      item._key, type:         item.type, cardId:       item.cardId, format:       item.format,
+      version:      item.version ?? null, lastVersion:  item.lastVersion ?? null,
+      delta:        item.delta, glow:         item.glow,
+      relatedCards: parseRelatedCards(item.relatedCardsStr),
     },
     version:     form.version!,
     lastVersion: form.lastVersion ?? null,
@@ -771,8 +801,11 @@ async function handlePreviewItem(index: number) {
     const errors: string[] = [];
     const previews: SidePreview[] = [];
     for (const file of result.files ?? []) {
-      if (file.error || !file.base64) errors.push(`${file.side}/${file.lang}: ${file.error ?? '预览失败'}`);
-      else previews.push({ side: file.side, lang: file.lang, hash: '', category: '', template: '', base64: file.base64, mimeType: 'image/png', source: 'preview' });
+      if (file.error || !file.base64) errors.push(`${file.cardId} ${file.side}/${file.lang}: ${file.error ?? '预览失败'}`);
+      else {
+        ensureCardMeta(file.cardId);
+        previews.push({ cardId: file.cardId, side: file.side, lang: file.lang, hash: '', category: '', template: '', base64: file.base64, mimeType: 'image/png', source: 'preview' });
+      }
     }
     if (previews.length > 0) itemPreviews[item._key] = mergePreviews(itemPreviews[item._key] ?? [], previews);
     if (errors.length > 0) renderErrors[item._key] = errors.join('；');
@@ -840,16 +873,12 @@ async function handleRenderItem(index: number) {
     // Persist the current announcement before writing the image.
     if (await saveAnnouncement() == null) return;
     const langs = renderLang.value === 'all' ? [] : [renderLang.value];
+    const input = itemOperationInput(item, langs);
     const res: any = await client.hearthstone.announcement.renderItems({
-      items: [{
-        itemKey, type:        item.type, cardId:      item.cardId, format:      item.format,
-        version:     item.version ?? null, lastVersion: item.lastVersion ?? null,
-        delta:       item.delta,
-        glow:        item.glow,
-      }],
-      version:     form.version,
-      lastVersion: form.lastVersion ?? null,
-      langs,
+      items:       [input.item],
+      version:     input.version,
+      lastVersion: input.lastVersion,
+      langs:       input.langs,
     });
     await applyRenderResults(item, res.results ?? []);
   } catch (e: any) {
@@ -886,10 +915,11 @@ async function runRenderAllFlow(mode: 'missing' | 'all') {
   const cardItems = form.items
     .filter(item => (item.type === 'card_change' || item.type === 'card_update') && item.cardId)
     .map(item => ({
-      itemKey:     item._key, type:        item.type, cardId:      item.cardId, format:      item.format,
-      version:     item.version ?? null, lastVersion: item.lastVersion ?? null,
-      delta:       item.delta,
-      glow:        item.glow,
+      itemKey:      item._key, type:         item.type, cardId:       item.cardId, format:       item.format,
+      version:      item.version ?? null, lastVersion:  item.lastVersion ?? null,
+      delta:        item.delta,
+      glow:         item.glow,
+      relatedCards: parseRelatedCards(item.relatedCardsStr),
     }));
   if (cardItems.length === 0) return;
 
@@ -947,20 +977,26 @@ async function runRenderAllFlow(mode: 'missing' | 'all') {
 
 /** Loads successful render results and preserves previews for failed sides. */
 async function applyRenderResults(item: ItemForm, results: any[]) {
-  const itemResults = results.filter(result => result.itemKey === item._key);
+  const itemResults = results.filter(result =>
+    result.itemKey === item._key || result.itemKey.startsWith(`${item._key}#`),
+  );
   const replacements: SidePreview[] = [];
   const errors: string[] = [];
   const template = item.format === 'battlegrounds' ? 'battlegrounds' : 'normal';
 
   for (const result of itemResults) {
+    if (result.skipped) continue;
     if (result.error || !result.renderHash) {
-      errors.push(`${result.side}/${result.lang}: ${result.error ?? '渲染失败'}`);
+      errors.push(`${result.cardId} ${result.side}/${result.lang}: ${result.error ?? '渲染失败'}`);
       continue;
     }
 
-    const premium = cardMetaOf(item)?.mechanics?.[PREMIUM_MECHANIC] ? 'golden' : 'normal';
+    ensureCardMeta(result.cardId);
+    const meta = cardMetaOfId(result.cardId) ?? cardMetaOf(item);
+    const premium = result.premium ?? (meta?.mechanics?.[PREMIUM_MECHANIC] ? 'golden' : 'normal');
     const dataUrl = await readStoredImage(result.renderHash, result.category, template, premium).catch(() => null);
     replacements.push({
+      cardId:   result.cardId,
       side:     result.side,
       lang:     result.lang,
       hash:     result.renderHash,
@@ -1518,10 +1554,11 @@ async function loadExistingImages() {
   try {
     const res: any = await client.hearthstone.announcement.getItemImages({
       items: cardItems.map(item => ({
-        itemKey:     item._key, type:        item.type, cardId:      item.cardId, format:      item.format,
-        version:     item.version ?? null, lastVersion: item.lastVersion ?? null,
-        delta:       item.delta,
-        glow:        item.glow,
+        itemKey:      item._key, type:         item.type, cardId:       item.cardId, format:       item.format,
+        version:      item.version ?? null, lastVersion:  item.lastVersion ?? null,
+        delta:        item.delta,
+        glow:         item.glow,
+        relatedCards: parseRelatedCards(item.relatedCardsStr),
       })),
       version:     form.version,
       lastVersion: form.lastVersion ?? null,
@@ -1530,9 +1567,12 @@ async function loadExistingImages() {
 
     for (const item of form.items) {
       if (!item?.cardId) continue;
-      const images = (res.images ?? []).filter((img: any) => img.itemKey === item._key && img.hash);
+      const images = (res.images ?? []).filter((img: any) =>
+        img.hash && (img.itemKey === item._key || img.itemKey.startsWith(`${item._key}#`)),
+      );
       if (images.length === 0) continue;
 
+      for (const img of images) ensureCardMeta(img.cardId);
       itemPreviews[item._key] = await Promise.all(images.map((img: any) => makeStoragePreview(img, item)));
       renderedItems[item._key] = true;
     }
@@ -1546,17 +1586,21 @@ async function refreshItemImage(item: ItemForm) {
   try {
     const res: any = await client.hearthstone.announcement.getItemImages({
       items: [{
-        itemKey:     item._key, type:        item.type, cardId:      item.cardId, format:      item.format,
-        version:     item.version ?? null, lastVersion: item.lastVersion ?? null,
-        delta:       item.delta,
-        glow:        item.glow,
+        itemKey:      item._key, type:         item.type, cardId:       item.cardId, format:       item.format,
+        version:      item.version ?? null, lastVersion:  item.lastVersion ?? null,
+        delta:        item.delta,
+        glow:         item.glow,
+        relatedCards: parseRelatedCards(item.relatedCardsStr),
       }],
       version:     form.version,
       lastVersion: form.lastVersion ?? null,
       langs:       renderLang.value === 'all' ? [] : [renderLang.value],
     });
-    const images = (res.images ?? []).filter((img: any) => img.itemKey === item._key && img.hash);
+    const images = (res.images ?? []).filter((img: any) =>
+      img.hash && (img.itemKey === item._key || img.itemKey.startsWith(`${item._key}#`)),
+    );
     if (images.length === 0) return; // no stored image for the new card yet; show placeholder
+    for (const img of images) ensureCardMeta(img.cardId);
     itemPreviews[item._key] = await Promise.all(images.map((img: any) => makeStoragePreview(img, item)));
     renderedItems[item._key] = true;
   } catch { /* silently skip if images not available */ }

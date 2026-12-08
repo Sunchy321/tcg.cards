@@ -72,14 +72,15 @@ const aiParseStreamInput = z.object({
 
 const renderAllStreamInput = z.object({
   items: z.array(z.object({
-    itemKey:     z.string(),
-    type:        z.string(),
-    cardId:      z.string().nullable(),
-    format:      z.string().nullable(),
-    version:     z.number().int().nullable().optional(),
-    lastVersion: z.number().int().nullable().optional(),
-    delta:       z.any().nullable().optional(),
-    glow:        z.any().nullable().optional(),
+    itemKey:      z.string(),
+    type:         z.string(),
+    cardId:       z.string().nullable(),
+    format:       z.string().nullable(),
+    version:      z.number().int().nullable().optional(),
+    lastVersion:  z.number().int().nullable().optional(),
+    delta:        z.any().nullable().optional(),
+    glow:         z.any().nullable().optional(),
+    relatedCards: z.string().array().default([]),
   })),
   version:     z.number().int(),
   lastVersion: z.number().int().nullable().optional(),

@@ -36,6 +36,8 @@ export interface RenderSideInput {
   format:      string | null;
   delta?:      RenderSideDelta;
   glow?:       GlowEntry[] | null;
+  /** A paired or related card side may be absent at this build without failing the item. */
+  optional?:   boolean;
 }
 
 export interface RenderResult {
@@ -45,6 +47,7 @@ export interface RenderResult {
   cardId:     string;
   renderHash: string;
   category:   'base' | 'glow';
+  premium:    'normal' | 'golden';
   skipped:    boolean;
   fileName:   string;
   error?:     string;
@@ -263,9 +266,10 @@ export async function renderSingleSide(input: RenderSideInput): Promise<RenderRe
       cardId:     input.cardId,
       renderHash: '',
       category:   'base',
-      skipped:    false,
+      premium:    'normal',
+      skipped:    input.optional === true,
       fileName:   '',
-      error:      prepared.error,
+      error:      input.optional ? undefined : prepared.error,
     };
   }
   const request = prepared.request;
@@ -291,7 +295,7 @@ export async function renderSingleSide(input: RenderSideInput): Promise<RenderRe
 
     if (!response.ok) {
       const body = await response.text().catch(() => '');
-      return { itemKey: input.itemKey, side, lang: input.lang, cardId: input.cardId, renderHash, category, skipped: false, fileName, error: body.trim().slice(0, 200) || `HTTP ${response.status}` };
+      return { itemKey: input.itemKey, side, lang: input.lang, cardId: input.cardId, renderHash, category, premium: request.variant.premium === 'golden' ? 'golden' : 'normal', skipped: false, fileName, error: body.trim().slice(0, 200) || `HTTP ${response.status}` };
     }
 
     const pngBytes = new Uint8Array(await response.arrayBuffer());
@@ -348,11 +352,11 @@ export async function renderSingleSide(input: RenderSideInput): Promise<RenderRe
       set:    { status: 'ready' as const, verifiedAt: new Date() },
     });
 
-    return { itemKey: input.itemKey, side, lang: input.lang, cardId: input.cardId, renderHash, category, skipped: false, fileName };
+    return { itemKey: input.itemKey, side, lang: input.lang, cardId: input.cardId, renderHash, category, premium: request.variant.premium === 'golden' ? 'golden' : 'normal', skipped: false, fileName };
   } catch (error) {
     console.error('[announcement render] failed', { side: isCurr ? 'curr' : 'base', cardId: input.cardId, lang: input.lang }, error);
     return {
-      itemKey: input.itemKey, side, lang:    input.lang, cardId:  input.cardId, renderHash, category, skipped: false, fileName,
+      itemKey: input.itemKey, side, lang:    input.lang, cardId:  input.cardId, renderHash, category, premium: request.variant.premium === 'golden' ? 'golden' : 'normal', skipped: false, fileName,
       error:   error instanceof Error ? error.message : String(error),
     };
   }
@@ -362,14 +366,15 @@ export async function renderSingleSide(input: RenderSideInput): Promise<RenderRe
 
 /** Announcement item shape that drives per-side card rendering. */
 export interface RenderItemLike {
-  itemKey:      string;
-  type:         string;
-  cardId:       string | null;
-  format:       string | null;
-  version?:     number | null;
-  lastVersion?: number | null;
-  delta?:       RenderItemDelta | null;
-  glow?:        GlowEntry[] | null;
+  itemKey:       string;
+  type:          string;
+  cardId:        string | null;
+  format:        string | null;
+  version?:      number | null;
+  lastVersion?:  number | null;
+  delta?:        RenderItemDelta | null;
+  glow?:         GlowEntry[] | null;
+  relatedCards?: string[];
 }
 
 /** Builds the per-side render inputs for announcement items, without rendering. */
@@ -424,7 +429,7 @@ export function buildRenderSideInputs(
         for (const lang of langs) {
           inputs.push({
             itemKey, side:        'base', cardId, buildNumber: version, lang,
-            format:      item.format, delta:       item.delta?.curr,
+            format:      item.format, delta:       item.delta?.curr, optional:    true,
           });
         }
       }
@@ -435,11 +440,28 @@ export function buildRenderSideInputs(
         for (const lang of langs) {
           inputs.push({
             itemKey, side:        'prev', cardId, buildNumber: lastVersion, lang,
-            format:      item.format, delta:       item.delta?.prev,
+            format:      item.format, delta:       item.delta?.prev, optional:    true,
           });
           inputs.push({
             itemKey, side:        'curr', cardId, buildNumber: version, lang,
-            format:      item.format, delta:       item.delta?.curr, glow:        item.glow,
+            format:      item.format, delta:       item.delta?.curr, glow:        item.glow, optional:    true,
+          });
+        }
+      }
+    }
+
+    // Related cards are displayed as their own entity image at the item's
+    // version; paired versions of a related card follow the same rule.
+    const coveredCards = new Set([item.cardId, ...(cardVariants?.get(item.cardId) ?? [])]);
+    for (const relatedCardId of item.relatedCards ?? []) {
+      for (const cardId of cardVariants?.get(relatedCardId) ?? [relatedCardId]) {
+        if (coveredCards.has(cardId)) continue;
+        coveredCards.add(cardId);
+        const version = resolveVersion(item.version, undefined, announcement.version);
+        for (const lang of langs) {
+          inputs.push({
+            itemKey:     `${item.itemKey}#related:${cardId}`, side:        'base', cardId, buildNumber: version, lang,
+            format:      item.format, optional:    true,
           });
         }
       }
@@ -468,47 +490,21 @@ export async function renderItem(
 
 /** Builds standard image requests for every applicable side without rendering or writing files. */
 export async function prepareItemRequests(
-  item: {
-    itemKey:      string;
-    type:         string;
-    cardId:       string | null;
-    format:       string | null;
-    version?:     number | null;
-    lastVersion?: number | null;
-    delta?:       RenderItemDelta | null;
-    glow?:        GlowEntry[] | null;
-  },
+  item: RenderItemLike,
   announcement: { version: number, lastVersion?: number | null },
   langs: Locale[],
 ): Promise<PreparedRender[]> {
   if (!item.cardId) return [];
 
+  const cardVariants = await loadCardVariants(getLocalDb());
   const prepared: PreparedRender[] = [];
-  const version = item.version ?? announcement.version;
-
-  if (item.type === 'card_change') {
-    for (const lang of langs) {
-      prepared.push(await prepareSingleSide({
-        itemKey:     item.itemKey, side:        'base', cardId:      item.cardId!, buildNumber: version, lang,
-        format:      item.format, delta:       item.delta?.curr,
-      }));
-    }
+  for (const input of buildRenderSideInputs([item], announcement, langs, cardVariants)) {
+    const side = await prepareSingleSide(input);
+    // Paired/related cards can be absent at the item version; omit them instead
+    // of surfacing a data-import error for an optional image.
+    if (input.optional && !side.request) continue;
+    prepared.push(side);
   }
-
-  if (item.type === 'card_update') {
-    const lastVersion = item.lastVersion ?? announcement.lastVersion ?? announcement.version;
-    for (const lang of langs) {
-      prepared.push(await prepareSingleSide({
-        itemKey:     item.itemKey, side:        'prev', cardId:      item.delta?.prev?.cardId ?? item.cardId!, buildNumber: lastVersion, lang,
-        format:      item.format, delta:       item.delta?.prev,
-      }));
-      prepared.push(await prepareSingleSide({
-        itemKey:     item.itemKey, side:        'curr', cardId:      item.cardId!, buildNumber: version, lang,
-        format:      item.format, delta:       item.delta?.curr, glow:        item.glow,
-      }));
-    }
-  }
-
   return prepared;
 }
 
@@ -530,33 +526,17 @@ export async function renderPreparedRequest(prepared: PreparedRender): Promise<U
 
 /** Returns existing image hashes for announcement items without triggering rendering. */
 export async function checkItemImages(
-  items: Array<{
-    itemKey:      string;
-    type:         string;
-    cardId:       string | null;
-    format:       string | null;
-    version?:     number | null;
-    lastVersion?: number | null;
-    delta?:       RenderItemDelta | null;
-    glow?:        GlowEntry[] | null;
-  }>,
+  items: RenderItemLike[],
   announcement: { version: number, lastVersion?: number | null },
   langs: Locale[],
-): Promise<Array<{ itemKey: string, cardId: string, side: string, lang: string, hash: string, category: string, template: string, error?: string }>> {
-  const results: Array<{ itemKey: string, cardId: string, side: string, lang: string, hash: string, category: string, template: string, error?: string }> = [];
-
-  const resolveVersion = (itemV?: number | null, fallback?: number | null, root?: number) =>
-    itemV ?? fallback ?? root!;
-
+): Promise<Array<{ itemKey: string, cardId: string, side: string, lang: string, hash: string, category: string, template: string, premium: 'normal' | 'golden', error?: string }>> {
   const langsOrDefault = langs.length > 0 ? langs : locale.options;
+  const cardVariants = await loadCardVariants(getLocalDb());
+  const inputs = buildRenderSideInputs(items, announcement, [...langsOrDefault], cardVariants);
 
   // Resolve every needed render model in ONE query, then filter by build number
-  // in memory. The old per-side queries made large announcements very slow.
-  // The prev side may compare against a different card via delta.prev.cardId,
-  // so include that card's rows too.
-  const distinctCardIds = [...new Set(
-    items.flatMap(item => [item.cardId, item.delta?.prev?.cardId]).filter((id): id is string => !!id),
-  )];
+  // in memory. The inputs already cover paired and related cards.
+  const distinctCardIds = [...new Set(inputs.map(input => input.cardId))];
   const rows = await fetchSideRenderModelRows(distinctCardIds, [...new Set(langsOrDefault)]);
 
   const rowsByCardLang = new Map<string, SideRenderModelRow[]>();
@@ -584,43 +564,25 @@ export async function checkItemImages(
     };
   };
 
-  for (const item of items) {
-    if (!item.cardId) continue;
-    const template = resolveTemplate(item.format);
+  const results: Array<{ itemKey: string, cardId: string, side: string, lang: string, hash: string, category: string, template: string, premium: 'normal' | 'golden', error?: string }> = [];
+  for (const input of inputs) {
+    const resolved = resolveCached(input.cardId, input.buildNumber, input.lang);
+    if (!resolved) continue;
 
-    if (item.type === 'card_change') {
-      const version = resolveVersion(item.version, undefined, announcement.version);
-      for (const lang of langsOrDefault) {
-        const resolved = resolveCached(item.cardId, version, lang as Locale);
-        if (!resolved) continue;
-        const merged = mergeDeltaOnto(resolved.renderModel, item.delta?.curr);
-        results.push({ itemKey: item.itemKey, cardId: item.cardId, side: 'base', lang, hash: computeRenderHash(merged), category: 'base', template });
-      }
-    }
-
-    if (item.type === 'card_update') {
-      const version = resolveVersion(item.version, undefined, announcement.version);
-      const lastVersion = resolveVersion(item.lastVersion, announcement.lastVersion, announcement.version);
-
-      for (const lang of langsOrDefault) {
-        // prev; a delta.prev.cardId overrides the "before" card for a different-card comparison.
-        const prevCardId = item.delta?.prev?.cardId ?? item.cardId;
-        const prevResolved = resolveCached(prevCardId, lastVersion, lang as Locale);
-        if (prevResolved) {
-          const prevMerged = mergeDeltaOnto(prevResolved.renderModel, item.delta?.prev);
-          results.push({ itemKey: item.itemKey, cardId: item.cardId, side: 'prev', lang, hash: computeRenderHash(prevMerged), category: 'base', template });
-        }
-        // curr
-        const currResolved = resolveCached(item.cardId, version, lang as Locale);
-        if (currResolved) {
-          // A delta.curr.cardId override is ignored; the curr card is item.cardId.
-          const currMerged = { ...mergeDeltaOnto(currResolved.renderModel, item.delta?.curr), cardId: item.cardId };
-          const currWithGlow = applyGlow(currMerged, item.glow);
-          const category = item.glow && item.glow.length > 0 ? 'glow' : 'base';
-          results.push({ itemKey: item.itemKey, cardId: item.cardId, side: 'curr', lang, hash: computeRenderHash(currWithGlow), category, template });
-        }
-      }
-    }
+    const isCurr = input.side === 'curr';
+    const merged = { ...mergeDeltaOnto(resolved.renderModel, input.delta), cardId: input.cardId };
+    const renderModel = isCurr ? applyGlow(merged, input.glow) : merged;
+    const category = isCurr && input.glow && input.glow.length > 0 ? 'glow' : 'base';
+    results.push({
+      itemKey:  input.itemKey,
+      cardId:   input.cardId,
+      side:     input.side,
+      lang:     input.lang,
+      hash:     computeRenderHash(renderModel),
+      category,
+      template: resolveTemplate(input.format),
+      premium:  resolved.mechanics[PREMIUM_MECHANIC] ? 'golden' : 'normal',
+    });
   }
 
   return results;
@@ -629,14 +591,15 @@ export async function checkItemImages(
 /** Renders all card-level items of an announcement. */
 export async function renderAllItems(
   items: Array<{
-    itemKey:      string;
-    type:         string;
-    cardId:       string | null;
-    format:       string | null;
-    version?:     number | null;
-    lastVersion?: number | null;
-    delta?:       RenderItemDelta | null;
-    glow?:        GlowEntry[] | null;
+    itemKey:       string;
+    type:          string;
+    cardId:        string | null;
+    format:        string | null;
+    version?:      number | null;
+    lastVersion?:  number | null;
+    delta?:        RenderItemDelta | null;
+    glow?:         GlowEntry[] | null;
+    relatedCards?: string[];
   }>,
   announcement: { version: number, lastVersion?: number | null },
   langs: Locale[],

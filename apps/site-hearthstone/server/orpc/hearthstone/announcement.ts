@@ -116,7 +116,16 @@ const get = os
       input.lang,
     );
 
-    const names = await resolveItemNames(items, input.lang);
+    const names = await resolveItemNames(
+      items.map(item => ({
+        id:           item.id,
+        cardId:       item.cardId,
+        relatedCards: item.relatedCards,
+        setId:        item.setId,
+        version:      item.version ?? row.version,
+      })),
+      input.lang,
+    );
 
     return {
       ...row,
@@ -157,7 +166,13 @@ const timeline = os
     );
 
     const names = await resolveItemNames(
-      rows.map(({ item }) => ({ id: item.id, cardId: item.cardId, relatedCards: item.relatedCards, setId: item.setId })),
+      rows.map(({ item }) => ({
+        id:           item.id,
+        cardId:       item.cardId,
+        relatedCards: item.relatedCards,
+        setId:        item.setId,
+        version:      item.version ?? annMap.get(item.announcementId)?.version ?? null,
+      })),
       input.lang,
     );
 
@@ -229,7 +244,13 @@ const cardHistory = os
     );
 
     const names = await resolveItemNames(
-      views.map(({ item }) => ({ id: item.id, cardId: item.cardId, relatedCards: item.relatedCards, setId: item.setId })),
+      views.map(({ item }) => ({
+        id:           item.id,
+        cardId:       item.cardId,
+        relatedCards: item.relatedCards,
+        setId:        item.setId,
+        version:      item.version ?? annMap.get(item.announcementId)?.version ?? null,
+      })),
       input.lang,
     );
 
@@ -315,7 +336,7 @@ interface ItemNames {
 
 /** Batch-resolves display names and main-image hashes for a set of announcement items. */
 async function resolveItemNames(
-  items: Array<{ id: string, cardId: string | null, relatedCards: string[], setId: string | null }>,
+  items: Array<{ id: string, cardId: string | null, relatedCards: string[], setId: string | null, version?: number | null }>,
   lang: Locale,
 ): Promise<Map<string, ItemNames>> {
   const cardIds = [...new Set(items.flatMap(it => [it.cardId, ...it.relatedCards].filter((v): v is string => !!v)))];
@@ -341,13 +362,24 @@ async function resolveItemNames(
   ]);
 
   const cardName = new Map<string, string>();
-  const cardHash = new Map<string, string | null>();
+  const cardHashes = new Map<string, Array<{ version: number[], hash: string | null }>>();
   for (const r of cardRows) {
     if (!cardName.has(r.cardId)) {
       cardName.set(r.cardId, r.name);
-      cardHash.set(r.cardId, r.renderHash);
     }
+    const hashes = cardHashes.get(r.cardId) ?? [];
+    hashes.push({ version: r.version, hash: r.renderHash });
+    cardHashes.set(r.cardId, hashes);
   }
+  // Related cards are displayed as the image at the announcement's version; fall
+  // back to the latest revision when that version has no localized row.
+  const hashAt = (cardId: string, version: number | null | undefined) => {
+    const hashes = cardHashes.get(cardId) ?? [];
+    return (version == null ? undefined : hashes.find(row => row.version.includes(version)))?.hash
+      ?? hashes[0]?.hash
+      ?? null;
+  };
+
   const setName = new Map<string, string>();
   for (const r of setRows) if (!setName.has(r.setId)) setName.set(r.setId, r.localization[lang]?.full ?? '');
 
@@ -356,7 +388,7 @@ async function resolveItemNames(
     {
       cardName:          item.cardId ? cardName.get(item.cardId) ?? null : null,
       relatedCardNames:  item.relatedCards.map(id => cardName.get(id) ?? id),
-      relatedCardHashes: item.relatedCards.map(id => cardHash.get(id) ?? null),
+      relatedCardHashes: item.relatedCards.map(id => hashAt(id, item.version)),
       setName:           item.setId ? setName.get(item.setId) ?? null : null,
     },
   ]));

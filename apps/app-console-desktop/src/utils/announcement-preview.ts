@@ -1,5 +1,6 @@
-/** Holds one locally loaded preview for a specific item side and language. */
+/** Holds one locally loaded preview for a specific card, side and language. */
 export interface SidePreview {
+  cardId:    string;
   side:      string;
   lang:      string;
   hash:      string;
@@ -11,20 +12,22 @@ export interface SidePreview {
   source:    'preview' | 'storage';
 }
 
-/** Merges successfully loaded previews without discarding unaffected sides or languages. */
+/** Merges successfully loaded previews without discarding unaffected cards, sides or languages. */
 export function mergePreviews(current: SidePreview[], replacements: SidePreview[]) {
-  const merged = new Map(current.map(preview => [`${preview.side}\0${preview.lang}`, preview]));
+  const merged = new Map(current.map(preview => [`${preview.cardId}\0${preview.side}\0${preview.lang}`, preview]));
 
   for (const preview of replacements) {
-    merged.set(`${preview.side}\0${preview.lang}`, preview);
+    merged.set(`${preview.cardId}\0${preview.side}\0${preview.lang}`, preview);
   }
 
   return [...merged.values()];
 }
 
-/** Selects the requested language, preferring Chinese then English in all-language mode. */
-export function selectPreview(previews: SidePreview[], side: string, lang: string) {
-  const sidePreviews = previews.filter(preview => preview.side === side);
+/** Selects the requested card, language, and side, preferring Chinese then English for all languages. */
+export function selectPreview(previews: SidePreview[], side: string, lang: string, cardId?: string) {
+  const sidePreviews = previews.filter(preview =>
+    preview.side === side && (cardId == null || preview.cardId === cardId),
+  );
 
   if (lang !== 'all') {
     return sidePreviews.find(preview => preview.lang === lang);
