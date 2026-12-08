@@ -14,6 +14,7 @@ import { writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { locale, type Locale } from '#model/hearthstone/schema/basic';
+import { loadCardVariants, type CardVariants } from './card-variants';
 
 // ----- Types -----
 
@@ -376,6 +377,7 @@ export function buildRenderSideInputs(
   items: RenderItemLike[],
   announcement: { version: number, lastVersion?: number | null },
   langs: Locale[],
+  cardVariants?: CardVariants,
 ): RenderSideInput[] {
   const inputs: RenderSideInput[] = [];
   const resolveVersion = (itemV?: number | null, fallback?: number | null, root?: number) =>
@@ -410,6 +412,38 @@ export function buildRenderSideInputs(
         });
       }
     }
+
+    // Paired versions need the same sides under their own card id so the card
+    // pages can resolve their own before/after hashes.
+    for (const cardId of cardVariants?.get(item.cardId) ?? []) {
+      if (cardId === item.cardId) continue;
+      const itemKey = `${item.itemKey}#paired:${cardId}`;
+
+      if (item.type === 'card_change') {
+        const version = resolveVersion(item.version, undefined, announcement.version);
+        for (const lang of langs) {
+          inputs.push({
+            itemKey, side:        'base', cardId, buildNumber: version, lang,
+            format:      item.format, delta:       item.delta?.curr,
+          });
+        }
+      }
+
+      if (item.type === 'card_update') {
+        const version = resolveVersion(item.version, undefined, announcement.version);
+        const lastVersion = resolveVersion(item.lastVersion, announcement.lastVersion, announcement.version);
+        for (const lang of langs) {
+          inputs.push({
+            itemKey, side:        'prev', cardId, buildNumber: lastVersion, lang,
+            format:      item.format, delta:       item.delta?.prev,
+          });
+          inputs.push({
+            itemKey, side:        'curr', cardId, buildNumber: version, lang,
+            format:      item.format, delta:       item.delta?.curr, glow:        item.glow,
+          });
+        }
+      }
+    }
   }
 
   return inputs;
@@ -420,9 +454,13 @@ export async function renderItem(
   item: RenderItemLike,
   announcement: { version: number, lastVersion?: number | null },
   langs: Locale[],
+  cardVariants?: CardVariants,
 ): Promise<RenderResult[]> {
+  // Direct per-item callers still need the paired sides; bulk callers pass the
+  // map they already loaded.
+  const variants = cardVariants ?? await loadCardVariants(getLocalDb());
   const results: RenderResult[] = [];
-  for (const input of buildRenderSideInputs([item], announcement, langs)) {
+  for (const input of buildRenderSideInputs([item], announcement, langs, variants)) {
     results.push(await renderSingleSide(input));
   }
   return results;
@@ -604,9 +642,10 @@ export async function renderAllItems(
   langs: Locale[],
 ): Promise<RenderResult[]> {
   const results: RenderResult[] = [];
+  const cardVariants = await loadCardVariants(getLocalDb());
 
   for (const item of items) {
-    results.push(...await renderItem(item, announcement, langs));
+    results.push(...await renderItem(item, announcement, langs, cardVariants));
   }
 
   return results;

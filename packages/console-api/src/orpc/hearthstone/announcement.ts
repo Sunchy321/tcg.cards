@@ -222,11 +222,15 @@ const projectItems = os
 
     for (const item of items) {
       const cards = await resolveCards(item.type, item.cardId, item.setId, item.relatedCards);
+      // The desktop apply owns pairing; preserve it when this legacy path
+      // rewrites the other projection keys.
+      const pairedCards = item.projection?.pairedCards?.length ? item.projection.pairedCards : undefined;
       await db.update(AnnouncementItem)
         .set({
           projection: {
             formats: resolveFormats(item.format),
             cards,
+            ...(pairedCards ? { pairedCards } : {}),
           },
         })
         .where(eq(AnnouncementItem.id, item.id));

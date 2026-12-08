@@ -245,7 +245,9 @@ const announcementGroups = computed<AnnouncementBlock[]>(() => {
     .sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 });
 
-const collapsedGroups = ref<Set<string>>(new Set());
+// Core rotation batches are large; collapse them on first load so the timeline
+// stays scannable. Other groups keep their existing expanded default.
+const collapsedGroups = ref<Set<string>>(new Set(['core_rotation']));
 
 function toggleGroup(group: string) {
   const next = new Set(collapsedGroups.value);

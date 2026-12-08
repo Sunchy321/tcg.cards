@@ -11,6 +11,7 @@ import { db } from '#db/db';
 import { Announcement, AnnouncementItem, EntityLocalization, Set as HearthstoneSet } from '#schema/shared/hearthstone';
 
 import { resolveAnnouncementItemImages, type AnnouncementImageItem } from './announcement-image';
+import { withPairedHistoryView } from './card-history-view';
 
 const announcementItemWithImages = announcementItem.extend({
   date:   z.string().nullable(),
@@ -198,21 +199,41 @@ const cardHistory = os
           eq(AnnouncementItem.cardId, input.cardId),
         ),
         sql`(${AnnouncementItem.projection}->'cards') @> ${JSON.stringify([input.cardId])}::jsonb`,
+        sql`(${AnnouncementItem.projection}->'pairedCards') @> ${JSON.stringify([input.cardId])}::jsonb`,
       ))
       .orderBy(desc(Announcement.date), asc(Announcement.id), asc(AnnouncementItem.order));
 
     const annMap = await announcementContexts(rows);
+    const pageVersions = await db.select({ version: EntityLocalization.version })
+      .from(EntityLocalization)
+      .where(and(
+        eq(EntityLocalization.cardId, input.cardId),
+        eq(EntityLocalization.lang, input.lang),
+      ));
+    const pageBuilds = new Set(pageVersions.flatMap(row => row.version));
+    const views = rows.map(({ item }) => {
+      const context = annMap.get(item.announcementId);
+      const view = withPairedHistoryView(
+        item,
+        input.cardId,
+        pageBuilds,
+        context?.version ?? item.version ?? 0,
+        context?.lastVersion ?? null,
+      );
+      return { item: view ?? item };
+    });
+
     const images = await resolveAnnouncementItemImages(
-      rows.map(({ item }) => imageItem(item, annMap)),
+      views.map(({ item }) => imageItem(item, annMap)),
       input.lang,
     );
 
     const names = await resolveItemNames(
-      rows.map(({ item }) => ({ id: item.id, cardId: item.cardId, relatedCards: item.relatedCards, setId: item.setId })),
+      views.map(({ item }) => ({ id: item.id, cardId: item.cardId, relatedCards: item.relatedCards, setId: item.setId })),
       input.lang,
     );
 
-    return rows.map(({ item }) => ({
+    return views.map(({ item }) => ({
       ...item,
       date:              annMap.get(item.announcementId)?.date ?? null,
       name:              annMap.get(item.announcementId)?.name ?? null,

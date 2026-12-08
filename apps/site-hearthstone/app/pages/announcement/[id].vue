@@ -282,8 +282,16 @@ const sections = computed<FormatSection[]>(() => {
   }
 
   const result: FormatSection[] = [];
-  const noFormat: FormatSection = { format: null, label: '', cells: buildUpdateCells(noFormatItems), groups: [], total: 0 };
-  noFormat.total = noFormat.cells.length;
+  const noFormatSplit = splitGroups(noFormatItems);
+  const noFormat: FormatSection = {
+    format: null,
+    label:  '',
+    cells:  buildUpdateCells(noFormatSplit.ungrouped),
+    groups: noFormatSplit.groups,
+    total:  0,
+  };
+  noFormat.total = noFormat.cells.length
+    + noFormatSplit.groups.reduce((n, g) => n + g.cells.length + g.armorRows.length, 0);
   result.push(noFormat);
 
   for (const [format, list] of byFormat) {

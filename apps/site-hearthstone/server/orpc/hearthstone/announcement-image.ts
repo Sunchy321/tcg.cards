@@ -36,7 +36,11 @@ export async function resolveAnnouncementItemImages(
   lang: Locale,
 ): Promise<Map<string, AnnouncementItemImage[]>> {
   const result = new Map<string, AnnouncementItemImage[]>();
-  const cardIds = [...new Set(items.filter(item => item.cardId).map(item => item.cardId!))];
+  const cardIds = [...new Set(items.flatMap(item => [
+    item.cardId,
+    // The previous side may point at a different version of the same card.
+    (item.delta?.prev?.cardId as string | undefined) ?? null,
+  ]).filter((id): id is string => !!id))];
   if (cardIds.length === 0) return result;
 
   const rows = await db.select({

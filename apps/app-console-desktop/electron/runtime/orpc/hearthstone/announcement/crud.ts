@@ -9,6 +9,7 @@ import { Announcement, AnnouncementItem, Format as HearthstoneFormat } from '@tc
 
 import { getLocalDb, type LocalDb } from '../../../lib/hearthstone/hsdata-local-db';
 import { announcementFormatKeywords, replayConstructedAnnouncements } from '../../../lib/hearthstone/announcement/apply-constructed';
+import { loadCardVariants } from '../../../lib/hearthstone/announcement/card-variants';
 import { readProjectionUpdates } from '../../../lib/hearthstone/announcement/projection';
 import { loadCardSetLookup } from '../../../lib/legality/hearthstone-card-sets';
 import { sortGlow } from '@tcg-cards/shared/hearthstone/glow';
@@ -254,7 +255,8 @@ const apply = os
       });
 
       if (!input.dryRun) {
-        const updates = await readProjectionUpdates(tx, items);
+        const cardVariants = await loadCardVariants(tx as unknown as LocalDb);
+        const updates = await readProjectionUpdates(tx, items, cardVariants);
         if (updates.length > 0) {
           await tx.execute(sql`
             update ${AnnouncementItem}

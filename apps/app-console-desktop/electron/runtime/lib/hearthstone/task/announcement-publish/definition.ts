@@ -11,8 +11,9 @@ import {
 } from '@tcg-cards/db/schema/remote/hearthstone';
 
 import { createDefinition } from '#task/definition';
+import { loadCardVariants } from '../../announcement/card-variants';
 import { readProjectionUpdates } from '../../announcement/projection';
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb, type LocalDb } from '../../hsdata-local-db';
 import { requireHearthstonePublishTargetByIdentity } from '../../hsdata-publish-target';
 import { chunkValues } from '../../hsdata-publish';
 
@@ -63,7 +64,8 @@ export const announcementPublishTaskDefinition = createDefinition(announcementPu
     const { localAnnouncements, localItems } = await localDb.transaction(async tx => {
       const localAnnouncements = await tx.select().from(LocalAnnouncement);
       const localItems = await tx.select().from(LocalAnnouncementItem);
-      const updates = await readProjectionUpdates(tx, localItems);
+      const cardVariants = await loadCardVariants(tx as unknown as LocalDb);
+      const updates = await readProjectionUpdates(tx, localItems, cardVariants);
       if (updates.length > 0) {
         throw new Error('有公告变更尚未应用。请在公告编辑页点击「应用」后再发布。');
       }

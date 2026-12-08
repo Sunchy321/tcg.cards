@@ -4,6 +4,7 @@ import { CardImageAsset } from '@tcg-cards/db/schema/shared/hearthstone/card-ima
 import { locale, type Locale } from '@tcg-cards/model/hearthstone/schema/basic';
 
 import { getLocalDb } from '../hsdata-local-db';
+import { loadCardVariants } from './card-variants';
 import {
   buildRenderSideInputs,
   prepareSingleSide,
@@ -26,12 +27,14 @@ export interface RenderAllStreamInput {
  * re-renders every side/lang image. Emits `{type:'total'}`, per-image
  * `{type:'progress', done, total}` and finally `{type:'end'}`.
  */
-export function buildRenderAllStreamResponse(input: RenderAllStreamInput): Response {
+export async function buildRenderAllStreamResponse(input: RenderAllStreamInput): Promise<Response> {
   const langList = input.langs.length > 0 ? input.langs : [...locale.options];
+  const cardVariants = await loadCardVariants(getLocalDb());
   const inputs = buildRenderSideInputs(
     input.items,
     { version: input.version, lastVersion: input.lastVersion },
     langList,
+    cardVariants,
   );
 
   const stream = new ReadableStream<Uint8Array>({

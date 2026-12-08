@@ -125,8 +125,9 @@ export const announcementItem = z.strictObject({
   relatedCards: z.string().array(),
 
   projection: z.object({
-    formats: z.array(z.string()),
-    cards:   z.array(z.string()),
+    formats:     z.array(z.string()),
+    cards:       z.array(z.string()),
+    pairedCards: z.array(z.string()).optional(),
   }).catchall(z.unknown()),
 
   createdAt: z.iso.datetime(),
