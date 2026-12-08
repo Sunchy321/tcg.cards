@@ -237,32 +237,60 @@
             </ul>
           </UCard>
 
-          <UCard v-if="changeItems.length > 0" class="text-(--color-hs-surface-text) mt-4 overflow-hidden" :ui="sidebarCardUi">
-            <h2 class="-mx-3 mb-4 flex items-center gap-2 border-b border-default px-3 pb-2 text-base font-semibold sm:-mx-4 sm:px-4">
-              <svg
-                class="size-5 shrink-0 text-black"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                aria-hidden="true"
-                focusable="false"
-              >
-                <path d="M2.5 7h5M5 4.5v5m-2.5 7.5h5M11 7h9m-9 10h6" />
-              </svg>
-              {{ $t('hearthstone.card.changeHistory') }}
-            </h2>
-            <div class="space-y-2">
-              <AnnouncementItemCell
-                v-for="item in changeItems"
-                :key="item.id"
-                :item="item"
-                layout="compact"
-                :announcement-date="item.date"
-                :announcement-name="item.name"
-              />
+          <UCard v-if="changeHistoryStatus === 'success'" class="text-(--color-hs-surface-text) mt-4 overflow-hidden" :ui="sidebarCardUi">
+            <div class="-mx-3 mb-4 flex items-center justify-between gap-2 border-b border-default px-3 pb-2 sm:-mx-4 sm:px-4">
+              <h2 class="flex items-center gap-2 text-base font-semibold">
+                <svg
+                  class="size-5 shrink-0 text-black"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                  aria-hidden="true"
+                  focusable="false"
+                >
+                  <path d="M2.5 7h5M5 4.5v5m-2.5 7.5h5M11 7h9m-9 10h6" />
+                </svg>
+                {{ $t('hearthstone.card.changeHistory') }}
+              </h2>
+              <UDropdownMenu :items="changeFilterItems" :content="{ align: 'end' }">
+                <UButton
+                  :icon="changeFilterIcons[changeFilter]"
+                  size="xs"
+                  :color="changeFilter === 'all' ? 'neutral' : 'primary'"
+                  :variant="changeFilter === 'all' ? 'ghost' : 'soft'"
+                  :aria-label="changeFilterLabel"
+                  :title="changeFilterLabel"
+                />
+              </UDropdownMenu>
             </div>
+            <div v-if="changeGroups.length > 0" class="space-y-2">
+              <section v-for="group in changeGroups" :key="group.id">
+                <h3 v-if="group.date || group.name" class="mb-1 text-xs text-muted">
+                  <NuxtLink
+                    :to="`/announcement/${group.id}`"
+                    target="_blank"
+                    rel="noopener"
+                    class="underline decoration-current/40 underline-offset-2 hover:text-default"
+                  >
+                    <time v-if="group.date" :datetime="group.date">{{ group.date }}</time>
+                    <span v-if="group.date && group.name"> · </span>
+                    <span v-if="group.name">{{ group.name }}</span>
+                  </NuxtLink>
+                </h3>
+                <div v-for="item in group.events" :key="item.id" class="flex flex-wrap items-center gap-x-2">
+                  <AnnouncementItemCell :item="item" layout="compact" class="min-w-0" />
+                  <span
+                    v-if="item.format && $te(`hearthstone.format.${item.format}`)"
+                    class="text-xs text-muted"
+                  >
+                    {{ $t(`hearthstone.format.${item.format}`) }}
+                  </span>
+                </div>
+              </section>
+            </div>
+            <p v-else class="text-sm text-muted">{{ $t(`hearthstone.card.emptyChangeHistoryFilter.${changeFilter}`) }}</p>
           </UCard>
 
           <UCard v-if="splitVersionGroups.length > 0" class="text-(--color-hs-surface-text) mt-4 overflow-hidden" :ui="sidebarCardUi">
@@ -371,6 +399,7 @@ import type { ImageVariant } from '#model/hearthstone/schema/data/image';
 import { isCardImageVariantAllowed, type CardImageVariantRow, type ImageVariantMechanicIds } from '#shared/hearthstone/card-image-variant';
 
 import { CodeDiff } from 'v-code-diff';
+import { groupCardHistory, type CardHistoryFilter } from '~/utils/card-history';
 import { getHearthstoneLabel } from '~/utils/hearthstone-labels';
 
 const { $orpc } = useNuxtApp();
@@ -433,13 +462,32 @@ useTitle(() => data.value?.localization.name ?? '');
 
 // Change history
 
-const changeHistoryKey = computed(() => `hearthstone-card-changes:${route.params.id}`);
+const changeHistoryKey = computed(() => `hearthstone-card-changes:${route.params.id}:${lang.value}`);
 
-const { data: changeItems } = await useAsyncData(
+const { data: changeItems, status: changeHistoryStatus } = await useAsyncData(
   changeHistoryKey,
   () => $orpc.hearthstone.announcement.cardHistory({ cardId: route.params.id as string, lang: lang.value }),
   { default: () => [] },
 );
+
+const changeFilters: CardHistoryFilter[] = ['all', 'availability', 'card'];
+const changeFilterIcons: Record<CardHistoryFilter, string> = {
+  all:          'lucide:layers',
+  availability: 'lucide:badge-check',
+  card:         'lucide:file-pen-line',
+};
+const changeFilter = ref<CardHistoryFilter>('card');
+const changeFilterLabel = computed(() => t('hearthstone.card.filterChangeHistory', {
+  filter: t(`hearthstone.card.changeHistoryFilter.${changeFilter.value}`),
+}));
+const changeFilterItems = computed(() => changeFilters.map(filter => ({
+  label:    t(`hearthstone.card.changeHistoryFilter.${filter}`),
+  icon:     changeFilterIcons[filter],
+  type:     'checkbox' as const,
+  checked:  changeFilter.value === filter,
+  onSelect: () => { changeFilter.value = filter; },
+})));
+const changeGroups = computed(() => groupCardHistory(changeItems.value, changeFilter.value));
 
 // Version
 

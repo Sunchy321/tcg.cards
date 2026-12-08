@@ -677,13 +677,24 @@ export default {
     },
 
     card: {
-      '$self':         '卡牌',
-      'versions':      '版本信息',
-      'related':       '相关卡牌',
-      'noRelated':     '暂无相关卡牌',
-      'notFound':      '找不到卡牌',
-      'tagCopied':     '标签已复制',
-      'changeHistory': '变更历史',
+      '$self':               '卡牌',
+      'versions':            '版本信息',
+      'related':             '相关卡牌',
+      'noRelated':           '暂无相关卡牌',
+      'notFound':            '找不到卡牌',
+      'tagCopied':           '标签已复制',
+      'changeHistory':       '变更历史',
+      'filterChangeHistory': '筛选变更历史（{filter}）',
+      'changeHistoryFilter': {
+        all:          '全部显示',
+        availability: '可用性变动',
+        card:         '卡牌变动',
+      },
+      'emptyChangeHistoryFilter': {
+        all:          '没有变动记录。',
+        availability: '没有可用性变动。',
+        card:         '没有卡牌变动。',
+      },
 
       'showAllVersions':   '显示全部 {n} 个版本',
       'showFewerVersions': '收起早期版本',

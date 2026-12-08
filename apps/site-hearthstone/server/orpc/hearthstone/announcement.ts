@@ -1,6 +1,6 @@
 import { os } from '@orpc/server';
 import z from 'zod';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 import { announcementItem } from '@tcg-cards/model/hearthstone/schema/announcement';
 import type { GlowEntry } from '@tcg-cards/model/hearthstone/schema/announcement';
@@ -191,8 +191,15 @@ const cardHistory = os
       .select({ item: AnnouncementItem })
       .from(AnnouncementItem)
       .innerJoin(Announcement, eq(Announcement.id, AnnouncementItem.announcementId))
-      .where(sql`(${AnnouncementItem.projection}->'cards') @> ${JSON.stringify([input.cardId])}::jsonb`)
-      .orderBy(desc(Announcement.date), asc(AnnouncementItem.order));
+      .where(or(
+        // Older projections can omit the card directly named by the announcement.
+        and(
+          inArray(AnnouncementItem.type, ['card_update', 'card_change']),
+          eq(AnnouncementItem.cardId, input.cardId),
+        ),
+        sql`(${AnnouncementItem.projection}->'cards') @> ${JSON.stringify([input.cardId])}::jsonb`,
+      ))
+      .orderBy(desc(Announcement.date), asc(Announcement.id), asc(AnnouncementItem.order));
 
     const annMap = await announcementContexts(rows);
     const images = await resolveAnnouncementItemImages(

@@ -671,13 +671,24 @@ export default {
     },
 
     card: {
-      '$self':         'Cards',
-      'versions':      'Version information',
-      'related':       'Related cards',
-      'noRelated':     'No related cards',
-      'notFound':      'Card not found',
-      'tagCopied':     'Tag copied',
-      'changeHistory': 'Change history',
+      '$self':               'Cards',
+      'versions':            'Version information',
+      'related':             'Related cards',
+      'noRelated':           'No related cards',
+      'notFound':            'Card not found',
+      'tagCopied':           'Tag copied',
+      'changeHistory':       'Change history',
+      'filterChangeHistory': 'Filter change history ({filter})',
+      'changeHistoryFilter': {
+        all:          'Show all',
+        availability: 'Availability changes',
+        card:         'Card changes',
+      },
+      'emptyChangeHistoryFilter': {
+        all:          'No changes.',
+        availability: 'No availability changes.',
+        card:         'No card changes.',
+      },
 
       'showAllVersions':   'Show all {n} versions',
       'showFewerVersions': 'Show fewer versions',
