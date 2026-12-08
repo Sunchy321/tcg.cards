@@ -13,7 +13,7 @@
       :close-delay="100"
       :ui="{ content: 'bg-transparent shadow-none ring-0 border-0 p-0 pointer-events-none' }"
     >
-      <span>{{ displayName }}</span>
+      <span><slot name="label">{{ displayName }}</slot></span>
       <template #content>
         <CardImage
           class="card-avatar-popover-image"
@@ -27,7 +27,7 @@
         />
       </template>
     </UPopover>
-    <span v-else>{{ displayName }}</span>
+    <span v-else><slot name="label">{{ displayName }}</slot></span>
   </component>
 </template>
 

@@ -238,10 +238,10 @@
           </UCard>
 
           <UCard v-if="changeHistoryStatus === 'success'" class="text-(--color-hs-surface-text) mt-4 overflow-hidden" :ui="sidebarCardUi">
-            <div class="-mx-3 mb-4 flex items-center justify-between gap-2 border-b border-default px-3 pb-2 sm:-mx-4 sm:px-4">
+            <div class="-mx-3 mb-2 flex items-center justify-between gap-2 border-b border-default px-3 pb-2 sm:-mx-4 sm:px-4">
               <h2 class="flex items-center gap-2 text-base font-semibold">
                 <svg
-                  class="size-5 shrink-0 text-black"
+                  class="size-5 shrink-0"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -265,28 +265,28 @@
                 />
               </UDropdownMenu>
             </div>
-            <div v-if="changeGroups.length > 0" class="space-y-2">
-              <section v-for="group in changeGroups" :key="group.id">
-                <h3 v-if="group.date || group.name" class="mb-1 text-xs text-muted">
-                  <NuxtLink
-                    :to="`/announcement/${group.id}`"
-                    target="_blank"
-                    rel="noopener"
-                    class="underline decoration-current/40 underline-offset-2 hover:text-default"
-                  >
-                    <time v-if="group.date" :datetime="group.date">{{ group.date }}</time>
-                    <span v-if="group.date && group.name"> · </span>
-                    <span v-if="group.name">{{ group.name }}</span>
-                  </NuxtLink>
-                </h3>
-                <div v-for="item in group.events" :key="item.id" class="flex flex-wrap items-center gap-x-2">
-                  <AnnouncementItemCell :item="item" layout="compact" class="min-w-0" />
+            <div v-if="changeGroups.length > 0" class="grid grid-cols-[max-content_fit-content(36%)_minmax(0,1fr)] gap-x-2.5 gap-y-1 text-base/5">
+              <section v-for="group in changeGroups" :key="group.id" class="col-span-3 grid grid-cols-subgrid gap-y-1">
+                <div v-for="item in group.events" :key="item.id" class="col-span-3 grid grid-cols-subgrid items-center">
+                  <AnnouncementItemCell :item="item" layout="history" class="min-w-0 leading-none" />
                   <span
                     v-if="item.format && $te(`hearthstone.format.${item.format}`)"
-                    class="text-xs text-muted"
+                    class="col-start-2 min-w-0 wrap-anywhere text-muted"
                   >
                     {{ $t(`hearthstone.format.${item.format}`) }}
                   </span>
+                  <div v-if="group.date || group.name" class="col-start-3 min-w-0 wrap-anywhere text-muted tabular-nums">
+                    <NuxtLink
+                      :to="`/announcement/${group.id}`"
+                      target="_blank"
+                      rel="noopener"
+                      class="underline decoration-current/40 underline-offset-2 hover:text-default"
+                    >
+                      <time v-if="group.date" :datetime="group.date" class="whitespace-nowrap">{{ group.date }}</time>
+                      <span v-if="group.date && group.name"> · </span>
+                      <span v-if="group.name">{{ group.name }}</span>
+                    </NuxtLink>
+                  </div>
                 </div>
               </section>
             </div>

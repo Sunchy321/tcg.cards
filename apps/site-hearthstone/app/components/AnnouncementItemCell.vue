@@ -1,5 +1,5 @@
 <template>
-  <div class="hs-announcement-item-cell p-1">
+  <div class="hs-announcement-item-cell" :class="{ 'p-1': layout !== 'history' }">
     <div
       v-if="announcementDate || announcementName"
       class="mb-1 truncate text-[11px] text-gray-500 dark:text-gray-400"
@@ -81,29 +81,40 @@
     </template>
 
     <template v-else-if="item">
-      <div v-if="layout === 'compact'" class="flex min-w-0 items-center gap-1.5">
+      <div v-if="layout !== 'full'" class="flex min-w-0 items-center gap-1.5">
         <CardUpdateAvatar
           v-if="item.type === 'card_update' && item.cardId"
           :card-id="item.cardId"
           :version="version"
           :type="item.type"
-          :name="item.cardName"
+          :name="layout === 'history' ? statusText : item.cardName"
+          :no-link="layout === 'history'"
           :prev="sideOf('prev')"
           :curr="sideOf('curr')"
           class="min-w-0 truncate"
-        />
+        >
+          <template v-if="layout === 'history'" #label>
+            <StatusIcon :status="item.status ?? item.type" :score="item.score" :label="statusText" class="align-middle" />
+          </template>
+        </CardUpdateAvatar>
         <CardAvatar
           v-else-if="item.type === 'card_change' && item.cardId"
           :card-id="item.cardId"
           :version="version"
           :type="item.type"
-          :name="item.cardName"
+          :name="layout === 'history' ? statusText : item.cardName"
+          :no-link="layout === 'history'"
           :render-hash="sideOf('base')?.hash"
           :variant="variantOf(sideOf('base')?.template)"
           class="min-w-0 truncate"
-        />
+        >
+          <template v-if="layout === 'history'" #label>
+            <StatusIcon :status="item.status ?? item.type" :score="item.score" :label="statusText" class="align-middle" />
+          </template>
+        </CardAvatar>
+        <StatusIcon v-else-if="layout === 'history'" :status="item.status ?? item.type" :score="item.score" :label="statusText" />
         <span v-else class="min-w-0 truncate font-medium">{{ displayText }}</span>
-        <TypeBadge v-if="hasItemBadge" :type="item.type" :status="item.status" :score="item.score" size="xs" class="shrink-0" />
+        <TypeBadge v-if="layout === 'compact' && hasItemBadge" :type="item.type" :status="item.status" :score="item.score" size="xs" class="shrink-0" />
       </div>
 
       <div v-else class="grid grid-cols-1 justify-items-center">
@@ -162,7 +173,7 @@ interface CellItem {
 const props = withDefaults(defineProps<{
   entity?:           UpdateEntity | null;
   item?:             CellItem | null;
-  layout:            'compact' | 'full';
+  layout:            'compact' | 'full' | 'history';
   announcementName?: string | null;
   announcementDate?: string | null;
 }>(), {
@@ -210,6 +221,19 @@ const ruleLabel = (ruleId: string) => {
   }
   return ruleId;
 };
+
+/** Describes what happened when the card history already provides the subject and scope. */
+const statusText = computed(() => {
+  const item = props.item;
+  if (!item) {
+    return '';
+  }
+  if (item.status === 'score' && item.score != null) {
+    return t('hearthstone.legalityDisplay.score', { n: item.score });
+  }
+  const key = `hearthstone.changeStatus.${item.status}`;
+  return te(key) ? t(key) : t(`hearthstone.changeType.${item.type}`);
+});
 
 const displayText = computed(() => {
   const it = props.item;
