@@ -1,6 +1,130 @@
 export default {
   cardArtistCredit: '画师 · {name}',
 
+  statusGuide: {
+    title:      '状态图标说明',
+    scoreValue: '{score} 分',
+    groups:     {
+      legality:    '合法性',
+      cardUpdates: '卡牌更新',
+      other:       '其他',
+    },
+    statuses: {
+      banned: {
+        name:        '禁止',
+        description: '这张牌在该赛制中被禁用。',
+      },
+      banned_as_commander: {
+        name:        '禁止用作指挥官',
+        description: '这张牌不能担任指挥官。符合其他构筑规则时，仍可放入套牌。',
+      },
+      banned_as_companion: {
+        name:        '禁止用作行侣',
+        description: '这张牌不能被指定为行侣。符合其他构筑规则时，仍可放入套牌。',
+      },
+      banned_in_bo1: {
+        name:        '在 BO1 中禁止',
+        description: '这张牌仅在一局定胜负（BO1）的对局中禁用。',
+      },
+      banned_in_card_pool: {
+        name:        '随机池禁用',
+        description: '这张牌被排除在随机卡池之外。能否通过其他方式获得，取决于赛制规则和卡牌效果。',
+      },
+      banned_in_deck: {
+        name:        '构筑禁用',
+        description: '这张牌不能放入套牌，但仍可在对局中随机生成。',
+      },
+      suspended: {
+        name:        '暂缓',
+        description: '这张牌在该赛制中暂时停用，期间不能放入套牌。',
+      },
+      nerf: {
+        name:        '削弱',
+        description: '这张牌在平衡性调整中被削弱。',
+      },
+      bugged: {
+        name:        '存在问题',
+        description: '这张牌存在影响其表现的已知问题。',
+      },
+      restricted: {
+        name:        '限制',
+        description: '同一副套牌连同备牌合计只能使用这张牌一张。',
+      },
+      minor: {
+        name:        '次要',
+        description: '对局中可直接获得、通常不属于赛制主要牌池的辅助内容。',
+      },
+      tweak: {
+        name:        '调整',
+        description: '这张牌经过平衡性调整，可能同时包含增强和削弱。',
+      },
+      rework: {
+        name:        '重做',
+        description: '这张牌的能力或玩法有明显变化。',
+      },
+      legal: {
+        name:        '可用',
+        description: '这张牌可按该赛制的常规规则使用。',
+      },
+      buff: {
+        name:        '增强',
+        description: '这张牌在平衡性调整中被增强。',
+      },
+      bugfix: {
+        name:        'Bug 修复',
+        description: '这张牌的一个问题已修复。',
+      },
+      game_changer: {
+        name:        '主宰牌',
+        description: '这张牌会占用所选指挥官分级允许使用的主宰牌名额。',
+      },
+      derived: {
+        name:        '派生',
+        description: '这张牌可在同一赛制的对局中由其他卡牌生成。',
+      },
+      revert: {
+        name:        '回调',
+        description: '这张牌先前的一项改动已撤销。',
+      },
+      text_fix: {
+        name:        '文本修正',
+        description: '这张牌的文字错误已修正。',
+      },
+      text_adjust: {
+        name:        '文本调整',
+        description: '这张牌的文字表述有调整。',
+      },
+      score: {
+        name:        '分值',
+        description: '在采用积分表的赛制中，数字表示这张牌的分值。',
+      },
+      extend: {
+        name:        '系列扩充',
+        description: '现有系列推出了补充卡牌。',
+      },
+      cosmetic: {
+        name:        '仅外观',
+        description: '这张牌仅用于外观展示，不影响对局。',
+      },
+      unavailable: {
+        name:        '不可用',
+        description: '这张牌不在该赛制的可用牌池内，例如已经轮换出去。',
+      },
+      unknown: {
+        name:        '未知状态',
+        description: '这张牌或这项变更的状态未知。',
+      },
+      format_birth: {
+        name:        '赛制上线',
+        description: '该赛制开始开放。',
+      },
+      format_death: {
+        name:        '赛制下架',
+        description: '该赛制已停止开放。',
+      },
+    },
+  },
+
   seriesCatalog: {
     title:        '系列',
     types:        '系列类型',

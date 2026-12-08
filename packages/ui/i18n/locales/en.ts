@@ -1,6 +1,130 @@
 export default {
   cardArtistCredit: 'Artist · {name}',
 
+  statusGuide: {
+    title:      'Status Icon Guide',
+    scoreValue: 'Score: {score}',
+    groups:     {
+      legality:    'Legality',
+      cardUpdates: 'Card Updates',
+      other:       'Other',
+    },
+    statuses: {
+      banned: {
+        name:        'Banned',
+        description: 'This card is prohibited in the format.',
+      },
+      banned_as_commander: {
+        name:        'Banned as Commander',
+        description: 'This card cannot be your commander. You may still include it elsewhere in your deck if it meets the other deck-building rules.',
+      },
+      banned_as_companion: {
+        name:        'Banned as Companion',
+        description: 'This card cannot be your chosen companion. You may still include it in your deck if it meets the other deck-building rules.',
+      },
+      banned_in_bo1: {
+        name:        'Banned in BO1',
+        description: 'This card is banned in best-of-one matches.',
+      },
+      banned_in_card_pool: {
+        name:        'Banned in Card Pool',
+        description: 'This card is excluded from the random card pool. Other ways of obtaining it depend on the format and card effects.',
+      },
+      banned_in_deck: {
+        name:        'Banned in Deck',
+        description: 'This card cannot be added to a deck, but can still be randomly generated during play.',
+      },
+      suspended: {
+        name:        'Suspended',
+        description: 'This card is temporarily unavailable for deck building in the format.',
+      },
+      nerf: {
+        name:        'Nerf',
+        description: 'The card was made weaker in a balance update.',
+      },
+      bugged: {
+        name:        'Bugged',
+        description: 'The card has a known issue that affects how it works.',
+      },
+      restricted: {
+        name:        'Restricted',
+        description: 'You may include at most one copy of this card in your deck, including the sideboard.',
+      },
+      minor: {
+        name:        'Minor',
+        description: 'Supporting content available directly during play, usually outside the format’s main pool.',
+      },
+      tweak: {
+        name:        'Tweak',
+        description: 'The card received a balance adjustment that can include both buffs and nerfs.',
+      },
+      rework: {
+        name:        'Rework',
+        description: 'The card’s abilities or how it plays changed substantially.',
+      },
+      legal: {
+        name:        'Legal',
+        description: 'This card is available under the format’s normal rules.',
+      },
+      buff: {
+        name:        'Buff',
+        description: 'The card was made stronger in a balance update.',
+      },
+      bugfix: {
+        name:        'Bug Fix',
+        description: 'An issue affecting the card was fixed.',
+      },
+      game_changer: {
+        name:        'Game Changer',
+        description: 'This card counts toward the Game Changer limit for your Commander bracket.',
+      },
+      derived: {
+        name:        'Derived',
+        description: 'This card can be created during play by another card in the same format.',
+      },
+      revert: {
+        name:        'Revert',
+        description: 'A previous change to the card was undone.',
+      },
+      text_fix: {
+        name:        'Text Fix',
+        description: 'An error in the card text was corrected.',
+      },
+      text_adjust: {
+        name:        'Text Adjustment',
+        description: 'The wording of the card text was updated.',
+      },
+      score: {
+        name:        'Score',
+        description: 'The number shows the card’s point value in formats that use a points list.',
+      },
+      extend: {
+        name:        'Set Expansion',
+        description: 'New cards were released as an addition to an existing set.',
+      },
+      cosmetic: {
+        name:        'Cosmetic Only',
+        description: 'This card changes appearance only and does not affect gameplay.',
+      },
+      unavailable: {
+        name:        'Unavailable',
+        description: 'This card is outside the format’s available card pool, for example because it has rotated out.',
+      },
+      unknown: {
+        name:        'Unknown Status',
+        description: 'The status is unknown.',
+      },
+      format_birth: {
+        name:        'Format Launch',
+        description: 'The format became available for play.',
+      },
+      format_death: {
+        name:        'Format Retirement',
+        description: 'The format stopped being available for play.',
+      },
+    },
+  },
+
   seriesCatalog: {
     title:        'Sets',
     types:        'Set types',
