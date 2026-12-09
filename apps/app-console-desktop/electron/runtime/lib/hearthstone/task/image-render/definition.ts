@@ -17,7 +17,7 @@ import { buildCardImageMissingPlan, buildCardImageRequirementExportFile, buildCa
 import { importCardImageFilesToLocalBucket } from '@tcg-cards/console-api/lib/hearthstone/card-image-local-import';
 import { buildDebugRenderRequests, buildCardIdRenderRequests } from '../../image-debug';
 import { getLocalDb } from '../../hsdata-local-db';
-import { requireHearthstoneImageBucketDir, requireHearthstoneImageRendererBaseUrl } from '../../image-config';
+import { requireHearthstoneImageDirectory, requireHearthstoneImageRendererBaseUrl } from '../../image-config';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
@@ -62,7 +62,7 @@ interface RenderCtx {
   overallSkipped:    number;
   overallRejected:   number;
   rendererBaseUrl:   string;
-  bucketDir:         string;
+  gameDirectory:     string;
   outputMode:        ImageOutputMode;
   /** ZIP archive path (download mode only). */
   archivePath?:      string;
@@ -142,7 +142,7 @@ export async function executeImageRenderBlock(input: {
     return;
   }
 
-  const { filters, rendererBaseUrl, bucketDir } = ctx;
+  const { filters, rendererBaseUrl, gameDirectory } = ctx;
 
   let requirementsFile: any;
   let exportResult: any;
@@ -237,7 +237,7 @@ export async function executeImageRenderBlock(input: {
         requirementContent: exportResult.content ?? '{}',
         requirementName:    exportResult.fileName ?? '',
         files:              renderedFiles.map(f => ({ fileName: f.fileName, bytes: f.bytes })),
-        bucketDir, force:              false, dryRun:             false,
+        gameDirectory, force:              false, dryRun:             false,
       });
       const fileByName = new Map(renderedFiles.map(f => [f.fileName, f]));
       const db = getLocalDb();
@@ -312,7 +312,7 @@ export const imageRenderTaskDefinition: TaskDefinition = {
         overallSkipped:  0,
         overallRejected: 0,
         rendererBaseUrl: requireHearthstoneImageRendererBaseUrl(),
-        bucketDir:       requireHearthstoneImageBucketDir(),
+        gameDirectory:   requireHearthstoneImageDirectory(),
         outputMode:      (params as any).outputMode ?? 'import',
       });
 

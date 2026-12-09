@@ -27,14 +27,13 @@ export interface CardImageLocalImportFile {
 }
 
 /** Input payload required to validate PNG files and write WebP assets locally. */
-export interface CardImageLocalImportInput {
+export type CardImageLocalImportInput = {
   requirementContent: string;
   requirementName:    string;
   files:              CardImageLocalImportFile[];
-  bucketDir:          string;
   force:              boolean;
   dryRun:             boolean;
-}
+} & ({ bucketDir: string, gameDirectory?: never } | { gameDirectory: string, bucketDir?: never });
 
 /** Rejected local import file paired with one readable error message. */
 export interface CardImageLocalImportProblem {
@@ -290,7 +289,10 @@ export async function importCardImageFilesToLocalBucket(
         await convertPngToWebp(inputPngPath, tempWebpPath);
 
         const webpBytes = await readFile(tempWebpPath);
-        const outputPath = join(input.bucketDir, buildCardImageR2Key(request.card.renderHash, request.variant));
+        const key = buildCardImageR2Key(request.card.renderHash, request.variant);
+        const outputPath = input.gameDirectory == null
+          ? join(input.bucketDir, key)
+          : join(input.gameDirectory, key.slice('hearthstone/'.length));
 
         if (existsSync(outputPath)) {
           const existingBytes = await readFile(outputPath);

@@ -3,6 +3,7 @@
     :title="title"
     :page-task="pageTask"
     :stages="stages"
+    :hide-error-details="hideErrorDetails"
     @pause="handleControl('pause')"
     @resume="handleControl('resume')"
     @cancel="handleControl('cancel')"
@@ -67,7 +68,12 @@ export interface TaskControllerMultiTaskItem {
   operation: TaskOperation;
 }
 
-const props = defineProps<{ title: string, operations: TaskOperation[], multiTask?: TaskControllerMultiTaskItem[] }>();
+const props = defineProps<{
+  title:             string;
+  operations:        TaskOperation[];
+  multiTask?:        TaskControllerMultiTaskItem[];
+  hideErrorDetails?: boolean;
+}>();
 const emit = defineEmits<{
   'completed':     [snapshot: TaskPageSnapshot];
   'failed':        [taskRunId: string, errorCode: string | null, errorMessage: string | null];
@@ -168,7 +174,7 @@ async function execute(operation: TaskOperation) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     emit('create-error', operation.key, message);
-    useToast().add({ title: '创建任务失败', description: message, color: 'error' });
+    useToast().add({ title: '创建任务失败', description: props.hideErrorDetails ? '请稍后重试。' : message, color: 'error' });
   } finally {
     isCreating.value = false;
   }
@@ -180,7 +186,8 @@ async function handleControl(kind: 'pause' | 'resume' | 'cancel') {
     const task = await window.desktop.tasks.control(currentTaskRunId.value, kind);
     if (task.pageSnapshot) applySnapshot(task.pageSnapshot);
   } catch (error) {
-    useToast().add({ title: '任务操作失败', description: error instanceof Error ? error.message : String(error), color: 'error' });
+    const message = props.hideErrorDetails ? '请稍后重试。' : error instanceof Error ? error.message : String(error);
+    useToast().add({ title: '任务操作失败', description: message, color: 'error' });
   }
 }
 
@@ -192,7 +199,7 @@ async function handleRetry() {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     emit('create-error', activeOpKey.value ?? 'retry', message);
-    useToast().add({ title: '重试任务失败', description: message, color: 'error' });
+    useToast().add({ title: '重试任务失败', description: props.hideErrorDetails ? '请稍后重试。' : message, color: 'error' });
   }
 }
 

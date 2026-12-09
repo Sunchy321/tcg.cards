@@ -203,7 +203,7 @@
                 <span class="ml-2 truncate font-mono text-default">{{ imageSettings.rendererBaseUrl ?? '-' }}</span>
               </div>
               <div class="flex items-center justify-between">
-                <span class="text-muted shrink-0">Bucket Dir</span>
+                <span class="text-muted shrink-0">图片目录</span>
                 <span class="ml-2 truncate font-mono text-default">{{ imageSettings.bucketDir ?? '-' }}</span>
               </div>
 
@@ -483,7 +483,7 @@ const hasImageConfig = computed(() => (
 const missingConfigText = computed(() => {
   const missing: string[] = [];
   if (imageSettings.value.rendererBaseUrl == null) missing.push('Renderer Base URL');
-  if (imageSettings.value.bucketDir == null) missing.push('Bucket Directory');
+  if (imageSettings.value.bucketDir == null) missing.push('图片目录');
   return missing.join(' / ');
 });
 

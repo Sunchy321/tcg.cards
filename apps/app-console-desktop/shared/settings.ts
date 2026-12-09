@@ -104,6 +104,18 @@ export const configuration = z.strictObject({
 
 /** Validated ordinary settings, safe for the advanced editor. */
 export type Configuration = z.infer<typeof configuration>;
+
+/** Resolves the game folder while retaining the location used by an older bucket setting. */
+export function getGameImageDirectory(game: 'hearthstone' | 'yugioh', config: Configuration): string | null {
+  const explicit = config.paths[`${game}.image`];
+  if (explicit != null) {
+    return explicit;
+  }
+
+  const root = config.games[game]?.image?.bucketDir ?? config.paths.asset;
+  return root == null ? null : `${root.replace(/\/+$/, '')}/${game}`;
+}
+
 /** User-visible outcome of inheriting one category of legacy settings. */
 export interface MigrationItem {
   label:  string;

@@ -32,6 +32,7 @@ import { resolvePublishTarget as resolveSelectedPublishTarget, resolveSearchD1Ta
 import { verifyDevelopment } from './development-trust';
 import type { IpcMainInvokeEvent, MessageBoxOptions } from 'electron';
 import type { PathOverrides, RuntimeOverrides } from './runtime/runtime-config';
+import { getGameImageDirectory } from '../shared/settings';
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'tcg-console', privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -231,13 +232,15 @@ async function buildRuntimeSettings(settings: Settings): Promise<RuntimeOverride
     hearthstoneImage: {
       rendererBaseUrl: image?.rendererBaseUrl ?? null,
       bucketDir:       image?.bucketDir ?? null,
+      gameDirectory:   getGameImageDirectory('hearthstone', config),
     },
     publishTargets,
     searchServiceSession: searchServiceSession
       ? { baseUrl: searchServiceSession.baseUrl, cookieHeader: searchServiceSession.cookieHeader }
       : null,
     yugiohImage: {
-      bucketDir: yugiohImage?.bucketDir ?? null,
+      bucketDir:     yugiohImage?.bucketDir ?? null,
+      gameDirectory: getGameImageDirectory('yugioh', config),
     },
     aiConfig: {
       apiKey:  aiApiKey,

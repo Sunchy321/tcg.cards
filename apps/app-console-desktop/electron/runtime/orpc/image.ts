@@ -20,7 +20,7 @@ import { os } from './index';
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import {
   getHearthstoneImageSettings,
-  requireHearthstoneImageBucketDir,
+  requireHearthstoneImageDirectory,
   requireHearthstoneImageRendererBaseUrl,
 } from '../lib/hearthstone/image-config';
 import { buildCardIdRenderRequests, buildDebugRenderRequests } from '../lib/hearthstone/image-debug';
@@ -191,7 +191,7 @@ const importLocalFiles = os
   .output(localImportResult)
   .handler(async ({ input }) => {
     try {
-      const bucketDir = requireHearthstoneImageBucketDir();
+      const gameDirectory = requireHearthstoneImageDirectory();
       const result = await importCardImageFilesToLocalBucket({
         requirementContent: input.requirementContent,
         requirementName:    input.requirementName,
@@ -199,15 +199,15 @@ const importLocalFiles = os
           fileName: file.fileName,
           bytes:    decodeBase64Bytes(file.bytesBase64),
         })),
-        bucketDir,
+        gameDirectory,
         force:  input.force ?? false,
         dryRun: input.dryRun ?? false,
       });
 
       return {
-        bucketDir,
-        summary:  result.summary,
-        problems: result.problems,
+        bucketDir: gameDirectory,
+        summary:   result.summary,
+        problems:  result.problems,
       };
     } catch (error) {
       throw toLocalImportError(error);

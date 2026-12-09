@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Settings } from './settings.ts';
+import { getGameImageDirectory } from '../shared/settings.ts';
 
 /** Isolates persistence and encryption at the configuration service boundary. */
 function fixture() {
@@ -21,6 +22,19 @@ function fixture() {
   };
   return { service: new Settings(storage, cipher), storage, cipher };
 }
+
+test('game image folders follow the shared asset root and retain older bucket settings', async () => {
+  const { service } = fixture();
+  const shared = await service.update('paths.asset', '/assets/');
+  assert.equal(getGameImageDirectory('hearthstone', shared.config), '/assets/hearthstone');
+  assert.equal(getGameImageDirectory('yugioh', shared.config), '/assets/yugioh');
+
+  const legacy = await service.update('games.hearthstone.image.bucketDir', '/older-assets');
+  assert.equal(getGameImageDirectory('hearthstone', legacy.config), '/older-assets/hearthstone');
+
+  const explicit = await service.update('paths.hearthstone.image', '/custom/hearthstone');
+  assert.equal(getGameImageDirectory('hearthstone', explicit.config), '/custom/hearthstone');
+});
 
 test('a configuration from the retired per-game publish model still loads with those keys ignored', () => {
   const cipher = {

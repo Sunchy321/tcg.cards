@@ -326,9 +326,9 @@ async function fileExists(path: string) {
   }
 }
 
-/** Configured local bucket root created and checked before any provider download begins. */
-export async function prepareYugiohImageBucket(bucketDir: string) {
-  const bucketRoot = resolve(bucketDir);
+/** Creates and checks the game directory before provider downloads begin. */
+export async function prepareYugiohImageDirectory(gameDirectory: string) {
+  const bucketRoot = resolve(gameDirectory);
 
   await mkdir(bucketRoot, { recursive: true });
   const bucketStat = await stat(bucketRoot);
@@ -342,10 +342,10 @@ export async function prepareYugiohImageBucket(bucketDir: string) {
   return bucketRoot;
 }
 
-/** Generated R2 key resolved safely inside the configured local bucket root. */
-function resolveAssetPath(bucketDir: string, r2Key: string) {
-  const bucketRoot = resolve(bucketDir);
-  const targetPath = resolve(bucketRoot, ...r2Key.split('/'));
+/** Resolves the part of a verified R2 key beneath the game's local directory. */
+function resolveAssetPath(gameDirectory: string, r2Key: string) {
+  const bucketRoot = resolve(gameDirectory);
+  const targetPath = resolve(bucketRoot, ...r2Key.split('/').slice(1));
   const targetRelative = relative(bucketRoot, targetPath);
 
   if (targetRelative.startsWith('..') || targetRelative === '') {
@@ -355,31 +355,51 @@ function resolveAssetPath(bucketDir: string, r2Key: string) {
   return targetPath;
 }
 
-/** Existing local object checked against its expected content-addressed digest. */
-export async function isYugiohImageAssetValid(bucketDir: string, r2Key: string, sha256: string) {
+/** Checks the local object and reuses a verified copy from the previous location. */
+export async function reuseYugiohImageAsset(
+  gameDirectory: string,
+  r2Key: string,
+  sha256: string,
+  legacyDirectory: string | null,
+) {
   if (buildYugiohImageR2Key(sha256) !== r2Key) {
     return false;
   }
 
-  const targetPath = resolveAssetPath(bucketDir, r2Key);
+  const targetPath = resolveAssetPath(gameDirectory, r2Key);
 
-  if (!await fileExists(targetPath)) {
+  if (await fileExists(targetPath)) {
+    return digest('sha256', new Uint8Array(await readFile(targetPath))) === sha256;
+  }
+
+  if (legacyDirectory == null || resolve(legacyDirectory) === resolve(gameDirectory)) {
     return false;
   }
 
-  return digest('sha256', new Uint8Array(await readFile(targetPath))) === sha256;
+  const legacyPath = resolveAssetPath(legacyDirectory, r2Key);
+  if (!await fileExists(legacyPath)) {
+    return false;
+  }
+
+  const bytes = new Uint8Array(await readFile(legacyPath));
+  if (digest('sha256', bytes) !== sha256) {
+    return false;
+  }
+
+  await writeYugiohImageAsset(gameDirectory, { r2Key, sha256, bytes });
+  return true;
 }
 
 /** Verified WebP atomically written under one generated local R2-layout key. */
 export async function writeYugiohImageAsset(
-  bucketDir: string,
+  gameDirectory: string,
   asset: Pick<VerifiedYugiohImage, 'bytes' | 'sha256' | 'r2Key'>,
 ) {
   if (buildYugiohImageR2Key(asset.sha256) !== asset.r2Key) {
     throw new ImageSourceError('R2_KEY_MISMATCH', 'Image R2 key does not match its SHA-256.');
   }
 
-  const targetPath = resolveAssetPath(bucketDir, asset.r2Key);
+  const targetPath = resolveAssetPath(gameDirectory, asset.r2Key);
 
   if (await fileExists(targetPath)) {
     const existing = new Uint8Array(await readFile(targetPath));

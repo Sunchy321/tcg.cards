@@ -88,11 +88,13 @@ const configureDesktopStateInput = z.strictObject({
       image: z.strictObject({
         rendererBaseUrl: z.string().trim().min(1).nullable(),
         bucketDir:       z.string().trim().min(1).nullable(),
+        gameDirectory:   z.string().trim().min(1).nullable().optional(),
       }),
     }),
     yugioh: z.strictObject({
       image: z.strictObject({
-        bucketDir: z.string().trim().min(1).nullable(),
+        bucketDir:     z.string().trim().min(1).nullable(),
+        gameDirectory: z.string().trim().min(1).nullable().optional(),
       }),
     }),
   }),

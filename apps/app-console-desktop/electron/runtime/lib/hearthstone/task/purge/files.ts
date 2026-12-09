@@ -1,4 +1,4 @@
-import { readdir, unlink } from 'node:fs/promises';
+import { readdir, realpath, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /** Recursively collects `.webp` files under `dir` whose render hash is in the orphaned set. */
@@ -30,20 +30,32 @@ async function collectImageFiles(
 /**
  * Locates the bucket files whose render hash is in the orphaned set.
  *
- * Image files live at `{bucketDir}/hearthstone/card/{category}/{zone}/{template}/{premium}/{hash.slice(0,2)}/{hash}.webp`.
+ * Image files live at `{gameDirectory}/card/{category}/{zone}/{template}/{premium}/{hash.slice(0,2)}/{hash}.webp`.
  * They are matched purely by file name — the `card_image_assets` table is not treated as the source of truth.
  */
 export async function locateImageFiles(
-  bucketDir: string,
+  gameDirectory: string,
   orphaned: ReadonlySet<string>,
+  legacyDirectory: string | null,
 ): Promise<string[]> {
   if (orphaned.size === 0) {
     return [];
   }
 
+  const cardDirectory = join(gameDirectory, 'card');
   const files: string[] = [];
-  await collectImageFiles(join(bucketDir, 'hearthstone', 'card'), orphaned, files);
-  return files;
+  await collectImageFiles(cardDirectory, orphaned, files);
+  if (legacyDirectory != null) {
+    const legacyCardDirectory = join(legacyDirectory, 'card');
+    const [currentPath, legacyPath] = await Promise.all([
+      realpath(cardDirectory).catch(() => null),
+      realpath(legacyCardDirectory).catch(() => null),
+    ]);
+    if (legacyPath != null && legacyPath !== currentPath) {
+      await collectImageFiles(legacyCardDirectory, orphaned, files);
+    }
+  }
+  return [...new Set(files)];
 }
 
 /** Deletes the given image files, reporting how many succeeded and how many failed. */

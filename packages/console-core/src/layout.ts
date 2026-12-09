@@ -178,6 +178,7 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
           { label: 'Neuron 官方库', icon: 'i-lucide-globe', to: `/${game}/data-source/neuron` },
           { label: 'CNOCG 官方库', icon: 'i-lucide-globe', to: `/${game}/data-source/cnocg` },
           { label: '卡牌数据投影', icon: 'i-lucide-box', to: `/${game}/projection` },
+          { label: '卡图导入', icon: 'i-lucide-image', to: `/${game}/image-import` },
         ],
       },
       {

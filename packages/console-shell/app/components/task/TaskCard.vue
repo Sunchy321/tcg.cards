@@ -113,6 +113,7 @@ type BlockingPageTask = Extract<TaskPageTask, { kind: 'blocking' }>;
 const props = defineProps<{
   title:             string;
   activeScopeLabel?: string;
+  hideErrorDetails?: boolean;
   pageTask:          TaskPageTask;
   stages:            TaskStage[];
 }>();
@@ -189,6 +190,11 @@ const statusColor = computed(() => statusMeta.value.color);
 
 const errorText = computed(() => {
   if (!run.value) return null;
+  if (props.hideErrorDetails) {
+    if (run.value.status === 'failed') return '任务执行失败，请检查设置和网络连接后重试。';
+    if (run.value.status === 'canceled') return '已取消';
+    if (run.value.status === 'abandoned') return '任务已结束';
+  }
   if (run.value.status === 'failed') return run.value.errorMessage || '任务执行失败';
   if (run.value.status === 'canceled') return run.value.terminalReason === 'manual_cancel' ? '已取消' : `已取消（${run.value.terminalReason ?? 'system_cancel'}）`;
   if (run.value.status === 'abandoned') return run.value.terminalReason === 'abandoned_stale_run' ? '已放弃（服务重启）' : `已放弃（${run.value.terminalReason ?? 'unknown'}）`;

@@ -1,13 +1,16 @@
 import { ORPCError } from '@orpc/server';
+import { join } from 'node:path';
 
 import { readYugiohImageOverride } from '../../runtime-config';
 
-/** Configured local Yu-Gi-Oh! asset bucket returned or one readable RPC error raised. */
-export function requireYugiohImageBucketDir() {
-  const bucketDir = readYugiohImageOverride()?.bucketDir?.trim();
+/** Resolves the current game directory and the location used by the legacy setting. */
+export function requireYugiohImageDirectories() {
+  const image = readYugiohImageOverride();
+  const legacyDirectory = image?.bucketDir ? join(image.bucketDir, 'yugioh') : null;
+  const gameDirectory = image?.gameDirectory ?? legacyDirectory;
 
-  if (bucketDir != null && bucketDir.length > 0) {
-    return bucketDir;
+  if (gameDirectory) {
+    return { gameDirectory, legacyDirectory };
   }
 
   throw new ORPCError('INTERNAL_SERVER_ERROR', {

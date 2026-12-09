@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 
 import { checkItemImages, prepareItemRequests, renderAllItems, renderPreparedRequest } from '../../../lib/hearthstone/announcement/render';
-import { requireHearthstoneImageBucketDir } from '../../../lib/hearthstone/image-config';
+import { readHearthstoneCardImage } from '../../../lib/hearthstone/image-config';
 import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
 
 const RENDERABLE_TYPES = ['card_change', 'card_update'] as const;
@@ -150,15 +150,13 @@ export const previewImage = os
   .input(previewImageSchema)
   .output(z.object({ base64: z.string() }))
   .handler(async ({ input }) => {
-    const bucketDir = requireHearthstoneImageBucketDir();
     const prefix = input.renderHash.slice(0, 2);
-    const filePath = join(bucketDir, 'hearthstone', 'card', input.category, 'hand', input.template, 'normal', prefix, `${input.renderHash}.webp`);
 
     let bytes: Buffer;
     try {
-      bytes = await readFile(filePath);
+      bytes = await readHearthstoneCardImage(input.category, 'hand', input.template, 'normal', prefix, `${input.renderHash}.webp`);
     } catch {
-      throw new ORPCError('NOT_FOUND', { message: `Rendered image not found: ${filePath}` });
+      throw new ORPCError('NOT_FOUND', { message: '找不到这张卡牌的图片。' });
     }
 
     return { base64: bytes.toString('base64') };

@@ -4,7 +4,7 @@ import { CardImageAsset } from '@tcg-cards/db/schema/shared/hearthstone/card-ima
 import { Entity, EntityLocalization, Set as HearthstoneSet } from '@tcg-cards/db/schema/local/hearthstone';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getLocalDb } from '../hsdata-local-db';
-import { requireHearthstoneImageBucketDir, requireHearthstoneImageRendererBaseUrl } from '../image-config';
+import { requireHearthstoneImageDirectory, requireHearthstoneImageRendererBaseUrl } from '../image-config';
 import { importCardImageFilesToLocalBucket } from '@tcg-cards/console-api/lib/hearthstone/card-image-local-import';
 import { buildRequest, type ImageCandidateRow } from '@tcg-cards/console-api/lib/hearthstone/card-image';
 import type { GlowEntry } from '@tcg-cards/model/hearthstone/schema/announcement';
@@ -281,7 +281,7 @@ export async function renderSingleSide(input: RenderSideInput): Promise<RenderRe
 
   // Render
   const rendererBaseUrl = requireHearthstoneImageRendererBaseUrl();
-  const bucketDir = requireHearthstoneImageBucketDir();
+  const gameDirectory = requireHearthstoneImageDirectory();
   const r2Bucket = request.target.r2Bucket;
 
   const fileName = request.output.fileName;
@@ -324,7 +324,7 @@ export async function renderSingleSide(input: RenderSideInput): Promise<RenderRe
       requirementContent,
       requirementName: `${crypto.randomUUID()}.json`,
       files:           [{ fileName, bytes: pngBytes }],
-      bucketDir,
+      gameDirectory,
       // "写入存储" must overwrite existing files whose bytes differ (e.g. after
       // a renderer change) instead of silently ignoring them.
       force:           true,

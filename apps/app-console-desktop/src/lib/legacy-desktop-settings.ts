@@ -1,5 +1,6 @@
 /** Read-only compatibility surface for the migrated Hearthstone screens. */
 import type { SettingsSnapshot } from '../../shared/settings';
+import { getGameImageDirectory } from '../../shared/settings';
 
 export interface DesktopPublishTarget {
   id:                string;
@@ -33,7 +34,7 @@ export async function setDesktopPath(key: string, path: string | null): Promise<
 export async function getDesktopHearthstoneImageSettings(): Promise<DesktopHearthstoneImageSettings> {
   const snapshot = await readSettings();
   const image = snapshot.config.games.hearthstone?.image;
-  return { rendererBaseUrl: image?.rendererBaseUrl ?? null, bucketDir: image?.bucketDir ?? null };
+  return { rendererBaseUrl: image?.rendererBaseUrl ?? null, bucketDir: getGameImageDirectory('hearthstone', snapshot.config) };
 }
 
 /** Returns only public target metadata and never reads a decrypted connection string. */

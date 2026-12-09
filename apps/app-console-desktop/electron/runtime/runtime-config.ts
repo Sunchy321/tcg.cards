@@ -9,6 +9,7 @@ const pathOverrides = new Map<string, string>();
 export interface HearthstoneImageOverride {
   rendererBaseUrl: string | null;
   bucketDir:       string | null;
+  gameDirectory?:  string | null;
 }
 
 const hearthstoneImageOverride = {
@@ -78,7 +79,8 @@ export function findPublishTargetById(id: string | null | undefined) {
 
 /** Local bucket override injected for the Yu-Gi-Oh! primary-image workflow. */
 export interface YugiohImageOverride {
-  bucketDir: string | null;
+  bucketDir:      string | null;
+  gameDirectory?: string | null;
 }
 
 const yugiohImageOverride = {
@@ -173,6 +175,7 @@ export function setHearthstoneImageOverride(value: HearthstoneImageOverride | nu
   hearthstoneImageOverride.current = {
     rendererBaseUrl: value.rendererBaseUrl?.trim() ?? null,
     bucketDir:       value.bucketDir?.trim() ?? null,
+    gameDirectory:   value.gameDirectory?.trim() ?? null,
   };
 }
 
@@ -184,7 +187,7 @@ export function readHearthstoneImageOverride() {
 /** Reports whether the runtime currently has any usable Hearthstone image override configured. */
 export function hasHearthstoneImageOverride() {
   const image = readHearthstoneImageOverride();
-  return image?.rendererBaseUrl != null || image?.bucketDir != null;
+  return image?.rendererBaseUrl != null || image?.gameDirectory != null || image?.bucketDir != null;
 }
 
 export interface AiConfig {
@@ -268,7 +271,10 @@ export function applyRuntimeOverrides(data: RuntimeOverrides): void {
 export function setYugiohImageOverride(value: YugiohImageOverride | null) {
   yugiohImageOverride.current = value == null
     ? null
-    : { bucketDir: value.bucketDir?.trim() ?? null };
+    : {
+      bucketDir:     value.bucketDir?.trim() ?? null,
+      gameDirectory: value.gameDirectory?.trim() ?? null,
+    };
 }
 
 /** Resolves the current runtime-local Yu-Gi-Oh! image bucket override. */
@@ -278,5 +284,6 @@ export function readYugiohImageOverride() {
 
 /** Reports whether a non-empty Yu-Gi-Oh! local image bucket is configured. */
 export function hasYugiohImageOverride() {
-  return readYugiohImageOverride()?.bucketDir != null;
+  const image = readYugiohImageOverride();
+  return image?.gameDirectory != null || image?.bucketDir != null;
 }

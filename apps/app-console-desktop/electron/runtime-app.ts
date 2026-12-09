@@ -2,8 +2,6 @@ import { onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
 import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
 
@@ -13,7 +11,7 @@ import { magicRouter } from './runtime/orpc/magic';
 import { runtimeRouter } from './runtime/orpc/runtime';
 import { yugiohRouter } from './runtime/orpc/yugioh';
 import './runtime/lib/game-path-definitions';
-import { requireHearthstoneImageBucketDir } from './runtime/lib/hearthstone/image-config';
+import { readHearthstoneCardImage } from './runtime/lib/hearthstone/image-config';
 import { buildAiParseStreamResponse } from './runtime/lib/hearthstone/announcement/ai-parse-stream';
 import { buildMagicAiParseStreamResponse } from './runtime/lib/magic/announcement/ai-parse-stream';
 import { buildBanlistReportResponse } from './runtime/lib/magic/banlist-check/report-http';
@@ -122,17 +120,9 @@ hono.get('/images/:category/:zone/:template/:premium/:prefix/:file', async c => 
     return c.notFound();
   }
 
-  let bucketDir: string;
-  try {
-    bucketDir = requireHearthstoneImageBucketDir();
-  } catch {
-    return c.notFound();
-  }
-
-  const filePath = join(bucketDir, 'hearthstone', 'card', category, zone, template, premium, prefix, file);
   let image: Buffer;
   try {
-    image = await readFile(filePath);
+    image = await readHearthstoneCardImage(category, zone, template, premium, prefix, file);
   } catch {
     return c.notFound();
   }

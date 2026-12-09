@@ -4,7 +4,7 @@ import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import type { Settings } from './settings';
 import { SETTINGS_CHANNEL, CLOSE_CHANNEL, type SettingsRequest, type CloseRequest } from './contract';
-import { pathGroups } from '../shared/settings';
+import { getGameImageDirectory, pathGroups } from '../shared/settings';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 
 /** Strict request validation prevents arbitrary filesystem and credential access. */
@@ -72,15 +72,18 @@ export function registerSettings(
       }
       case 'paths': {
         const config = settings.snapshot().config;
-        const group = pathGroups[value.game];
+        const game = value.game;
+        const group = pathGroups[game];
         /** Keeps explicit values usable even when a directory has not been created yet. */
         const resolve = (key: string, candidate: string | null) =>
           config.paths[key] ?? (candidate && existsSync(candidate) ? candidate : null);
         return Object.fromEntries(
           (['data', 'image'] as const).map(kind => {
-            const rootKey = `${value.game}.${kind}`;
+            const rootKey = `${game}.${kind}`;
             const globalRoot = config.paths[kind === 'data' ? 'data' : 'asset'];
-            const root = resolve(rootKey, globalRoot ? `${globalRoot}/${value.game}` : null);
+            const root = kind === 'image' && game !== 'magic'
+              ? getGameImageDirectory(game, config)
+              : resolve(rootKey, globalRoot ? `${globalRoot}/${game}` : null);
             return [
               kind,
               {

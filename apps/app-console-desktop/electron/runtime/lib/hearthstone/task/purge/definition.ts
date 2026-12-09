@@ -4,7 +4,7 @@ import { and, count, eq, inArray, isNotNull, or } from 'drizzle-orm';
 import { createDefinition } from '#task/definition';
 import type { LocalDb } from '../../hsdata-local-db';
 import { getLocalDb } from '../../hsdata-local-db';
-import { getHearthstoneImageSettings, requireHearthstoneImageBucketDir } from '../../image-config';
+import { getHearthstoneImageSettings, requireHearthstoneImageDirectory } from '../../image-config';
 import {
   BaseEntity,
   BaseEntityLocalization,
@@ -116,10 +116,10 @@ export const hearthstonePurgeTaskDefinition = createDefinition(hearthstonePurgeT
     }),
   })
 
-  // ── Stage 1: deleting_images (chunked, bounded, skipped when bucketDir is unconfigured) ──
+  // ── Stage 1: deleting_images (chunked, bounded, skipped when gameDirectory is unconfigured) ──
   .stage('deleting_images', { label: 'Delete images', progressMode: 'bounded' })
   .enable({
-    when:      () => getHearthstoneImageSettings().bucketDir != null,
+    when:      () => getHearthstoneImageSettings().gameDirectory != null,
     otherwise: () => ({ filesDeleted: 0, orphanRenderHashes: 0 }),
   })
   .entry(async ({ ctx }) => {
@@ -137,8 +137,9 @@ export const hearthstonePurgeTaskDefinition = createDefinition(hearthstonePurgeT
 
     ctx.orphanedRenderHashes = computeOrphanedRenderHashes(softHashes, liveHashes);
 
-    const bucketDir = requireHearthstoneImageBucketDir();
-    const files = await locateImageFiles(bucketDir, ctx.orphanedRenderHashes);
+    const gameDirectory = requireHearthstoneImageDirectory();
+    const { legacyDirectory } = getHearthstoneImageSettings();
+    const files = await locateImageFiles(gameDirectory, ctx.orphanedRenderHashes, legacyDirectory);
     ctx.imageFiles = files;
     ctx.imageIndex = 0;
     return { total: files.length, blockInput: {} };
