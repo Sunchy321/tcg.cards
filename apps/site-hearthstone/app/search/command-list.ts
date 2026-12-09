@@ -6,7 +6,7 @@ import { defaultTranslate } from '#search/client/translate';
 import * as builtin from '#search/client/command/builtin';
 
 import { model } from '#model/hearthstone/search';
-import { parseFormatFilter } from '../../shared/search/format-filter';
+import { parseFormatFilter } from '~~/shared/search/format-filter';
 
 const cc = create
   .with(model)
