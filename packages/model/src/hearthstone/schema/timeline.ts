@@ -52,7 +52,7 @@ function entryAt<T>(entries: readonly T[], target: string, dateOf: (entry: T) =>
   }
 }
 
-/** Resolves each anchor independently for a date or returns an empty result without a timeline. */
+/** Resolves the patch, set icon, and year, using Classic before the first series release. */
 export function resolveTimeline(timeline: Timeline | null, date: string | null) {
   if (!timeline || !date) {
     return {};
@@ -61,7 +61,7 @@ export function resolveTimeline(timeline: Timeline | null, date: string | null) 
   const series = entryAt(timeline.series, date, series => series.date);
   return {
     patchLabel:  entryAt(timeline.patches, date, patch => patch.date)?.version,
-    setId:       series?.setId,
+    setId:       series?.setId ?? 'classic',
     seriesNames: series?.names,
     year:        entryAt(timeline.years, date, year => year.start),
   };

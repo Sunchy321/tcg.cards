@@ -45,6 +45,20 @@ test('exports the reference tables and independently resolves the patch, series,
   assert.deepEqual(resolveTimeline(snapshot, null), {});
 });
 
+test('uses the Classic icon before the first series release', () => {
+  const snapshot = buildHearthstoneTimeline([
+    { buildNumber: 1, releaseDate: '2013-06-05', shortName: '1.0', name: '1.0' },
+  ], [
+    { ...sets[0]!, setId: 'naxx', releaseDate: '2014-07-22' },
+  ], years);
+
+  assert.equal(resolveTimeline(snapshot, '2013-06-05').patchLabel, '1.0');
+  assert.equal(resolveTimeline(snapshot, '2013-06-05').setId, 'classic');
+  assert.equal(resolveTimeline(snapshot, '2014-07-21').setId, 'classic');
+  assert.equal(resolveTimeline(snapshot, '2014-07-22').setId, 'naxx');
+  assert.deepEqual(resolveTimeline(null, '2013-06-05'), {});
+});
+
 test('rejects missing reference dates, years, and an undated latest patch', () => {
   assert.throws(() => buildHearthstoneTimeline(patches, [{ ...sets[2]!, releaseDate: '' }], years), /rbe/);
   assert.throws(() => buildHearthstoneTimeline(patches, [{ ...sets[2]!, localization: {} }], years), /rbe.*localized/);
