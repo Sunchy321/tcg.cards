@@ -1,21 +1,27 @@
+import { TAG_ID } from '@tcg-cards/model/hearthstone/constant/tag';
+import type { ImageCategory } from '@tcg-cards/model/hearthstone/schema/data/image';
+
+/** Holds the asset lookup metadata for one displayed card image. */
 export interface AnnouncementSide {
   side:     string;
   hash:     string;
-  category: string;
+  category: ImageCategory;
   template: string;
+  premium?: 'normal' | 'golden';
 }
 
 export interface UpdateSourceItem {
-  id:                string;
-  type:              string;
-  format:            string | null;
-  status:            string | null;
-  cardId:            string | null;
-  relatedCards:      string[];
-  relatedCardNames:  string[];
-  relatedCardHashes: (string | null)[];
-  cardName:          string | null;
-  images:            AnnouncementSide[];
+  id:                 string;
+  type:               string;
+  format:             string | null;
+  status:             string | null;
+  cardId:             string | null;
+  relatedCards:       string[];
+  relatedCardNames:   string[];
+  relatedCardHashes:  (string | null)[];
+  relatedCardGolden?: boolean[];
+  cardName:           string | null;
+  images:             AnnouncementSide[];
 }
 
 export interface EntityUpdate {
@@ -37,6 +43,14 @@ export interface UpdateEntity {
 
 /** Statuses that count as significant modifications when aggregating an entity. */
 const SIGNIFICANT = new Set(['buff', 'nerf', 'rework', 'revert', 'tweak']);
+
+/** Passes the premium tag expected by CardImage for Battlegrounds artwork. */
+export function announcementImageMechanics(image?: Pick<AnnouncementSide, 'template' | 'premium'> | null) {
+  if (image?.template === 'battlegrounds' && image.premium === 'golden') {
+    return { [TAG_ID.PREMIUM]: true };
+  }
+  return undefined;
+}
 
 /** Combines a set of statuses into one display status. */
 export function combineStatus(statuses: (string | null)[]): string | null {
@@ -85,12 +99,19 @@ export function transformUpdate(items: UpdateSourceItem[]): UpdateEntity[] {
     if (own) {
       updates.push({ parentId: null, parentName: null, images: own.images });
     } else {
-      const hash = contributing.map(item => {
+      const image = contributing.map(item => {
         const idx = relatedIndex(item.relatedCards, id);
-        return idx !== -1 ? item.relatedCardHashes[idx] ?? null : null;
-      }).find(v => !!v) ?? null;
+        return { hash: item.relatedCardHashes[idx], golden: item.relatedCardGolden?.[idx] };
+      }).find(image => !!image.hash);
       const template = contributing.some(item => item.format === 'battlegrounds') ? 'battlegrounds' : 'normal';
-      if (hash) updates.push({ parentId: null, parentName: null, images: [{ side: 'main', hash, category: 'base', template }] });
+      if (image?.hash) {
+        const premium = image.golden ? 'golden' : 'normal';
+        updates.push({
+          parentId:   null,
+          parentName: null,
+          images:     [{ side: 'main', hash: image.hash, category: 'base', template, premium }],
+        });
+      }
     }
 
     for (const item of contributing) {

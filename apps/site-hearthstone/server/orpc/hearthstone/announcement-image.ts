@@ -1,5 +1,7 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
+import { TAG_ID } from '@tcg-cards/model/hearthstone/constant/tag';
+import { hasMechanic } from '@tcg-cards/shared/hearthstone/card-image-variant';
 import { computeRenderHash } from '@tcg-cards/shared/hearthstone/render-hash';
 import { sortGlow } from '@tcg-cards/shared/hearthstone/glow';
 
@@ -8,13 +10,15 @@ import type { GlowEntry } from '@tcg-cards/model/hearthstone/schema/announcement
 import type { Locale } from '#model/hearthstone/schema/basic';
 
 import { db } from '#db/db';
-import { EntityLocalization } from '#schema/shared/hearthstone';
+import { Entity, EntityLocalization } from '#schema/shared/hearthstone';
 
+/** Identifies the rendered asset for one side of a card change. */
 export interface AnnouncementItemImage {
   side:     string;
   hash:     string;
   category: 'base' | 'glow';
   template: string;
+  premium:  'normal' | 'golden';
 }
 
 export interface AnnouncementImageItem {
@@ -45,10 +49,16 @@ export async function resolveAnnouncementItemImages(
 
   const rows = await db.select({
     cardId:      EntityLocalization.cardId,
-    version:     EntityLocalization.version,
+    version:     sql<number[]>`coalesce(${EntityLocalization.version} & ${Entity.version}, ${EntityLocalization.version})`,
     renderModel: EntityLocalization.renderModel,
+    mechanics:   Entity.mechanics,
   })
     .from(EntityLocalization)
+    .leftJoin(Entity, and(
+      eq(Entity.cardId, EntityLocalization.cardId),
+      eq(Entity.revisionHash, EntityLocalization.revisionHash),
+      sql`${Entity.version} && ${EntityLocalization.version}`,
+    ))
     .where(and(inArray(EntityLocalization.cardId, cardIds), eq(EntityLocalization.lang, lang)));
 
   const byCard = new Map<string, typeof rows>();
@@ -58,9 +68,10 @@ export async function resolveAnnouncementItemImages(
     byCard.set(row.cardId, list);
   }
 
-  const modelAt = (cardId: string, build: number): RenderModel | null => {
+  /** Resolves the model and its premium tag from the same historical revision. */
+  const revisionAt = (cardId: string, build: number) => {
     const candidates = byCard.get(cardId) ?? [];
-    return candidates.find(row => row.version.includes(build))?.renderModel ?? null;
+    return candidates.find(row => row.version.includes(build));
   };
 
   const templateOf = (format: string | null) => format === 'battlegrounds' ? 'battlegrounds' : 'normal';
@@ -71,27 +82,35 @@ export async function resolveAnnouncementItemImages(
     const template = templateOf(item.format);
     const sides: AnnouncementItemImage[] = [];
 
+    /** Uses the same premium tag as the renderer when selecting the Battlegrounds asset. */
+    const addSide = (side: string, model: RenderModel, mechanics: typeof rows[number]['mechanics'], category: AnnouncementItemImage['category']) => {
+      const premium = template === 'battlegrounds' && hasMechanic(mechanics ?? {}, String(TAG_ID.PREMIUM))
+        ? 'golden'
+        : 'normal';
+      sides.push({ side, hash: computeRenderHash(model), category, template, premium });
+    };
+
     if (item.type === 'card_change') {
       const build = item.version ?? item.announcementVersion;
-      const model = modelAt(item.cardId, build);
-      if (model) {
-        sides.push({ side: 'base', hash: computeRenderHash(mergedOf(model, item.delta?.curr)), category: 'base', template });
+      const revision = revisionAt(item.cardId, build);
+      if (revision?.renderModel) {
+        addSide('base', mergedOf(revision.renderModel, item.delta?.curr), revision.mechanics, 'base');
       }
     } else if (item.type === 'card_update') {
       const currBuild = item.version ?? item.announcementVersion;
       const prevBuild = item.lastVersion ?? item.announcementLastVersion ?? item.announcementVersion;
       // A delta.prev.cardId overrides the "before" card for a different-card comparison.
-      const prevModel = modelAt((item.delta?.prev?.cardId as string | undefined) ?? item.cardId, prevBuild);
-      if (prevModel) {
-        sides.push({ side: 'prev', hash: computeRenderHash(mergedOf(prevModel, item.delta?.prev)), category: 'base', template });
+      const prev = revisionAt((item.delta?.prev?.cardId as string | undefined) ?? item.cardId, prevBuild);
+      if (prev?.renderModel) {
+        addSide('prev', mergedOf(prev.renderModel, item.delta?.prev), prev.mechanics, 'base');
       }
-      const currModel = modelAt(item.cardId, currBuild);
-      if (currModel) {
+      const curr = revisionAt(item.cardId, currBuild);
+      if (curr?.renderModel) {
         // A delta.curr.cardId override is ignored; the curr card is item.cardId.
-        const merged = { ...mergedOf(currModel, item.delta?.curr), cardId: item.cardId };
+        const merged = { ...mergedOf(curr.renderModel, item.delta?.curr), cardId: item.cardId };
         const hasGlow = item.glow != null && item.glow.length > 0;
         if (hasGlow) merged.glow = sortGlow(item.glow!);
-        sides.push({ side: 'curr', hash: computeRenderHash(merged), category: hasGlow ? 'glow' : 'base', template });
+        addSide('curr', merged, curr.mechanics, hasGlow ? 'glow' : 'base');
       }
     }
 

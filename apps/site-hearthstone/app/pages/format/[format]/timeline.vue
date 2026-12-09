@@ -85,7 +85,7 @@
 import type { Locale } from '#model/hearthstone/schema/basic';
 import { formats } from '#model/hearthstone/schema/basic';
 import type { HearthstoneConfig } from '@tcg-cards/model/user-config';
-import { buildUpdateCells, type UpdateEntity } from '~/utils/update-entity';
+import { buildUpdateCells, type AnnouncementSide, type UpdateEntity } from '~/utils/update-entity';
 
 interface TimelineItem {
   id:                string;
@@ -102,7 +102,8 @@ interface TimelineItem {
   relatedCards:      string[];
   relatedCardNames:  string[];
   relatedCardHashes: (string | null)[];
-  images:            Array<{ side: string, hash: string, category: string, template: string }>;
+  relatedCardGolden: boolean[];
+  images:            AnnouncementSide[];
   cardName:          string | null;
   setName:           string | null;
   name:              string | null;

@@ -25,6 +25,7 @@
             :type="type"
             :category="prev.category"
             :variant="variantOf(prev.template)"
+            :mechanics="announcementImageMechanics(prev)"
           />
           <UIcon v-if="prev != null && curr != null" name="lucide:arrow-right" class="shrink-0 text-gray-400 dark:text-gray-500" />
           <CardImage
@@ -36,6 +37,7 @@
             :type="type"
             :category="curr.category"
             :variant="variantOf(curr.template)"
+            :mechanics="announcementImageMechanics(curr)"
           />
         </div>
       </template>
@@ -46,12 +48,10 @@
 
 <script setup lang="ts">
 import { NuxtLink } from '#components';
+import { announcementImageMechanics, type AnnouncementSide } from '~/utils/update-entity';
 
-interface AvatarSide {
-  hash:     string;
-  category: string;
-  template: string;
-}
+/** Holds image metadata for a card-change hover preview. */
+type AvatarSide = Omit<AnnouncementSide, 'side'>;
 
 const props = withDefaults(defineProps<{
   cardId:  string;

@@ -125,14 +125,7 @@
 <script setup lang="ts">
 import type { Locale } from '#model/hearthstone/schema/basic';
 import type { HearthstoneConfig } from '@tcg-cards/model/user-config';
-import { buildUpdateCells, type UpdateEntity } from '~/utils/update-entity';
-
-interface AnnouncementSide {
-  side:     string;
-  hash:     string;
-  category: string;
-  template: string;
-}
+import { buildUpdateCells, type AnnouncementSide, type UpdateEntity } from '~/utils/update-entity';
 
 interface AnnouncementDetailItem {
   id:                string;
@@ -148,6 +141,7 @@ interface AnnouncementDetailItem {
   relatedCards:      string[];
   relatedCardNames:  string[];
   relatedCardHashes: (string | null)[];
+  relatedCardGolden: boolean[];
   images:            AnnouncementSide[];
   delta:             { prev?: { armor?: number }, curr?: { armor?: number } } | null;
   cardName:          string | null;

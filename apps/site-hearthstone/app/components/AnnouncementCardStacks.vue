@@ -25,6 +25,7 @@
                 :render-hash="imageFor(card, side)?.hash"
                 :category="imageFor(card, side)?.category"
                 :variant="variantOf(card, side)"
+                :mechanics="announcementImageMechanics(imageFor(card, side))"
               />
             </div>
           </div>
@@ -69,6 +70,7 @@
                     :render-hash="imageFor(card, side)?.hash"
                     :category="imageFor(card, side)?.category"
                     :variant="variantOf(card, side)"
+                    :mechanics="announcementImageMechanics(imageFor(card, side))"
                   />
                   <span v-else class="text-center text-sm text-muted">{{ t('hearthstone.announcement.comparison.unavailable') }}</span>
                 </figure>
@@ -98,7 +100,7 @@
 </template>
 
 <script setup lang="ts">
-import type { AnnouncementSide, EntityUpdate } from '~/utils/update-entity';
+import { announcementImageMechanics, type AnnouncementSide, type EntityUpdate } from '~/utils/update-entity';
 
 /** Identifies a version in a card comparison. */
 type Side = 'prev' | 'curr';

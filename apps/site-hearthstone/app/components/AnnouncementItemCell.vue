@@ -41,6 +41,7 @@
                     :render-hash="side.hash"
                     :category="side.category"
                     :variant="variantOf(side.template)"
+                    :mechanics="announcementImageMechanics(side)"
                   />
                   <UIcon
                     v-if="si < u.images.length - 1"
@@ -106,6 +107,7 @@
           :no-link="layout === 'history'"
           :render-hash="sideOf('base')?.hash"
           :variant="variantOf(sideOf('base')?.template)"
+          :mechanics="announcementImageMechanics(sideOf('base'))"
           class="min-w-0 truncate"
         >
           <template v-if="layout === 'history'" #label>
@@ -137,6 +139,7 @@
               :render-hash="side.hash"
               :category="side.category"
               :variant="variantOf(side.template)"
+              :mechanics="announcementImageMechanics(side)"
             />
             <div class="mt-0.5 text-center text-[11px] text-gray-500 dark:text-gray-400">{{ sideLabel(side.side) }}</div>
           </div>
@@ -152,7 +155,7 @@
 
 <script setup lang="ts">
 import AnnouncementCardStacks from '~/components/AnnouncementCardStacks.vue';
-import type { AnnouncementSide, EntityUpdate, UpdateEntity } from '~/utils/update-entity';
+import { announcementImageMechanics, type AnnouncementSide, type EntityUpdate, type UpdateEntity } from '~/utils/update-entity';
 
 interface CellItem {
   id:                string;

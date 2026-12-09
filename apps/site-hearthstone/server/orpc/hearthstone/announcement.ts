@@ -2,13 +2,16 @@ import { os } from '@orpc/server';
 import z from 'zod';
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
+import { TAG_ID } from '@tcg-cards/model/hearthstone/constant/tag';
+import { imageCategory } from '@tcg-cards/model/hearthstone/schema/data/image';
+import { hasMechanic } from '@tcg-cards/shared/hearthstone/card-image-variant';
 import { announcementItem } from '@tcg-cards/model/hearthstone/schema/announcement';
 import type { GlowEntry } from '@tcg-cards/model/hearthstone/schema/announcement';
 import { locale, type Locale } from '#model/hearthstone/schema/basic';
 import type { SetLocalization } from '#model/hearthstone/schema/set';
 
 import { db } from '#db/db';
-import { Announcement, AnnouncementItem, EntityLocalization, Set as HearthstoneSet } from '#schema/shared/hearthstone';
+import { Announcement, AnnouncementItem, Entity, EntityLocalization, Set as HearthstoneSet } from '#schema/shared/hearthstone';
 
 import { resolveAnnouncementItemImages, type AnnouncementImageItem } from './announcement-image';
 import { withPairedHistoryView } from './card-history-view';
@@ -19,12 +22,14 @@ const announcementItemWithImages = announcementItem.extend({
   images: z.array(z.object({
     side:     z.string(),
     hash:     z.string(),
-    category: z.string(),
+    category: imageCategory,
     template: z.string(),
+    premium:  z.enum(['normal', 'golden']),
   })),
   cardName:          z.string().nullable(),
   relatedCardNames:  z.array(z.string()),
   relatedCardHashes: z.array(z.string().nullable()),
+  relatedCardGolden: z.array(z.boolean()),
   setName:           z.string().nullable(),
   source:            z.string().nullable(),
   link:              z.array(z.object({ url: z.string(), label: z.string().optional() })).nullable(),
@@ -138,6 +143,7 @@ const get = os
         cardName:          names.get(item.id)?.cardName ?? null,
         relatedCardNames:  names.get(item.id)?.relatedCardNames ?? [],
         relatedCardHashes: names.get(item.id)?.relatedCardHashes ?? [],
+        relatedCardGolden: names.get(item.id)?.relatedCardGolden ?? [],
         setName:           names.get(item.id)?.setName ?? null,
       })),
     };
@@ -190,6 +196,7 @@ const timeline = os
       cardName:          names.get(item.id)?.cardName ?? null,
       relatedCardNames:  names.get(item.id)?.relatedCardNames ?? [],
       relatedCardHashes: names.get(item.id)?.relatedCardHashes ?? [],
+      relatedCardGolden: names.get(item.id)?.relatedCardGolden ?? [],
       setName:           names.get(item.id)?.setName ?? null,
     }));
   });
@@ -268,6 +275,7 @@ const cardHistory = os
       cardName:          names.get(item.id)?.cardName ?? null,
       relatedCardNames:  names.get(item.id)?.relatedCardNames ?? [],
       relatedCardHashes: names.get(item.id)?.relatedCardHashes ?? [],
+      relatedCardGolden: names.get(item.id)?.relatedCardGolden ?? [],
       setName:           names.get(item.id)?.setName ?? null,
     }));
   });
@@ -327,10 +335,12 @@ function imageItem(
   };
 }
 
+/** Localized names and artwork metadata for an announcement item. */
 interface ItemNames {
   cardName:          string | null;
   relatedCardNames:  string[];
   relatedCardHashes: (string | null)[];
+  relatedCardGolden: boolean[];
   setName:           string | null;
 }
 
@@ -348,12 +358,18 @@ async function resolveItemNames(
         cardId:     EntityLocalization.cardId,
         name:       EntityLocalization.name,
         renderHash: EntityLocalization.renderHash,
-        version:    EntityLocalization.version,
+        version:    sql<number[]>`coalesce(${EntityLocalization.version} & ${Entity.version}, ${EntityLocalization.version})`,
+        mechanics:  Entity.mechanics,
       })
         .from(EntityLocalization)
+        .leftJoin(Entity, and(
+          eq(Entity.cardId, EntityLocalization.cardId),
+          eq(Entity.revisionHash, EntityLocalization.revisionHash),
+          sql`${Entity.version} && ${EntityLocalization.version}`,
+        ))
         .where(and(inArray(EntityLocalization.cardId, cardIds), eq(EntityLocalization.lang, lang)))
         .orderBy(desc(EntityLocalization.version))
-      : Promise.resolve([] as Array<{ cardId: string, name: string, renderHash: string, version: number[] }>),
+      : [],
     setIds.length > 0
       ? db.select({ setId: HearthstoneSet.setId, localization: HearthstoneSet.localization })
         .from(HearthstoneSet)
@@ -362,36 +378,36 @@ async function resolveItemNames(
   ]);
 
   const cardName = new Map<string, string>();
-  const cardHashes = new Map<string, Array<{ version: number[], hash: string | null }>>();
+  const cardImages = new Map<string, Array<{ version: number[], hash: string | null, golden: boolean }>>();
   for (const r of cardRows) {
     if (!cardName.has(r.cardId)) {
       cardName.set(r.cardId, r.name);
     }
-    const hashes = cardHashes.get(r.cardId) ?? [];
-    hashes.push({ version: r.version, hash: r.renderHash });
-    cardHashes.set(r.cardId, hashes);
+    const images = cardImages.get(r.cardId) ?? [];
+    images.push({ version: r.version, hash: r.renderHash, golden: hasMechanic(r.mechanics ?? {}, String(TAG_ID.PREMIUM)) });
+    cardImages.set(r.cardId, images);
   }
   // Related cards are displayed as the image at the announcement's version; fall
   // back to the latest revision when that version has no localized row.
-  const hashAt = (cardId: string, version: number | null | undefined) => {
-    const hashes = cardHashes.get(cardId) ?? [];
-    return (version == null ? undefined : hashes.find(row => row.version.includes(version)))?.hash
-      ?? hashes[0]?.hash
-      ?? null;
+  const imageAt = (cardId: string, version: number | null | undefined) => {
+    const images = cardImages.get(cardId) ?? [];
+    const revision = version == null ? undefined : images.find(row => row.version.includes(version));
+    return revision?.hash != null ? revision : images[0];
   };
 
   const setName = new Map<string, string>();
   for (const r of setRows) if (!setName.has(r.setId)) setName.set(r.setId, r.localization[lang]?.full ?? '');
 
-  return new Map(items.map(item => [
-    item.id,
-    {
+  return new Map(items.map(item => {
+    const relatedImages = item.relatedCards.map(id => imageAt(id, item.version));
+    return [item.id, {
       cardName:          item.cardId ? cardName.get(item.cardId) ?? null : null,
       relatedCardNames:  item.relatedCards.map(id => cardName.get(id) ?? id),
-      relatedCardHashes: item.relatedCards.map(id => hashAt(id, item.version)),
+      relatedCardHashes: relatedImages.map(image => image?.hash ?? null),
+      relatedCardGolden: relatedImages.map(image => image?.golden ?? false),
       setName:           item.setId ? setName.get(item.setId) ?? null : null,
-    },
-  ]));
+    }];
+  }));
 }
 
 export const announcementTrpc = {
