@@ -241,7 +241,7 @@ export async function importYugiohImages(options?: {
     );
     const candidates: ImageCandidate[] = [];
     const matchedSourceIds = new Set<string>();
-    const matchedCardIds = new Set<number>();
+    const matchedCardIds = new Set<string>();
     let unavailableCardCount = 0;
     let missingCount = 0;
 

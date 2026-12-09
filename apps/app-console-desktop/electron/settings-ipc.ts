@@ -23,7 +23,7 @@ const request = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('directory'), current: z.string().nullable() }),
   z.strictObject({ action: z.literal('openDirectory') }),
-  z.strictObject({ action: z.literal('paths'), game: z.enum(['magic', 'hearthstone']) }),
+  z.strictObject({ action: z.literal('paths'), game: z.enum(['magic', 'hearthstone', 'yugioh']) }),
 ]);
 /** Registers the restricted settings gateway after the app and stores are ready. */
 export function registerSettings(

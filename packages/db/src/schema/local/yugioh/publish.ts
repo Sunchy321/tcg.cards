@@ -1,5 +1,4 @@
 import {
-  bigint,
   check,
   index,
   integer,
@@ -39,8 +38,8 @@ export const publishBatchRowStatus = dataSchema.enum('publish_batch_row_status',
 export const PublishBatch = dataSchema.table('publish_batches', {
   id: uuid('id').primaryKey().defaultRandom(),
 
-  game:              text('game').notNull(),
-  target:            text('target').notNull(),
+  game:                 text('game').notNull(),
+  target:               text('target').notNull(),
   targetFingerprint:    text('target_fingerprint').notNull(),
   manifestHash:         text('manifest_hash').notNull(),
   previousManifestHash: text('previous_manifest_hash'),
@@ -77,7 +76,7 @@ export const PublishBatchRow = dataSchema.table('publish_batch_rows', {
   batchId: uuid('batch_id')
     .notNull()
     .references(() => PublishBatch.id),
-  cardId: bigint('card_id', { mode: 'number' }).notNull(),
+  cardId: text('card_id').notNull(),
 
   rowHash:         text('row_hash').notNull(),
   previousRowHash: text('previous_row_hash'),

@@ -371,10 +371,13 @@ Measurements of a rule revision's own saved text and structure, distinct from th
 ## Yu-Gi-Oh! (游戏王)
 
 ### card name variant (卡名变体)
-同一张游戏王卡在同一语言下可用于展示或检索的一种名称。它不是另一张卡，也不等同于导入来源。当前百鸽数据中的 `md_name`、`nwbbs_n`、`cnocg_n` 等中文名称均属于卡名变体，必须随卡导入并可参与中文检索。
+A name for the same Yu-Gi-Oh! card in the same language from a distinct translation source. NW, CNOCG community translations, and Master Duel translations can each provide a searchable Chinese name.
 
-### primary Chinese name (中文主名称)
-游戏王站点默认展示的简中名称。当前采用百鸽 `cn_name` 所表示的 YGOPro 译名；官方简中、MD、CNOCG、NWBBS 等其他中文名称仍作为卡名变体保留并参与检索。
+### official Simplified Chinese localization (官方简中本地化)
+The official Simplified Chinese translation of a card's name and text. The game's Chinese card database provides official translations separately from the CNOCG community translations.
+
+### card code (卡牌码)
+The canonical decimal ID of a Yu-Gi-Oh! card, supplied by its released BabelCDB main record or a reviewed correction. A card code can be a printed password or a simulator code.
 
 ### card password (八位卡密)
 The 8-digit decimal code associated with a Yu-Gi-Oh! card, stored as a fixed-width string. It is an external fact, unique when present and absent when the source value is 0 or out of range. It is not the card's identity.

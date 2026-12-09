@@ -57,11 +57,13 @@
     <template v-else-if="run">
       <!-- Progress row -->
       <div class="rounded-lg border border-default">
-        <TaskProgressBar
-          :stage="currentStage"
-          :status="run.status"
-          :time-label="rightInfo"
-        />
+        <slot name="progress" :stage="currentStage" :status="run.status" :time-label="rightInfo">
+          <TaskProgressBar
+            :stage="currentStage"
+            :status="run.status"
+            :time-label="rightInfo"
+          />
+        </slot>
       </div>
 
       <!-- Steps row -->

@@ -172,11 +172,12 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
   } else if (game === 'yugioh') {
     items.push(
       {
-        label:    '数据导入',
+        label:    '数据导入与整理',
         icon:     'i-lucide-workflow',
         children: [
           { label: 'Neuron 官方库', icon: 'i-lucide-globe', to: `/${game}/data-source/neuron` },
           { label: 'CNOCG 官方库', icon: 'i-lucide-globe', to: `/${game}/data-source/cnocg` },
+          { label: '卡牌数据投影', icon: 'i-lucide-box', to: `/${game}/projection` },
         ],
       },
       {

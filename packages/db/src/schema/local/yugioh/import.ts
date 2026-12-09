@@ -1,5 +1,4 @@
 import {
-  bigint,
   check,
   index,
   integer,
@@ -7,7 +6,6 @@ import {
   primaryKey,
   text,
   timestamp,
-  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
@@ -67,8 +65,9 @@ export const ImportBatch = dataSchema.table('import_batches', {
 /** Stable mapping from one source record to one internal Yu-Gi-Oh! card. */
 export const CardSource = dataSchema.table('card_sources', {
   source:         text('source').notNull(),
+  dataset:        text('dataset').notNull().default(''),
   sourceRecordId: text('source_record_id').notNull(),
-  cardId:         bigint('card_id', { mode: 'number' })
+  cardId:         text('card_id')
     .notNull()
     .references(() => Card.id),
   sourceHash: text('source_hash').notNull(),
@@ -87,8 +86,7 @@ export const CardSource = dataSchema.table('card_sources', {
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
 }, table => [
-  primaryKey({ columns: [table.source, table.sourceRecordId] }),
-  uniqueIndex('card_sources_source_card_id_uidx').on(table.source, table.cardId),
+  primaryKey({ columns: [table.source, table.dataset, table.sourceRecordId] }),
   index('card_sources_card_id_idx').on(table.cardId),
   index('card_sources_last_seen_batch_id_idx').on(table.lastSeenBatchId),
   index('card_sources_retired_at_idx').on(table.retiredAt),

@@ -153,7 +153,7 @@ defineOptions({ name: 'YugiohManager' });
 const importTaskType = 'yugioh_cards_import';
 const imageTaskType = 'yugioh_image_import';
 const publishTaskType = 'yugioh_publish';
-const workflowTaskTypes = [importTaskType, imageTaskType, publishTaskType, 'yugioh_cnocg_import', 'yugioh_neuron_import'];
+const workflowTaskTypes = [importTaskType, imageTaskType, publishTaskType, 'yugioh_project', 'yugioh_cnocg_import', 'yugioh_neuron_import'];
 const importController = ref<{ attach(snapshot: TaskPageSnapshot): void } | null>(null);
 const imageController = ref<{ attach(snapshot: TaskPageSnapshot): void } | null>(null);
 const publishController = ref<{ attach(snapshot: TaskPageSnapshot): void } | null>(null);

@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
+
 import {
   and,
-  count,
   desc,
   eq,
   isNull,
@@ -10,8 +11,8 @@ import {
 import {
   Card,
   CardLocalization,
-  CardNameVariant,
   CardSource,
+  CnocgCards,
   ImportBatch,
   ImportFailure,
   ImportState,
@@ -22,20 +23,22 @@ import {
   yugiohCardsSource,
   yugiohCardsUrl,
 } from './cards-source';
+import { projectChineseLocalizations } from './localizations';
 import { getYugiohLocalDb } from './yugioh-local-db';
 
 import type { NormalizedCard, SourceRecordFailure } from './cards-source';
+import type { CnocgCachedCardData } from '@tcg-cards/model/yugioh/schema/data/cnocg';
 
 /** Candidate internal IDs found while reconciling one source record. */
 export interface CardIdentityCandidates {
-  mappedCardId:   number | null;
-  cidCardId:      number | null;
-  passwordCardId: number | null;
+  mappedCardId:   string | null;
+  cidCardId:      string | null;
+  passwordCardId: string | null;
 }
 
-/** Identity resolution result choosing an existing card or a new auto-increment ID. */
+/** Identity resolution result resolving a source record against projected cards. */
 export type CardIdentity
-  = | { kind: 'existing', cardId: number }
+  = | { kind: 'existing', cardId: string }
     | { kind: 'new' };
 
 /** Import batch summary returned to desktop clients. */
@@ -85,11 +88,6 @@ export function shouldSkipCardImport(input: {
     && !input.cardDeleted;
 }
 
-/** Whether a card must be soft-deleted after its last active source retires. */
-export function shouldSoftDeleteCard(activeSourceCount: number) {
-  return activeSourceCount === 0;
-}
-
 /** Stable identifier candidates resolved without considering any card name. */
 export function resolveCardIdentity(candidates: CardIdentityCandidates): CardIdentity {
   const { mappedCardId, cidCardId, passwordCardId } = candidates;
@@ -114,38 +112,22 @@ export function resolveCardIdentity(candidates: CardIdentityCandidates): CardIde
   return cardId == null ? { kind: 'new' } : { kind: 'existing', cardId };
 }
 
-/** Database column values derived from one normalized source card. */
-function cardValues(card: NormalizedCard) {
-  return {
-    cid:       card.cid,
-    password:  card.password,
-    ot:        card.ot,
-    setcode:   card.setcode == null ? null : BigInt(card.setcode),
-    type:      card.type,
-    attack:    card.attack,
-    defense:   card.defense,
-    level:     card.level,
-    race:      card.race,
-    attribute: card.attribute,
-  };
-}
-
-/** Localized card content projected from one normalized source record. */
-export function projectCardLocalizations(card: NormalizedCard, cardId: number) {
+/** Projects localized cards while keeping each Chinese translation attributable. */
+export function projectCardLocalizations(card: NormalizedCard, cardId: string, official: CnocgCachedCardData | null = null) {
   return [
-    {
-      cardId,
-      locale:              'zhs' as const,
-      name:                card.cnName,
-      nameRuby:            null,
-      typesText:           card.typesText,
-      pendulumDescription: card.pendulumDescription,
-      description:         card.description,
-    },
+    ...projectChineseLocalizations({
+      official: official
+        ? { name: official.cardName, description: official.cardText, pendulumDescription: official.pendulumText }
+        : card.scName ? { name: card.scName } : null,
+      nwbbs: card.nwbbsName,
+      cnocg: card.cnocgName,
+      md:    card.mdName,
+    }).map(localization => ({ cardId, ...localization })),
     ...(card.jpName != null || card.jpRuby != null
       ? [{
         cardId,
         locale:              'ja' as const,
+        source:              '',
         name:                card.jpName,
         nameRuby:            card.jpRuby,
         typesText:           null,
@@ -157,6 +139,7 @@ export function projectCardLocalizations(card: NormalizedCard, cardId: number) {
       ? [{
         cardId,
         locale:              'en' as const,
+        source:              '',
         name:                card.enName,
         nameRuby:            null,
         typesText:           null,
@@ -167,71 +150,32 @@ export function projectCardLocalizations(card: NormalizedCard, cardId: number) {
   ];
 }
 
-/** Chinese alternative names projected from the named source fields. */
-export function projectCardNameVariants(card: NormalizedCard, cardId: number) {
-  const candidates = [
-    { kind: 'official' as const, name: card.scName },
-    { kind: 'master_duel' as const, name: card.mdName },
-    { kind: 'nwbbs' as const, name: card.nwbbsName },
-    { kind: 'cnocg' as const, name: card.cnocgName },
-  ];
-
-  return candidates
-    .filter((candidate): candidate is { kind: typeof candidate.kind, name: string } => (
-      candidate.name != null && candidate.name !== card.cnName
-    ))
-    .map(candidate => ({
-      cardId,
-      locale: 'zhs' as const,
-      ...candidate,
-    }));
-}
-
-/** Replaces imported card text and searchable Chinese-name variants as one source projection. */
+/** Upserts attributed translations without clearing text missing from this source. */
 async function replaceCardContent(
   tx: Parameters<Parameters<ReturnType<typeof getYugiohLocalDb>['transaction']>[0]>[0],
   card: NormalizedCard,
-  cardId: number,
+  cardId: string,
+  official: CnocgCachedCardData | null,
   now: Date,
 ) {
-  const localizations = projectCardLocalizations(card, cardId);
-  const variants = projectCardNameVariants(card, cardId);
+  const localizations = projectCardLocalizations(card, cardId, official);
 
-  await tx.update(CardLocalization)
-    .set({ deletedAt: now, updatedAt: now })
-    .where(eq(CardLocalization.cardId, cardId));
+  if (localizations.length === 0) {
+    return;
+  }
 
   await tx.insert(CardLocalization)
     .values(localizations)
     .onConflictDoUpdate({
-      target: [CardLocalization.cardId, CardLocalization.locale],
+      target: [CardLocalization.cardId, CardLocalization.locale, CardLocalization.source],
       set:    {
-        name:                sql`excluded.name`,
-        nameRuby:            sql`excluded.name_ruby`,
-        typesText:           sql`excluded.types_text`,
-        pendulumDescription: sql`excluded.pendulum_description`,
-        description:         sql`excluded.description`,
+        name:                sql`coalesce(excluded.name, ${CardLocalization.name})`,
+        nameRuby:            sql`coalesce(excluded.name_ruby, ${CardLocalization.nameRuby})`,
+        typesText:           sql`coalesce(excluded.types_text, ${CardLocalization.typesText})`,
+        pendulumDescription: sql`coalesce(excluded.pendulum_description, ${CardLocalization.pendulumDescription})`,
+        description:         sql`coalesce(excluded.description, ${CardLocalization.description})`,
         deletedAt:           null,
         updatedAt:           now,
-      },
-    });
-
-  await tx.update(CardNameVariant)
-    .set({ deletedAt: now, updatedAt: now })
-    .where(eq(CardNameVariant.cardId, cardId));
-
-  if (variants.length === 0) {
-    return;
-  }
-
-  await tx.insert(CardNameVariant)
-    .values(variants)
-    .onConflictDoUpdate({
-      target: [CardNameVariant.cardId, CardNameVariant.locale, CardNameVariant.kind],
-      set:    {
-        name:      sql`excluded.name`,
-        deletedAt: null,
-        updatedAt: now,
       },
     });
 }
@@ -264,7 +208,7 @@ function getErrorMessage(error: unknown) {
 /** Existing card ID selected by one optional unique external identifier. */
 async function findCardId(
   tx: Parameters<Parameters<ReturnType<typeof getYugiohLocalDb>['transaction']>[0]>[0],
-  column: typeof Card.cid | typeof Card.password,
+  column: typeof Card.cid | typeof Card.password | typeof Card.id,
   value: number | string | null,
 ) {
   if (value == null) {
@@ -291,55 +235,48 @@ async function applyCard(
       .from(CardSource)
       .where(and(
         eq(CardSource.source, yugiohCardsSource),
+        eq(CardSource.dataset, ''),
         eq(CardSource.sourceRecordId, card.sourceRecordId),
       ))
       .limit(1)
       .then(rows => rows[0] ?? null);
     const cidCardId = await findCardId(tx, Card.cid, card.cid);
-    const passwordCardId = await findCardId(tx, Card.password, card.password);
+    const passwordCardId = await findCardId(tx, Card.password, card.password)
+      ?? await findCardId(tx, Card.id, card.password);
     const identity = resolveCardIdentity({
       mappedCardId: mapping?.cardId ?? null,
       cidCardId,
       passwordCardId,
     });
+    const [cached] = card.cid == null
+      ? []
+      : await tx.select({ data: CnocgCards.data }).from(CnocgCards).where(eq(CnocgCards.cid, card.cid));
+    const official = cached?.data ?? null;
+    // A refresh of the official text must invalidate an otherwise unchanged bulk row.
+    const sourceHash = createHash('sha256')
+      .update(JSON.stringify([card.sourceHash, official?.cardName, official?.cardText, official?.pendulumText]))
+      .digest('hex');
     const now = new Date();
 
     if (identity.kind === 'new') {
-      const inserted = await tx.insert(Card)
-        .values(cardValues(card))
-        .returning({ id: Card.id })
-        .then(rows => rows[0]);
-
-      if (inserted == null) {
-        throw new Error('Card insert did not return an internal ID.');
-      }
-
-      await replaceCardContent(tx, card, inserted.id, now);
-
-      await tx.insert(CardSource).values({
-        source:           yugiohCardsSource,
-        sourceRecordId:   card.sourceRecordId,
-        cardId:           inserted.id,
-        sourceHash:       card.sourceHash,
-        firstSeenBatchId: batchId,
-        lastSeenBatchId:  batchId,
-      });
-
-      return 'added' as const;
+      throw new CardIdentityConflictError('请先整理卡牌资料，再导入这张卡的译名。');
     }
 
-    const existing = await tx.select({ deletedAt: Card.deletedAt })
+    const existing = await tx.select({ cid: Card.cid, deletedAt: Card.deletedAt })
       .from(Card)
       .where(eq(Card.id, identity.cardId))
       .limit(1)
       .then(rows => rows[0]);
 
-    if (existing == null) {
-      throw new Error(`Resolved card ${identity.cardId} does not exist.`);
+    if (existing == null || existing.deletedAt != null) {
+      throw new Error(`Resolved card ${identity.cardId} is not available.`);
+    }
+    if (existing.cid != null && card.cid != null && existing.cid !== card.cid) {
+      throw new CardIdentityConflictError('来源资料与已整理的卡牌编号不一致。');
     }
 
     const skipped = shouldSkipCardImport({
-      sourceHash:         card.sourceHash,
+      sourceHash,
       previousSourceHash: mapping?.sourceHash ?? null,
       mappingRetired:     mapping?.retiredAt != null,
       cardDeleted:        existing.deletedAt != null,
@@ -350,37 +287,36 @@ async function applyCard(
         .set({ lastSeenBatchId: batchId, updatedAt: now })
         .where(and(
           eq(CardSource.source, yugiohCardsSource),
+          eq(CardSource.dataset, ''),
           eq(CardSource.sourceRecordId, card.sourceRecordId),
         ));
 
       return 'skipped' as const;
     }
 
-    await tx.update(Card)
-      .set({ ...cardValues(card), deletedAt: null, updatedAt: now })
-      .where(eq(Card.id, identity.cardId));
-
-    await replaceCardContent(tx, card, identity.cardId, now);
+    await replaceCardContent(tx, card, identity.cardId, official, now);
 
     if (mapping == null) {
       await tx.insert(CardSource).values({
         source:           yugiohCardsSource,
+        dataset:          '',
         sourceRecordId:   card.sourceRecordId,
         cardId:           identity.cardId,
-        sourceHash:       card.sourceHash,
+        sourceHash,
         firstSeenBatchId: batchId,
         lastSeenBatchId:  batchId,
       });
     } else {
       await tx.update(CardSource)
         .set({
-          sourceHash:      card.sourceHash,
+          sourceHash,
           lastSeenBatchId: batchId,
           retiredAt:       null,
           updatedAt:       now,
         })
         .where(and(
           eq(CardSource.source, yugiohCardsSource),
+          eq(CardSource.dataset, ''),
           eq(CardSource.sourceRecordId, card.sourceRecordId),
         ));
     }
@@ -413,73 +349,23 @@ async function recordFailure(
   });
 }
 
-/** Missing active source mappings retired without physically deleting domain cards. */
-async function softDeleteMissingCards(
+/** Retires missing community source mappings without modifying authoritative card facts. */
+async function retireMissingMappings(
   db: ReturnType<typeof getYugiohLocalDb>,
   seenSourceRecordIds: Set<string>,
 ) {
-  const activeMappings = await db.select({
-    sourceRecordId: CardSource.sourceRecordId,
-    cardId:         CardSource.cardId,
-  })
+  const active = await db.select({ sourceRecordId: CardSource.sourceRecordId })
     .from(CardSource)
-    .where(and(
-      eq(CardSource.source, yugiohCardsSource),
-      isNull(CardSource.retiredAt),
-    ));
-  let softDeletedCount = 0;
+    .where(and(eq(CardSource.source, yugiohCardsSource), eq(CardSource.dataset, ''), isNull(CardSource.retiredAt)));
+  const now = new Date();
 
-  for (const mapping of activeMappings) {
-    if (seenSourceRecordIds.has(mapping.sourceRecordId)) {
-      continue;
-    }
-
-    const deleted = await db.transaction(async tx => {
-      const now = new Date();
-
-      await tx.update(CardSource)
+  for (const { sourceRecordId } of active) {
+    if (!seenSourceRecordIds.has(sourceRecordId)) {
+      await db.update(CardSource)
         .set({ retiredAt: now, updatedAt: now })
-        .where(and(
-          eq(CardSource.source, yugiohCardsSource),
-          eq(CardSource.sourceRecordId, mapping.sourceRecordId),
-          isNull(CardSource.retiredAt),
-        ));
-
-      const activeSourceCount = await tx.select({ value: count() })
-        .from(CardSource)
-        .where(and(
-          eq(CardSource.cardId, mapping.cardId),
-          isNull(CardSource.retiredAt),
-        ))
-        .then(rows => rows[0]?.value ?? 0);
-
-      if (!shouldSoftDeleteCard(activeSourceCount)) {
-        return false;
-      }
-
-      const rows = await tx.update(Card)
-        .set({ deletedAt: now, updatedAt: now })
-        .where(and(eq(Card.id, mapping.cardId), isNull(Card.deletedAt)))
-        .returning({ id: Card.id });
-
-      if (rows.length > 0) {
-        await tx.update(CardLocalization)
-          .set({ deletedAt: now, updatedAt: now })
-          .where(eq(CardLocalization.cardId, mapping.cardId));
-        await tx.update(CardNameVariant)
-          .set({ deletedAt: now, updatedAt: now })
-          .where(eq(CardNameVariant.cardId, mapping.cardId));
-      }
-
-      return rows.length > 0;
-    });
-
-    if (deleted) {
-      softDeletedCount += 1;
+        .where(and(eq(CardSource.source, yugiohCardsSource), eq(CardSource.dataset, ''), eq(CardSource.sourceRecordId, sourceRecordId)));
     }
   }
-
-  return softDeletedCount;
 }
 
 /** Interrupted batches marked before a new desktop import begins. */
@@ -524,7 +410,7 @@ export async function importYugiohCards(options?: {
       })
       .where(eq(ImportBatch.id, batch.id));
 
-    let addedCount = 0;
+    const addedCount = 0;
     let updatedCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
@@ -547,7 +433,6 @@ export async function importYugiohCards(options?: {
       try {
         const action = await applyCard(db, batch.id, card);
 
-        if (action === 'added') addedCount += 1;
         if (action === 'updated') updatedCount += 1;
         if (action === 'skipped') skippedCount += 1;
       } catch (error) {
@@ -572,10 +457,11 @@ export async function importYugiohCards(options?: {
     }
 
     await onProgress?.({ phase: 'soft_deleting', message: '正在处理来源中消失的卡牌…' });
-    const softDeletedCount = await softDeleteMissingCards(
+    await retireMissingMappings(
       db,
       new Set(source.seenSourceRecordIds),
     );
+    const softDeletedCount = 0;
     const completedAt = new Date();
     const status = failedCount > 0 ? 'completed_with_errors' as const : 'completed' as const;
 

@@ -2,6 +2,9 @@
   "name": "scripts",
   "private": true,
   "type": "module",
+  "devDependencies": {
+    "@types/bun": "^1.4.3"
+  },
   "dependencies": {
     "@tcg-cards/console-api": "workspace:*",
     "@tcg-cards/db": "workspace:*",

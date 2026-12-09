@@ -5,7 +5,8 @@
   "exports": {
     "./*": "./src/*.ts",
     "./magic/*": "./src/magic/*.ts",
-    "./hearthstone/*": "./src/hearthstone/*.ts"
+    "./hearthstone/*": "./src/hearthstone/*.ts",
+    "./yugioh/*": "./src/yugioh/*.ts"
   },
   "private": true,
   "scripts": {

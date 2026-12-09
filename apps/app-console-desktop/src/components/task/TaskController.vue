@@ -21,6 +21,10 @@
 
     <template #title><slot name="title" /></template>
 
+    <template v-if="$slots.progress" #progress="progress">
+      <slot name="progress" v-bind="progress" />
+    </template>
+
     <template #actions>
       <slot name="actions-before" :active-op="activeOperation" :disabled="paramsDisabled" />
       <UButton

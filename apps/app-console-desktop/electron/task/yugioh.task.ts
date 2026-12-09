@@ -5,6 +5,9 @@ import type { TaskDefinition, TaskRegistration, TaskStageContext } from './regis
 import { importYugiohCards } from '../runtime/lib/yugioh/cards-import';
 import { publishYugiohCards } from '../runtime/lib/yugioh/cards-publish';
 import { importYugiohImages } from '../runtime/lib/yugioh/image-import';
+import { resolvePath } from '../runtime/lib/game-paths';
+import { projectYugiohCards } from '../runtime/lib/yugioh/project-cards';
+import { getYugiohLocalDb } from '../runtime/lib/yugioh/yugioh-local-db';
 
 /** Reads one string launch parameter without exposing the rest of the task payload. */
 const text = (params: Record<string, unknown>, key: string): string => typeof params[key] === 'string' ? params[key] as string : '';
@@ -110,6 +113,31 @@ function registerSimpleTask(
 }
 
 const sharedScope = { type: 'yugioh_workflow', key: 'global', snapshot: {} };
+
+registerSimpleTask({
+  taskType:       'yugioh_project',
+  label:          '游戏王卡牌数据投影',
+  version:        '2026-12-09:v3',
+  supportsResume: false,
+  scope:          () => sharedScope,
+}, () => ({
+  stages: () => [{
+    key:          'cards',
+    label:        '生成卡牌与译文',
+    total:        null,
+    progressMode: 'unbound',
+    async run(context) {
+      const directory = resolvePath('yugioh.data');
+      if (!directory) {
+        throw new Error('请先在游戏王设置中选择数据目录。');
+      }
+      await context.saveResult(await projectYugiohCards(getYugiohLocalDb(), directory, {
+        signal:     context.signal,
+        onProgress: update => context.progress(update),
+      }));
+    },
+  }],
+}));
 
 registerSimpleTask({
   taskType:       'yugioh_cards_import',

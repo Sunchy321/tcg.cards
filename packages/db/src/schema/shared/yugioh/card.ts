@@ -27,9 +27,7 @@ export const cardNameVariantKind = schema.enum('card_name_variant_kind', [
 
 /** Exportable Yu-Gi-Oh! card facts produced by the desktop import workflow. */
 export const Card = schema.table('cards', {
-  id: bigint('id', { mode: 'number' })
-    .primaryKey()
-    .generatedByDefaultAsIdentity({ name: 'yugioh_cards_id_seq' }),
+  id: text('id').primaryKey(),
 
   cid:      bigint('cid', { mode: 'number' }),
   password: varchar('password', { length: 8 }),
@@ -91,12 +89,13 @@ export const Card = schema.table('cards', {
   `),
 ]);
 
-/** One card's normalized content in one source-supported locale. */
+/** One card's normalized content from one translation source in one locale. */
 export const CardLocalization = schema.table('card_localizations', {
-  cardId: bigint('card_id', { mode: 'number' })
+  cardId: text('card_id')
     .notNull()
     .references(() => Card.id, { onDelete: 'cascade' }),
   locale: locale('locale').notNull(),
+  source: text('source').notNull().default(''),
 
   name:                text('name'),
   nameRuby:            text('name_ruby'),
@@ -111,14 +110,14 @@ export const CardLocalization = schema.table('card_localizations', {
     .notNull(),
   deletedAt: timestamp('deleted_at', { withTimezone: true }),
 }, table => [
-  primaryKey({ columns: [table.cardId, table.locale] }),
+  primaryKey({ columns: [table.cardId, table.locale, table.source] }),
   index('card_localizations_locale_name_idx').on(table.locale, table.name),
   index('card_localizations_deleted_at_idx').on(table.deletedAt),
 ]);
 
 /** One named alternative card name that must remain searchable in its locale. */
 export const CardNameVariant = schema.table('card_name_variants', {
-  cardId: bigint('card_id', { mode: 'number' })
+  cardId: text('card_id')
     .notNull()
     .references(() => Card.id, { onDelete: 'cascade' }),
   locale: locale('locale').notNull(),

@@ -77,7 +77,7 @@ export const ImageImportBatch = dataSchema.table('image_import_batches', {
 export const CardImageSource = dataSchema.table('card_image_sources', {
   source:         text('source').notNull(),
   sourceRecordId: text('source_record_id').notNull(),
-  cardId:         bigint('card_id', { mode: 'number' })
+  cardId:         text('card_id')
     .notNull()
     .references(() => Card.id),
 

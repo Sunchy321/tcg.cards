@@ -1,0 +1,271 @@
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { count, eq, isNull, sql } from 'drizzle-orm';
+import { groupBy } from 'lodash-es';
+
+import type { CardLocalization } from '@tcg-cards/db/schema/local/yugioh';
+import { Card, CardSource, ImportBatch, ImportFailure } from '@tcg-cards/db/schema/local/yugioh';
+import { projectIdentities } from '@tcg-cards/shared/yugioh/identity';
+import { readBabel, readEvidence } from '@tcg-cards/shared/yugioh/snapshots';
+
+import { createYugiohProjectionProgress, type YugiohProjectionProgress } from '../../../../shared/yugioh-projection-progress';
+import { parseCardsJson } from './cards-source';
+import { loadOfficialLocalizations, writeLocalizations } from './project-localizations';
+import { projectChineseLocalizations } from './localizations';
+
+import type { YugiohLocalDb } from './yugioh-local-db';
+import type { BabelFacts } from '@tcg-cards/shared/yugioh/snapshots';
+
+/** Reserves known CIDs for their current canonical card and rejects ambiguous writes. */
+export function planCardWrites<T extends { cardId: string, cid: number | null }>(
+  candidates: T[],
+  existing: { id: string, cid: number | null }[],
+) {
+  const byId = new Map(existing.map(card => [card.id, card.cid]));
+  const byCid = new Map(existing.flatMap(card => card.cid == null ? [] : [[card.cid, card.id]] as const));
+  const cards: T[] = [];
+  const conflicts: string[] = [];
+
+  for (const card of candidates) {
+    const previousCid = byId.get(card.cardId);
+    const owner = card.cid == null ? undefined : byCid.get(card.cid);
+
+    if ((owner !== undefined && owner !== card.cardId) || (previousCid != null && card.cid != null && previousCid !== card.cid)) {
+      conflicts.push(card.cardId);
+    } else {
+      cards.push({ ...card, cid: card.cid ?? previousCid ?? null });
+    }
+  }
+
+  return { cards, conflicts };
+}
+
+/** Serializes source facts with integer precision for identity conflict review. */
+function digest(value: unknown) {
+  return createHash('sha256').update(JSON.stringify(value, (_key, item: unknown) =>
+    typeof item === 'bigint' ? String(item) : item)).digest('hex');
+}
+
+/** Returns BabelCDB's card-level facts without touching independently managed images. */
+function cardFacts(facts: BabelFacts) {
+  return {
+    ot:        facts.ot,
+    setcode:   facts.setcode,
+    type:      facts.type,
+    attack:    facts.attack,
+    defense:   facts.defense,
+    level:     facts.level,
+    race:      facts.race,
+    attribute: facts.attribute,
+  };
+}
+
+/** Creates authoritative cards and their localizations in a single recoverable database transaction. */
+export async function projectYugiohCards(db: YugiohLocalDb, directory: string, options?: {
+  signal?:     AbortSignal;
+  onProgress?: (progress: YugiohProjectionProgress) => void | Promise<void>;
+}) {
+  const { signal, onProgress } = options ?? {};
+  const progress = createYugiohProjectionProgress(onProgress);
+  await progress('read', 0, 4);
+  signal?.throwIfAborted();
+  const babel = readBabel(join(directory, 'BabelCDB'));
+  await progress('read', 1, 4);
+  signal?.throwIfAborted();
+  const ygocdb = readEvidence('ygocdb', join(directory, 'ygocdb.json'));
+  await progress('read', 2, 4);
+  signal?.throwIfAborted();
+  const ygoprodeck = readEvidence('ygoprodeck', join(directory, 'ygoprodeck.json'));
+  await progress('read', 3, 4);
+  signal?.throwIfAborted();
+  const identity = projectIdentities(babel.records, [...ygocdb.records, ...ygoprodeck.records]);
+  const translations = parseCardsJson(ygocdb.text);
+  const translationByCid = groupBy(translations.cards.filter(card => card.cid !== null), card => card.cid);
+  const fingerprints = new Map(babel.sources.map(source => [source.dataset, source.sha256]));
+  const conflictingFacts: string[] = [];
+  const candidates = identity.cards.flatMap(card => {
+    const facts = card.records.flatMap(record => {
+      const value = babel.facts.get(record);
+      return value ? [value] : [];
+    });
+
+    // Two released snapshots claiming the same identity must agree before either can update it.
+    if (!facts[0] || facts.some(record => digest(cardFacts(record)) !== digest(cardFacts(facts[0]!)))) {
+      conflictingFacts.push(card.cardId);
+      return [];
+    }
+
+    return [{ ...card, facts: facts[0] }];
+  });
+
+  if (candidates.length === 0) {
+    throw new Error('没有可整理的卡牌，请核对游戏王数据目录中的资料。');
+  }
+
+  await progress('read', 4, 4);
+
+  const result = await db.transaction(async tx => {
+    signal?.throwIfAborted();
+    const [schema] = await tx.execute<{ ready: boolean }>(sql`
+      select count(*) = 3 as ready from information_schema.columns
+      where (table_schema, table_name, column_name, data_type) in (
+        ('yugioh', 'cards', 'id', 'text'),
+        ('yugioh', 'card_localizations', 'source', 'text'),
+        ('yugioh_data', 'card_sources', 'dataset', 'text')
+      )
+    `);
+    if (!schema?.ready) {
+      throw new Error('本地卡牌库需要更新，暂时无法整理卡牌。');
+    }
+
+    const existing = await tx.select({ id: Card.id, cid: Card.cid, password: Card.password }).from(Card);
+    const passwordOwners = new Map(existing.flatMap(card => card.password == null ? [] : [[card.password, card.id]] as const));
+    const plan = planCardWrites(candidates, existing);
+    const sourceMappings = await tx.select().from(CardSource).where(eq(CardSource.source, 'babelcdb'));
+    const mapped = new Map(sourceMappings.map(row => [`${row.dataset}:${row.sourceRecordId}`, row.cardId]));
+    const conflictingMappings: string[] = [];
+    const cards = plan.cards.filter(card => {
+      const available = [...card.records, ...card.aliases].every(record => {
+        const owner = mapped.get(`${record.dataset}:${record.sourceRecordId}`);
+        return owner === undefined || owner === card.cardId;
+      });
+      if (!available) {
+        conflictingMappings.push(card.cardId);
+      }
+      return available;
+    });
+    const now = new Date();
+    const [batch] = await tx.insert(ImportBatch).values({
+      source:            'babelcdb',
+      sourceUrl:         directory,
+      archiveHash:       digest([...babel.sources, ygocdb.source, ygoprodeck.source]),
+      sourceRecordCount: babel.records.length,
+      status:            'running',
+    }).returning({ id: ImportBatch.id });
+
+    if (!batch) {
+      throw new Error('无法保存本次卡牌整理结果。');
+    }
+
+    const reviews = [
+      ...identity.conflicts.map(conflict => ({ reason: conflict.reason, payload: { ...conflict } })),
+      ...conflictingFacts.map(cardId => ({ reason: 'card-facts-disagree', payload: { cardId } })),
+      ...plan.conflicts.map(cardId => ({ reason: 'card-cid-already-assigned', payload: { cardId } })),
+      ...conflictingMappings.map(cardId => ({ reason: 'source-already-mapped', payload: { cardId } })),
+    ];
+    for (let index = 0; index < reviews.length; index += 500) {
+      signal?.throwIfAborted();
+      await tx.insert(ImportFailure).values(reviews.slice(index, index + 500).map((review, offset) => ({
+        batchId:        batch.id,
+        sourceRecordId: `review:${index + offset}`,
+        stage:          'identity',
+        code:           review.reason,
+        message:        '卡牌关联待核对。',
+        payload:        review.payload,
+      })));
+    }
+
+    /** Keeps compatibility with image lookups only when the independent source also supplies the exact code. */
+    function imagePassword(card: (typeof cards)[number]) {
+      const evidence = card.cid == null ? undefined : translationByCid[card.cid];
+      const password = evidence?.length === 1 ? evidence[0]?.password : null;
+      if (password !== card.cardId) {
+        return null;
+      }
+
+      const owner = passwordOwners.get(password);
+      return owner === undefined || owner === card.cardId ? password : null;
+    }
+
+    let changed = 0;
+    await progress('cards', 0, cards.length);
+    for (let index = 0; index < cards.length; index += 500) {
+      signal?.throwIfAborted();
+      const chunk = cards.slice(index, index + 500);
+      const written = await tx.insert(Card)
+        .values(chunk.map(card => ({ id: card.cardId, cid: card.cid, password: imagePassword(card), ...cardFacts(card.facts) })))
+        .onConflictDoUpdate({
+          target: Card.id,
+          set:    {
+            cid:       sql`excluded.cid`,
+            password:  sql`coalesce(${Card.password}, excluded.password)`,
+            ot:        sql`excluded.ot`,
+            setcode:   sql`excluded.setcode`,
+            type:      sql`excluded.type`,
+            attack:    sql`excluded.attack`,
+            defense:   sql`excluded.defense`,
+            level:     sql`excluded.level`,
+            race:      sql`excluded.race`,
+            attribute: sql`excluded.attribute`,
+            deletedAt: null,
+            updatedAt: now,
+          },
+          setWhere: sql`(${Card.cid}, ${Card.ot}, ${Card.setcode}, ${Card.type}, ${Card.attack}, ${Card.defense}, ${Card.level}, ${Card.race}, ${Card.attribute})
+            is distinct from (excluded.cid, excluded.ot, excluded.setcode, excluded.type, excluded.attack, excluded.defense, excluded.level, excluded.race, excluded.attribute)
+            or (${Card.password} is null and excluded.password is not null)
+            or ${Card.deletedAt} is not null`,
+        }).returning({ id: Card.id });
+      changed += written.length;
+
+      await tx.insert(CardSource).values(chunk.flatMap(card => [...card.records, ...card.aliases].map(record => ({
+        source:           'babelcdb',
+        dataset:          record.dataset,
+        sourceRecordId:   record.sourceRecordId,
+        cardId:           card.cardId,
+        sourceHash:       fingerprints.get(record.dataset)!,
+        firstSeenBatchId: batch.id,
+        lastSeenBatchId:  batch.id,
+      })))).onConflictDoUpdate({
+        target: [CardSource.source, CardSource.dataset, CardSource.sourceRecordId],
+        set:    { lastSeenBatchId: batch.id, retiredAt: null, updatedAt: now, sourceHash: sql`excluded.source_hash` },
+      });
+      await progress('cards', index + chunk.length, cards.length);
+    }
+
+    await progress('match', 0, 3);
+    const official = await loadOfficialLocalizations(tx, cards.map(card => ({ id: card.cardId, cid: card.cid })), async completed => {
+      signal?.throwIfAborted();
+      await progress('match', completed, 3);
+    });
+    const officialKeys = new Set(official.rows.map(row => `${row.cardId}:${row.locale}`));
+    const rows: (typeof CardLocalization.$inferInsert)[] = [...official.rows];
+    for (const card of cards) {
+      if (card.facts.name && !officialKeys.has(`${card.cardId}:en`)) {
+        rows.push({ cardId: card.cardId, locale: 'en', source: 'babelcdb', name: card.facts.name, description: card.facts.description });
+      }
+
+      const community = card.cid == null ? undefined : translationByCid[card.cid];
+      if (community?.length === 1 && community[0]) {
+        const { scName, nwbbsName, cnocgName, mdName } = community[0];
+        const official = scName && !officialKeys.has(`${card.cardId}:zhs`) ? { name: scName } : null;
+        rows.push(...projectChineseLocalizations({ official, nwbbs: nwbbsName, cnocg: cnocgName, md: mdName })
+          .map(row => ({ ...row, cardId: card.cardId })));
+      }
+    }
+
+    await progress('match', 3, 3);
+    await progress('localizations', 0, rows.length);
+    const written = await writeLocalizations(tx, rows, signal, completed => progress('localizations', completed, rows.length));
+    const existingIds = new Set(existing.map(card => card.id));
+    const added = cards.filter(card => !existingIds.has(card.cardId)).length;
+    const conflicts = reviews.length;
+
+    await progress('commit', 0, 1);
+    await tx.update(ImportBatch).set({
+      status:       conflicts === 0 ? 'completed' : 'completed_with_errors',
+      addedCount:   added,
+      updatedCount: changed - added,
+      skippedCount: cards.length - changed,
+      failedCount:  conflicts,
+      completedAt:  now,
+      updatedAt:    now,
+    }).where(eq(ImportBatch.id, batch.id));
+
+    const [total] = await tx.select({ value: count() }).from(Card).where(isNull(Card.deletedAt));
+    signal?.throwIfAborted();
+
+    return { cards: total?.value ?? 0, added, updated: changed - added, written, unchanged: rows.length - written, unmatched: official.unmatched, conflicts };
+  }, { isolationLevel: 'repeatable read' });
+  await progress('commit', 1, 1);
+  return result;
+}

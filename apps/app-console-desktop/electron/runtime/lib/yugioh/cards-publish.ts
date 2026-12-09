@@ -47,7 +47,7 @@ export interface CardPublishCounts {
 
 /** One deterministic publish action for a local card row. */
 export interface CardPublishPlanRow {
-  cardId:          number;
+  cardId:          string;
   rowHash:         string;
   previousRowHash: string | null;
   action:          'insert' | 'update' | 'unchanged';
@@ -109,7 +109,7 @@ function serializableCard(card: PublishCardRow) {
       deletedAt:             card.card.deletedAt?.toISOString() ?? null,
     },
     localizations: [...card.localizations]
-      .sort((left, right) => left.locale.localeCompare(right.locale, 'en'))
+      .sort((left, right) => left.locale.localeCompare(right.locale, 'en') || left.source.localeCompare(right.source, 'en'))
       .map(localization => ({
         ...localization,
         createdAt: localization.createdAt.toISOString(),
@@ -135,9 +135,9 @@ export function hashCardRow(card: PublishCardRow) {
 /** Current card rows compared with the previous completed baseline. */
 export function buildCardPublishPlan(
   cards: PublishCardRow[],
-  previous: Map<number, string>,
+  previous: Map<string, string>,
 ): CardPublishPlan {
-  const sorted = [...cards].sort((left, right) => left.card.id - right.card.id);
+  const sorted = [...cards].sort((left, right) => left.card.id.localeCompare(right.card.id, 'en'));
   const currentIds = new Set(sorted.map(card => card.card.id));
 
   for (const cardId of previous.keys()) {
@@ -265,7 +265,7 @@ export function assertRemoteLedgerCompatible(input: {
 export function assertRemoteRowsRecoverable(
   remoteCards: PublishCardRow[],
   rows: Array<{
-    cardId:          number;
+    cardId:          string;
     previousRowHash: string | null;
     rowHash:         string;
     status:          string;
@@ -305,28 +305,21 @@ export function assertRemoteRowsRecoverable(
 }
 
 /** Pending publish rows selected in stable card-ID order for recovery. */
-export function selectResumablePublishRows<T extends { cardId: number, status: string }>(rows: T[]) {
+export function selectResumablePublishRows<T extends { cardId: string, status: string }>(rows: T[]) {
   return rows
     .filter(row => row.status === 'pending')
-    .sort((left, right) => left.cardId - right.cardId);
+    .sort((left, right) => left.cardId.localeCompare(right.cardId, 'en'));
 }
 
 /** Failed publish chunk described for batch and per-card recovery diagnostics. */
-export function describePublishChunkFailure(cardIds: number[], error: unknown) {
+export function describePublishChunkFailure(cardIds: string[], error: unknown) {
   const rowError = error instanceof Error ? error.message : String(error);
-  const ids = [...cardIds].sort((left, right) => left - right).join(', ');
+  const ids = [...cardIds].sort().join(', ');
 
   return {
     batchError: `Cards ${ids} failed: ${rowError}`,
     rowError,
   };
-}
-
-/** PostgreSQL identity sequence state derived from preserved remote card IDs. */
-export function remoteIdentitySequenceState(cardIds: number[]) {
-  return cardIds.length === 0
-    ? { value: 1, isCalled: false }
-    : { value: Math.max(...cardIds), isCalled: true };
 }
 
 /** Final remote manifest and row count required to match the local snapshot. */
@@ -402,6 +395,7 @@ function buildRemoteLocalizationValues(card: PublishCardRow) {
   return card.localizations.map(localization => ({
     cardId:              localization.cardId,
     locale:              localization.locale,
+    source:              localization.source,
     name:                localization.name,
     nameRuby:            localization.nameRuby,
     typesText:           localization.typesText,
@@ -461,8 +455,8 @@ function buildPublishCards(
   localizations: Array<typeof LocalCardLocalization.$inferSelect>,
   nameVariants: Array<typeof LocalCardNameVariant.$inferSelect>,
 ): PublishCardRow[] {
-  const localizationsByCardId = new Map<number, Array<typeof LocalCardLocalization.$inferSelect>>();
-  const nameVariantsByCardId = new Map<number, Array<typeof LocalCardNameVariant.$inferSelect>>();
+  const localizationsByCardId = new Map<string, Array<typeof LocalCardLocalization.$inferSelect>>();
+  const nameVariantsByCardId = new Map<string, Array<typeof LocalCardNameVariant.$inferSelect>>();
 
   for (const localization of localizations) {
     const values = localizationsByCardId.get(localization.cardId) ?? [];
@@ -517,7 +511,7 @@ async function loadPreviousHashes(
     .then(rows => rows[0] ?? null);
 
   if (baseline == null) {
-    return { baseline, hashes: new Map<number, string>() };
+    return { baseline, hashes: new Map<string, string>() };
   }
 
   const rows = await db.select({
@@ -579,22 +573,6 @@ async function failPublishBatch(
   await db.update(PublishBatch)
     .set({ status: 'failed', error: message, updatedAt: new Date() })
     .where(eq(PublishBatch.id, batchId));
-}
-
-/** Remote identity sequence advanced to the preserved maximum local card ID. */
-async function calibrateRemoteIdentity(
-  tx: Parameters<Parameters<ReturnType<typeof createDb>['transaction']>[0]>[0],
-  cardIds: number[],
-) {
-  const state = remoteIdentitySequenceState(cardIds);
-
-  await tx.execute(sql`
-    select setval(
-      pg_get_serial_sequence('yugioh.cards', 'id'),
-      ${state.value},
-      ${state.isCalled}
-    )
-  `);
 }
 
 /** Planned local rows applied to the verified remote with resumable chunks. */
@@ -735,7 +713,7 @@ export async function executeYugiohPublishBatch(
             await tx.insert(RemoteCardLocalization)
               .values(localizations)
               .onConflictDoUpdate({
-                target: [RemoteCardLocalization.cardId, RemoteCardLocalization.locale],
+                target: [RemoteCardLocalization.cardId, RemoteCardLocalization.locale, RemoteCardLocalization.source],
                 set:    remoteLocalizationConflictValues,
               });
           }
@@ -797,7 +775,6 @@ export async function executeYugiohPublishBatch(
     const publishedAt = new Date();
 
     await remoteDb.transaction(async tx => {
-      await calibrateRemoteIdentity(tx, finalRemoteCards.map(card => card.card.id));
       await tx.insert(PublishLedger).values({
         game:              target.game,
         target:            target.target,
