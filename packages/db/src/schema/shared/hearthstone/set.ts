@@ -1,6 +1,7 @@
 import { text, integer, jsonb } from 'drizzle-orm/pg-core';
 
 import { schema } from './schema';
+import { Year } from './year';
 
 import type { SetLocalization as ISetLocalization } from '#model/hearthstone/schema/set';
 
@@ -15,6 +16,6 @@ export const Set = schema.table('sets', {
   cardCount:     integer('card_count'),
 
   group:        text('group'),
-  year:         text('year'),
+  year:         text('year').references(() => Year.id),
   localization: jsonb('localization').$type<ISetLocalization>().notNull().default({}),
 });

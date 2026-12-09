@@ -1,10 +1,20 @@
 <template>
-  <span v-if="!failedUrls.has(url)" :class="plain ? 'inline-flex shrink-0' : 'hs-set-icon-tile'">
+  <span
+v-if="!failedUrls.has(url)" :class="{
+    'inline-flex shrink-0': plain || tinted,
+    'overflow-hidden text-sm': tinted,
+    'hs-set-icon-tile': !plain && !tinted,
+  }">
+    <!-- Clip the source image and keep its colored shadow so CDN icons can inherit the text color without a cross-origin mask. -->
     <img
       ref="image"
       :src="url"
       alt=""
-      :class="plain ? 'size-5 object-contain brightness-0 dark:invert' : 'hs-set-icon-image hs-set-icon-image--mono'"
+      :class="{
+        'size-[1em] -translate-x-full object-contain [filter:drop-shadow(1em_0_0_currentColor)]': tinted,
+        'size-5 object-contain brightness-0 dark:invert': plain && !tinted,
+        'hs-set-icon-image hs-set-icon-image--mono': !plain && !tinted,
+      }"
       @error="failedUrls.add(url)"
     >
   </span>
@@ -13,7 +23,7 @@
 <script setup lang="ts">
 import { hearthstoneSetIconUrl } from '~/utils/hearthstone-set-icons';
 
-const props = defineProps<{ setId: string, plain?: boolean }>();
+const props = defineProps<{ setId: string, plain?: boolean, tinted?: boolean }>();
 const { public: { assetBaseUrl } } = useRuntimeConfig();
 const fallbackUrl = `${String(assetBaseUrl).replace(/\/+$/, '')}/hearthstone/set/icon/default.svg`;
 const failedUrls = ref(new Set<string>());

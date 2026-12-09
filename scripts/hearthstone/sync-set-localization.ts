@@ -33,127 +33,36 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { eq, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import { createDb } from '@tcg-cards/db';
 import { Set } from '@tcg-cards/db/schema/shared/hearthstone/set';
-import type { SetLocalization, SetLocalizationNames } from '@tcg-cards/model/hearthstone/schema/set';
+import { hearthstoneClientLocales, parseHearthstoneStrings, readHearthstoneSetNames } from '@tcg-cards/shared/hearthstone/localization';
 
-const REPO_ROOT = join(import.meta.dir, '..', '..');
+const REPO_ROOT = join(import.meta.dirname, '..', '..');
 const STRINGS_DIR = process.env.HSDATA_STRINGS_DIR ?? join(REPO_ROOT, '..', 'data', 'hearthstone', 'hsdata', 'Strings');
-const ASSEMBLY = process.env.HEARTHSTONE_ASSEMBLY
-  ?? '/Applications/Hearthstone/Hearthstone.app/Contents/Resources/Data/Managed/Assembly-CSharp.dll';
-const ILSPYCMD = process.env.ILSPYCMD ?? 'ilspycmd';
-
-/** Game string-table directory code -> DB locale code. */
-const LOCALE_MAP: Record<string, string> = {
-  deDE: 'de', enUS: 'en', esES: 'es', esMX: 'mx', frFR: 'fr', itIT: 'it',
-  jaJP: 'ja', koKR: 'ko', plPL: 'pl', ptBR: 'pt', ruRU: 'ru', thTH: 'th',
-  zhCN: 'zhs', zhTW: 'zht',
-};
-
 /** Placeholder setId convention reused from the hsdata import flow. */
 function placeholderSetId(dbfId: number): string {
   return `__hsdata_missing_set_dbf_${dbfId}`;
 }
 
-function runIlspy(typeName: string): string {
-  const result = Bun.spawnSync([ILSPYCMD, '-t', typeName, ASSEMBLY], { stdout: 'pipe', stderr: 'pipe' });
-  if (result.exitCode !== 0) {
-    throw new Error(`ilspy failed for ${typeName}: ${new TextDecoder().decode(result.stderr)}`);
-  }
-  return new TextDecoder().decode(result.stdout);
-}
-
-/** Parses `NAME = value` lines from the decompiled TAG_CARD_SET enum. */
-function parseEnum(source: string): Map<string, number> {
-  const members = new Map<string, number>();
-  const pattern = /^\s*([A-Z][A-Z0-9_]*)\s*=\s*(\d+)\s*,?\s*$/gm;
-  for (const match of source.matchAll(pattern)) {
-    members.set(match[1]!, Number(match[2]));
-  }
-  return members;
-}
-
-/** Extracts `{ TAG_CARD_SET.NAME, "KEY" }` entries from one map declaration block. */
-function parseMapBlock(source: string, varName: string): Map<string, string> {
-  const start = source.indexOf(`${varName} = new Map<TAG_CARD_SET, string>`);
-  if (start < 0) {
-    throw new Error(`Map ${varName} not found in GameStrings decompilation`);
-  }
-  const block = source.slice(start);
-  const close = block.indexOf('};');
-  if (close < 0) {
-    throw new Error(`Map ${varName} block has no closing '};'`);
-  }
-  const entries = new Map<string, string>();
-  const pattern = /TAG_CARD_SET\.([A-Z][A-Z0-9_]*),\s*"([^"]*)"/g;
-  for (const match of block.slice(0, close).matchAll(pattern)) {
-    entries.set(match[1]!, match[2]!);
-  }
-  return entries;
-}
-
-/** Loads `key -> value` for a GLOBAL.txt string table file. */
-function loadStringTable(localeDir: string): Map<string, string> {
-  const filePath = join(STRINGS_DIR, localeDir, 'GLOBAL.txt');
-  const map = new Map<string, string>();
-  const content = readFileSync(filePath, 'utf8');
-  for (const line of content.split('\n')) {
-    const tab = line.indexOf('\t');
-    if (tab <= 0) continue;
-    const key = line.slice(0, tab);
-    const value = line.slice(tab + 1).split('\t')[0] ?? '';
-    if (key.startsWith('GLOBAL_CARD_SET_') || key.startsWith('GLOBAL_MINI_SET_')) {
-      map.set(key, value);
-    }
-  }
-  return map;
-}
-
-interface SetMemberInfo {
-  name: string;
-  value: number;
-  fullKey: string;
-  shortKey: string | null;
-  initialsKey: string | null;
-  miniKey: string | null;
-}
-
+/** Synchronizes the client names into the existing series catalog. */
 async function main() {
-  const dryRun = Bun.argv.includes('--dry-run');
+  const dryRun = process.argv.includes('--dry-run');
   const db = createDb(process.env.DATABASE_URL!);
-
-  const enumSource = runIlspy('TAG_CARD_SET');
-  const gameStringsSource = runIlspy('GameStrings');
-
-  const enumValues = parseEnum(enumSource);
-  const fullKeys = parseMapBlock(gameStringsSource, 's_cardSetNames');
-  const shortKeys = parseMapBlock(gameStringsSource, 's_cardSetNamesShortened');
-  const initialsKeys = parseMapBlock(gameStringsSource, 's_cardSetNamesInitials');
-  const miniKeys = parseMapBlock(gameStringsSource, 's_miniSetNames');
-
-  const members: SetMemberInfo[] = [...enumValues.entries()].map(([name, value]) => {
-    const fullKey = fullKeys.get(name);
-    if (fullKey == null) return null;
-    return {
-      name,
-      value,
-      fullKey,
-      shortKey: shortKeys.get(name) ?? null,
-      initialsKey: initialsKeys.get(name) ?? null,
-      miniKey: miniKeys.get(name) ?? null,
-    };
-  }).filter((member): member is SetMemberInfo => member != null);
-
-  const localeDirs = readdirSync(STRINGS_DIR).filter(dir => LOCALE_MAP[dir] != null);
-  const stringTables = new Map<string, Map<string, string>>();
-  for (const dir of localeDirs) stringTables.set(dir, loadStringTable(dir));
+  const localeDirs = new globalThis.Set(readdirSync(STRINGS_DIR));
+  const stringTables = new Map(Object.entries(hearthstoneClientLocales)
+    .filter(([directory]) => localeDirs.has(directory))
+    .map(([directory, locale]) => [
+      locale,
+      parseHearthstoneStrings(readFileSync(join(STRINGS_DIR, directory, 'GLOBAL.txt'), 'utf8')),
+    ]));
+  const members = await readHearthstoneSetNames(stringTables);
 
   // Locate existing set rows once, keyed by dbfId and rawName.
   const existingRows = await db.select({
-    setId: Set.setId,
-    dbfId: Set.dbfId,
+    setId:   Set.setId,
+    dbfId:   Set.dbfId,
     rawName: Set.rawName,
   }).from(Set);
   const byDbfId = new Map<number, typeof existingRows[number]>();
@@ -167,21 +76,13 @@ async function main() {
   let updated = 0;
 
   for (const member of members) {
-    const localization: Record<string, SetLocalizationNames> = {};
-    for (const [dir, table] of stringTables) {
-      const names: SetLocalizationNames = { full: table.get(member.fullKey) ?? '' };
-      if (member.shortKey && table.has(member.shortKey)) names.short = table.get(member.shortKey);
-      if (member.initialsKey && table.has(member.initialsKey)) names.initials = table.get(member.initialsKey);
-      if (member.miniKey && table.has(member.miniKey)) names.mini = table.get(member.miniKey);
-      localization[LOCALE_MAP[dir]!] = names;
-    }
-
-    const existing = byDbfId.get(member.value) ?? byRawName.get(member.name);
-    const targetSetId = existing?.setId ?? placeholderSetId(member.value);
+    const { localization, dbfId } = member;
+    const existing = byDbfId.get(dbfId) ?? byRawName.get(member.name);
+    const targetSetId = existing?.setId ?? placeholderSetId(dbfId);
     const preview = localization.zhs?.full ?? localization.en?.full ?? '';
 
     if (dryRun) {
-      console.log(`[dry-run] ${existing ? 'update' : 'create'} ${targetSetId} (${member.name}, dbfId ${member.value}) -> ${preview}`);
+      console.log(`[dry-run] ${existing ? 'update' : 'create'} ${targetSetId} (${member.name}, dbfId ${dbfId}) -> ${preview}`);
       if (existing) updated += 1;
       else created += 1;
       continue;
@@ -189,20 +90,20 @@ async function main() {
 
     if (existing) {
       await db.update(Set)
-        .set({ rawName: member.name, localization, })
+        .set({ rawName: member.name, localization })
         .where(eq(Set.setId, existing.setId));
       updated += 1;
     } else {
       await db.insert(Set).values({
-        setId: placeholderSetId(member.value),
-        dbfId: member.value,
-        rawName: member.name,
+        setId:         placeholderSetId(dbfId),
+        dbfId:         dbfId,
+        rawName:       member.name,
         localization,
-        type: 'unknown',
-        releaseDate: '',
+        type:          'unknown',
+        releaseDate:   '',
         cardCountFull: null,
-        cardCount: null,
-        group: null,
+        cardCount:     null,
+        group:         null,
       });
       created += 1;
     }

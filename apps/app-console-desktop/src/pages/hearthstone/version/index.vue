@@ -23,9 +23,10 @@
             <div class="truncate text-sm font-semibold">{{ items[0]?.name ?? '—' }}</div>
           </div>
         </div>
-        <div class="flex gap-2">
-          <UButton label="更新 hsdata" icon="i-lucide-cloud-download" color="primary" variant="soft" :loading="updatingHsdata" :disabled="syncing" @click="updateHsdata" />
+        <div class="flex flex-wrap gap-2">
+          <UButton label="更新 hsdata" icon="i-lucide-cloud-download" color="primary" variant="soft" :loading="updatingHsdata" :disabled="syncing || importingSeries" @click="updateHsdata" />
           <UButton :label="syncPatchesLabel" icon="i-lucide-cloud-sync" :color="syncPatchesColor" variant="soft" :loading="syncing" :disabled="updatingHsdata" @click="syncPatches" />
+          <UButton label="导入系列与炉石年" icon="i-lucide-download" color="neutral" variant="soft" :loading="importingSeries" :disabled="updatingHsdata" @click="importSeriesAndYears" />
           <UButton label="刷新" icon="i-lucide-refresh-cw" color="neutral" variant="ghost" :loading="loading" :disabled="syncing || updatingHsdata" @click="loadPatches" />
         </div>
       </div>
@@ -125,6 +126,7 @@ const toast = useToast();
 const loading = ref(false);
 const syncing = ref(false);
 const updatingHsdata = ref(false);
+const importingSeries = ref(false);
 /** Keeps the displayed mode aligned with the mode captured when synchronization starts. */
 const activeSyncMode = ref<'missing' | 'all' | null>(null);
 /** Whether the Option/Alt key is held to request a complete metadata update. */
@@ -193,6 +195,19 @@ async function syncPatches() {
   } finally {
     syncing.value = false;
     activeSyncMode.value = null;
+  }
+}
+
+/** Imports series and years without changing patch metadata. */
+async function importSeriesAndYears() {
+  importingSeries.value = true;
+  try {
+    const result = await orpc.hsdata.importSeriesAndYears();
+    toast.add({ title: '系列与炉石年导入完成', description: `已导入 ${result.series} 个系列、${result.years} 个炉石年`, color: 'success' });
+  } catch (error) {
+    toast.add({ title: '系列与炉石年导入失败', description: getHsdataErrorMessage(error), color: 'error' });
+  } finally {
+    importingSeries.value = false;
   }
 }
 

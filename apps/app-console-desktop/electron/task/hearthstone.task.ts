@@ -130,7 +130,7 @@ registerLegacyTask({
 registerLegacyTask({
   taskType:            'hearthstone_reference_publish',
   label:               '参考数据发布',
-  version:             '2026-08-25:v1',
+  version:             '2026-12-09:v2',
   supportsResume:      false,
   admission:           { game: 'hearthstone', connection: 'direct' },
   publishConfirmation: publishConfirmation('参考数据'),

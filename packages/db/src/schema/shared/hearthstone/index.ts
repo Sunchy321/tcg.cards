@@ -12,3 +12,4 @@ export * from './format';
 export * from './patch';
 export * from './set';
 export * from './tag';
+export * from './year';

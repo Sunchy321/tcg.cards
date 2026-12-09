@@ -275,17 +275,13 @@
                   >
                     {{ $t(`hearthstone.format.${item.format}`) }}
                   </span>
-                  <div v-if="group.date || group.name" class="col-start-3 min-w-0 wrap-anywhere text-muted tabular-nums">
-                    <NuxtLink
+                  <div v-if="group.date || group.name" class="col-start-3 min-w-0">
+                    <HearthstoneDateBadge
+                      :date="group.date"
+                      :label="group.name"
                       :to="`/announcement/${group.id}`"
                       target="_blank"
-                      rel="noopener"
-                      class="underline decoration-current/40 underline-offset-2 hover:text-default"
-                    >
-                      <time v-if="group.date" :datetime="group.date" class="whitespace-nowrap">{{ group.date }}</time>
-                      <span v-if="group.date && group.name"> · </span>
-                      <span v-if="group.name">{{ group.name }}</span>
-                    </NuxtLink>
+                    />
                   </div>
                 </div>
               </section>
@@ -487,8 +483,6 @@ const changeFilterItems = computed(() => changeFilters.map(filter => ({
   checked:  changeFilter.value === filter,
   onSelect: () => { changeFilter.value = filter; },
 })));
-const changeGroups = computed(() => groupCardHistory(changeItems.value, changeFilter.value));
-
 // Version
 
 // Union breakpoints: hero revisions plus hero power revisions. Hero power
@@ -586,18 +580,22 @@ const splitVersionGroups = computed(() => splitByRevision(versions.value));
 
 // Patch profiles — fetched via useAsyncData so they participate in SSR serialization
 
+const patchBuilds = computed(() => {
+  const builds = new Set(splitVersionGroups.value.flatMap(versions => [versions[0]!, versions.at(-1)!]));
+
+  return [...builds].sort((a, b) => a - b);
+});
+
 const { data: patchProfiles } = await useAsyncData(
-  () => `hearthstone-patches:${splitVersionGroups.value.map(g => g[0]!).join(',')}`,
+  () => `hearthstone-patches:${patchBuilds.value.join(',')}`,
   async () => {
-    const builds = [...new Set(splitVersionGroups.value.flatMap(v => [v[0]!, v[v.length - 1]!]))];
-    const patches = await $orpc.hearthstone.patch.batch({ buildNumbers: builds });
+    const patches = await $orpc.hearthstone.patch.batch({ buildNumbers: patchBuilds.value });
     const result: Record<number, Patch> = {};
     for (const p of patches) {
       result[p.buildNumber] = p;
     }
     return result;
   },
-  { watch: [splitVersionGroups] },
 );
 
 const versionInfos = computed(() => splitVersionGroups.value.map(versions => {
@@ -749,6 +747,8 @@ function legalityLabel(format: string) {
 // Set
 
 const { data: sets } = await useHearthstoneSets();
+
+const changeGroups = computed(() => groupCardHistory(changeItems.value, changeFilter.value));
 
 const currentSet = computed(() => sets.value.find(set => set.setId === data.value?.set));
 

@@ -6,12 +6,14 @@ import { Patch, PatchState, RawEntitySnapshot } from '@tcg-cards/db/schema/local
 import { TaskRun } from '@tcg-cards/db/schema/local/task';
 
 import { os } from './index';
+import { resolvePath } from '../lib/game-paths';
 import { computeShortName } from '../lib/hearthstone/hsdata-import';
 import {
   collectAllPatchMeta,
   getHsdataRepoState,
   listHsdataSources,
   readHsdataSource,
+  requireHsdataRepoRoot,
   syncHsdataRemoteVersions,
 } from '../lib/hearthstone/hsdata-repo';
 import {
@@ -19,6 +21,7 @@ import {
   listLocalHsdataSourceVersions,
 } from '../lib/hearthstone/hsdata-status';
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { importHearthstoneTimeline } from '../lib/hearthstone/timeline-import';
 import { cancelIncompletePublishBatch, getIncompletePublishBatch, listPublishBatches, publishReport, publishSingleCard, singleCardPublishReport, ensureRemotePublishRegistration } from '../lib/hearthstone/hsdata-publish';
 
 const sourceIdInput = z.strictObject({
@@ -679,7 +682,41 @@ const syncPatches = os
     return { count: input.mode === 'missing' ? syncedBuildNumbers.size : meta.length };
   });
 
+/** Imports the release dates, names, and year assignments for card series. */
+const importSeriesAndYears = os
+  .route({
+    method:      'POST',
+    description: 'Import Hearthstone card series and years from the local client data',
+    tags:        ['Desktop Runtime', 'Hearthstone', 'Hsdata'],
+  })
+  .output(z.object({ series: z.int(), years: z.int() }))
+  .handler(async () => {
+    let hsdata: string;
+    try {
+      hsdata = requireHsdataRepoRoot();
+    } catch {
+      throw new ORPCError('PRECONDITION_FAILED', { message: '请在炉石传说设置中检查 hsdata 数据源路径。' });
+    }
+    const unpack = resolvePath('hearthstone.data.unpack');
+    if (!unpack) {
+      throw new ORPCError('PRECONDITION_FAILED', { message: '请在炉石传说设置中配置客户端解包数据目录。' });
+    }
+
+    try {
+      const { series, years } = await importHearthstoneTimeline({ hsdata, unpack }, getLocalDb());
+      return { series, years };
+    } catch (error) {
+      console.error('Failed to import Hearthstone series and years', error);
+      const code = readErrorCause(error)?.code;
+      if (code === '42P01' || code === '42703') {
+        throw new ORPCError('PRECONDITION_FAILED', { message: '请先更新本地炉石数据库，再重新导入。' });
+      }
+      throw new ORPCError('INTERNAL_SERVER_ERROR', { message: '未能导入系列和炉石年，请检查客户端数据和本地数据库连接。' });
+    }
+  });
+
 export const hsdataRouter = {
+  importSeriesAndYears,
   syncPatches,
   getRepoState,
   syncRemoteVersions,
