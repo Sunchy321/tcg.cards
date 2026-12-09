@@ -28,7 +28,7 @@ function matchesFilter(type: GameChangeType, filter: CardHistoryFilter) {
   }
 }
 
-/** Groups matching events by announcement identity and preserves the order returned by the site. */
+/** Lists announcements oldest first and preserves the event order within each announcement. */
 export function groupCardHistory<T extends CardHistoryEvent>(
   events: T[],
   filter: CardHistoryFilter = 'all',
@@ -48,5 +48,5 @@ export function groupCardHistory<T extends CardHistoryEvent>(
     }
   }
 
-  return [...groups.values()];
+  return [...groups.values()].sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
 }

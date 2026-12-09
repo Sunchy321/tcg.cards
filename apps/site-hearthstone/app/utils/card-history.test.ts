@@ -16,6 +16,19 @@ test('groups events by announcement identity and preserves their formats and ord
   ]);
 });
 
+test('shows the oldest announcement first and preserves the order within each date', () => {
+  const first = { announcementId: 'old', id: 'first', date: '2022-04-05', name: '23.0', type: 'card_update' } as const;
+  const second = { ...first, id: 'second' };
+  const sameDate = { ...first, announcementId: 'same-date', id: 'same-date' };
+  const recent = { ...first, announcementId: 'new', id: 'recent', date: '2024-04-01', name: '29.0' };
+
+  assert.deepEqual(groupCardHistory([recent, first, second, sameDate], 'card').map(group => group.events), [
+    [first, second],
+    [sameDate],
+    [recent],
+  ]);
+});
+
 test('filters mixed announcements by change type and removes empty groups', () => {
   const date = '2022-04-05';
   const name = '23.0';
