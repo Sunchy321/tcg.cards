@@ -1,6 +1,6 @@
 <template>
   <div class="announcement-card-stacks relative isolate grid w-full max-w-100">
-    <div class="isolate grid items-center gap-2" :class="comparisonColumns" aria-hidden="true">
+    <div class="pointer-events-none isolate grid items-center gap-2" :class="comparisonColumns" aria-hidden="true">
       <template v-for="side in sides" :key="side">
         <UIcon
           v-if="side === 'curr' && sides.length === 2"
