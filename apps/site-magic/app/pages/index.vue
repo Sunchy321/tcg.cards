@@ -4,7 +4,7 @@
     <div class="flex flex-col gap-2 justify-start items-center">
       <NuxtLink
         to="/search/advanced"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:sliders-horizontal" class="text-md shrink-0" />
         <span>{{ $t('magic.search.advanced.$self') }}</span>
@@ -13,14 +13,14 @@
     <div class="flex flex-col gap-2 justify-start items-center">
       <NuxtLink
         to="/format/standard"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:layout-list" class="text-md shrink-0" />
         <span>{{ $t('magic.format.$self') }}</span>
       </NuxtLink>
       <NuxtLink
         to="/set"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:library" class="text-md shrink-0" />
         <span>{{ $t('magic.set.$self') }}</span>
@@ -29,14 +29,14 @@
     <div class="flex flex-col gap-2 justify-start items-center">
        <NuxtLink
         to="/announcement"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:megaphone" class="text-md shrink-0" />
         <span>{{ $t('magic.announcement.$self') }}</span>
       </NuxtLink>
       <NuxtLink
         to="/document/comprehensive-rules"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:book" class="text-md shrink-0" />
         <span>{{ $t('magic.rule.$self') }}</span>

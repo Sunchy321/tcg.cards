@@ -2,26 +2,40 @@
 @import "@nuxt/ui";
 
 @theme static {
-  --color-yugioh-50: #fff7ed;
-  --color-yugioh-100: #ffedd5;
-  --color-yugioh-200: #fed7aa;
-  --color-yugioh-300: #fdba74;
-  --color-yugioh-400: #fb923c;
-  --color-yugioh-500: #f97316;
-  --color-yugioh-600: #ea580c;
-  --color-yugioh-700: #c2410c;
-  --color-yugioh-800: #9a3412;
-  --color-yugioh-900: #7c2d12;
-  --color-yugioh-950: #431407;
+  --color-yugioh-50: #fff4e7;
+  --color-yugioh-100: #f9e3ce;
+  --color-yugioh-200: #f2cca8;
+  --color-yugioh-300: #e6a36d;
+  --color-yugioh-400: #d58a52;
+  --color-yugioh-500: #bc6d3b;
+  --color-yugioh-600: #a25429;
+  --color-yugioh-700: #7c3618;
+  --color-yugioh-800: #482318;
+  --color-yugioh-900: #2e1610;
+  --color-yugioh-950: #1e1412;
 }
 
-html {
-  background: #0f1115;
+:root {
+  --color-theme-from: var(--color-yugioh-700);
+  --color-theme-via: var(--color-yugioh-800);
+  --color-theme-to: var(--color-yugioh-950);
+  --color-entry-search-bg: var(--color-yugioh-50);
+  --color-entry-search-text: var(--color-yugioh-900);
+  --color-entry-search-ring: color-mix(in srgb, var(--color-yugioh-700) 36%, transparent);
+  --color-entry-search-focus-ring: color-mix(in srgb, var(--color-yugioh-800) 58%, transparent);
+  --color-entry-search-shadow: color-mix(in srgb, var(--color-yugioh-900) 32%, transparent);
+  --ui-bg: var(--color-yugioh-50);
+  --ui-bg-elevated: var(--color-yugioh-100);
+  --ui-primary: var(--color-yugioh-700);
 }
 
-body {
-  min-height: 100vh;
-  background:
-    linear-gradient(135deg, #14100d 0%, #17191f 46%, #101318 100%);
-  color: white;
+.dark {
+  --color-entry-search-bg: var(--color-yugioh-950);
+  --color-entry-search-text: var(--color-yugioh-50);
+  --color-entry-search-ring: rgb(255 255 255 / 0.22);
+  --color-entry-search-focus-ring: rgb(255 255 255 / 0.44);
+  --color-entry-search-shadow: rgb(0 0 0 / 0.36);
+  --ui-bg: var(--color-yugioh-950);
+  --ui-bg-elevated: var(--color-yugioh-900);
+  --ui-primary: var(--color-yugioh-300);
 }

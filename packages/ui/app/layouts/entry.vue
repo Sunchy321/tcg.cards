@@ -4,8 +4,9 @@
       <slot name="input">
         <UInput
           v-model="searchInput"
-          class="entry-search w-[90%] md:w-[75%] text-black bg-white rounded-md shadow-[0_20px_60px_rgba(0,0,0,0.3)] overflow-hidden"
+          class="entry-search w-[90%] overflow-hidden rounded-md md:w-[75%]"
           size="xl"
+          :aria-label="$t('searchBox.label')"
           @keydown.enter="doSearch"
         >
           <template #trailing>
@@ -14,6 +15,7 @@
               variant="ghost"
               color="neutral"
               size="sm"
+              :aria-label="$t('searchBox.label')"
               @click="doSearch"
             />
           </template>
@@ -41,3 +43,28 @@ const doSearch = () => {
   router.push({ path: `/search`, query: { q } });
 };
 </script>
+
+<style>
+@reference "tailwindcss";
+
+.entry-search {
+  border: 1px solid var(--color-entry-search-ring);
+  background: var(--color-entry-search-bg, #fff);
+  box-shadow: 0 20px 60px var(--color-entry-search-shadow, rgb(0 0 0 / 0.3));
+  color: var(--color-entry-search-text, #000);
+}
+
+.entry-search input {
+  background: var(--color-entry-search-bg, var(--ui-bg));
+  color: var(--color-entry-search-text, var(--ui-text-highlighted));
+}
+
+.entry-search input:focus {
+  --tw-ring-color: var(--color-entry-search-focus-ring, var(--ui-primary));
+}
+
+.entry-link {
+  @apply flex w-full appearance-none items-center gap-3 rounded-lg bg-white/10 px-1 py-1 text-white ring-1 ring-white/10 transition hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white;
+  color-scheme: only light;
+}
+</style>

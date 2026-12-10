@@ -20,13 +20,6 @@
   --color-theme-from: var(--color-hearthstone-400);
   --color-theme-via:  var(--color-hearthstone-500);
   --color-theme-to:   var(--color-hearthstone-600);
-  --color-entry-card-bg: rgb(76 36 12 / 0.22);
-  --color-entry-card-bg-hover: rgb(76 36 12 / 0.30);
-  --color-entry-card-border: rgb(255 224 167 / 0.28);
-  --color-entry-card-icon-bg: rgb(255 236 190 / 0.28);
-  --color-entry-card-shadow: rgb(58 26 8 / 0.12);
-  --color-entry-card-text: #fff7e8;
-  --color-entry-card-muted: rgb(255 244 218 / 0.78);
   --color-entry-search-bg: #fff0d4;
   --color-entry-search-text: #2e1808;
   --color-entry-search-ring: rgb(116 57 19 / 0.36);
@@ -46,13 +39,6 @@
 }
 
 .dark {
-  --color-entry-card-bg: rgb(255 255 255 / 0.10);
-  --color-entry-card-bg-hover: rgb(255 255 255 / 0.16);
-  --color-entry-card-border: rgb(255 255 255 / 0.10);
-  --color-entry-card-icon-bg: rgb(255 255 255 / 0.10);
-  --color-entry-card-shadow: rgb(0 0 0 / 0.18);
-  --color-entry-card-text: #ffffff;
-  --color-entry-card-muted: rgb(255 255 255 / 0.70);
   --color-entry-search-bg: #101827;
   --color-entry-search-text: #f8fafc;
   --color-entry-search-ring: rgb(255 255 255 / 0.22);
@@ -69,22 +55,6 @@
   --color-hs-chip-border: rgb(255 255 255 / 0.16);
   --color-hs-chip-text: #f8fafc;
   --color-hs-image-bg: #1f2937;
-}
-
-.entry-search {
-  border: 1px solid var(--color-entry-search-ring);
-  background: var(--color-entry-search-bg);
-  box-shadow: 0 20px 60px var(--color-entry-search-shadow);
-  color: var(--color-entry-search-text);
-}
-
-.entry-search input {
-  background: transparent;
-  color: var(--color-entry-search-text);
-}
-
-.entry-search input:focus {
-  --tw-ring-color: var(--color-entry-search-focus-ring);
 }
 
 .hs-surface-card {

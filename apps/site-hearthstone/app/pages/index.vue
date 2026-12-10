@@ -3,14 +3,14 @@
     <div class="flex flex-col gap-2 justify-start items-center">
       <NuxtLink
         to="/search?advanced"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:sliders-horizontal" class="text-md shrink-0" />
         <span>{{ $t('hearthstone.search.advanced.$self') }}</span>
       </NuxtLink>
       <NuxtLink
         to="/tags"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:tags" class="text-md shrink-0" />
         <span>{{ $t('hearthstone.tagCatalog.title') }}</span>
@@ -19,7 +19,7 @@
     <div class="flex flex-col gap-2 justify-start items-center">
       <button
         type="button"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
         :disabled="randomPending"
         @click="openRandomCard"
       >
@@ -32,7 +32,7 @@
       </button>
       <NuxtLink
         to="/sets"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:library" class="text-md shrink-0" />
         <span>{{ $t('hearthstone.search.advanced.browseSets') }}</span>
@@ -41,14 +41,14 @@
     <div class="flex flex-col gap-2 justify-start items-center">
       <NuxtLink
         to="/announcement"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:megaphone" class="text-md shrink-0" />
         <span>{{ $t('hearthstone.announcement.$self') }}</span>
       </NuxtLink>
       <NuxtLink
         to="/format/standard"
-        class="flex flex-row items-center gap-3 px-1 py-1 w-full rounded-lg ring-1 ring-white/10 text-white bg-white/10 hover:bg-white/20 transition"
+        class="entry-link"
       >
         <UIcon name="lucide:flag" class="text-md shrink-0" />
         <span>{{ $t('hearthstone.format.$self') }}</span>

@@ -125,6 +125,14 @@ export default {
     },
   },
 
+  header: {
+    settings: 'Settings',
+  },
+
+  searchBox: {
+    label: 'Search cards',
+  },
+
   seriesCatalog: {
     title:        'Sets',
     types:        'Set types',

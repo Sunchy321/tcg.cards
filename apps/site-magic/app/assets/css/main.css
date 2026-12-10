@@ -22,6 +22,19 @@
   --color-theme-from: var(--color-magic-400);
   --color-theme-via:  var(--color-magic-500);
   --color-theme-to:   var(--color-magic-600);
+  --color-entry-search-bg: var(--color-magic-50);
+  --color-entry-search-text: var(--color-magic-950);
+  --color-entry-search-ring: color-mix(in srgb, var(--color-magic-800) 36%, transparent);
+  --color-entry-search-focus-ring: color-mix(in srgb, var(--color-magic-900) 58%, transparent);
+  --color-entry-search-shadow: color-mix(in srgb, var(--color-magic-950) 32%, transparent);
+}
+
+.dark {
+  --color-entry-search-bg: var(--color-magic-950);
+  --color-entry-search-text: var(--color-magic-50);
+  --color-entry-search-ring: rgb(255 255 255 / 0.22);
+  --color-entry-search-focus-ring: rgb(255 255 255 / 0.44);
+  --color-entry-search-shadow: rgb(0 0 0 / 0.36);
 }
 
 /* ── Magic: The Gathering fonts ──────────────────────────────────────────── */

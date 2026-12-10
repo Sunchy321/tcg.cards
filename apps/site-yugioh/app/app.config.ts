@@ -8,5 +8,5 @@ export default defineAppConfig({
 
   gameId: 'yugioh',
 
-  appIcon: 'lucide:layers-3',
+  appIcon: 'i:yugioh-logo',
 });

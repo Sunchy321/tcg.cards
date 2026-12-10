@@ -1,4 +1,6 @@
 import { fileURLToPath } from 'url';
+import { IconUsageScanner } from '@nuxt/icon/utils';
+import { useNuxt } from 'nuxt/kit';
 
 export default defineNuxtConfig({
   extends: ['@tcg-cards/ui'],
@@ -12,7 +14,7 @@ export default defineNuxtConfig({
   app: {
     head: {
       meta: [
-        { name: 'theme-color', content: '#7c2d12' },
+        { name: 'theme-color', content: '#1e1412' },
       ],
     },
   },
@@ -36,7 +38,32 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
 
   icon: {
-    provider: 'server',
+    provider:      'none',
+    serverBundle:  false,
+    fallbackToApi: false,
+    collections:   ['lucide', 'simple-icons', 'i'],
+    clientBundle:  {
+      icons: [
+        'simple-icons:github',
+      ],
+      scan: {
+        globInclude:       ['app/**/*.{vue,ts,js,jsx,tsx}'],
+        ignoreCollections: ['i'],
+      },
+      includeCustomCollections: true,
+    },
+  },
+
+  hooks: {
+    'modules:done'() {
+      const nuxt = useNuxt();
+
+      nuxt.hook('icon:clientBundleIcons', icons => {
+        // Includes icon names read from Nuxt UI configuration at runtime.
+        const scanner = new IconUsageScanner({ ignoreCollections: ['i'] });
+        scanner.extractFromCode(JSON.stringify(nuxt.options.appConfig), icons);
+      });
+    },
   },
 
   i18n: {

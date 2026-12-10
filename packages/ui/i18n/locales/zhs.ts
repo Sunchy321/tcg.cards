@@ -125,6 +125,14 @@ export default {
     },
   },
 
+  header: {
+    settings: '设置',
+  },
+
+  searchBox: {
+    label: '搜索卡牌',
+  },
+
   seriesCatalog: {
     title:        '系列',
     types:        '系列类型',

@@ -3,6 +3,7 @@
     <UHeader
       class="bg-white/10 backdrop-blur-md border-b border-white/20"
       :title="title"
+      :toggle="false"
       :ui="{
         left: 'lg:flex-none',
         center: 'flex flex-1',
@@ -20,8 +21,9 @@
       <template v-if="titleType === 'input'">
           <UInput
             v-model="searchInput"
-            class="ml-3 flex-1"
+            class="ml-3 min-w-0 flex-1"
             size="xl"
+            :aria-label="$t('searchBox.label')"
             :ui="{ base: 'font-semibold text-white bg-transparent ring-white focus:ring-white w-full' }"
             @keydown.enter="commitSearch"
           />
@@ -66,16 +68,17 @@
           />
 
           <AppHeaderLocale
-            v-if="appConfig.gameId"
+            v-if="appConfig.gameId && (appConfig.locales?.length ?? 0) > 1"
             ref="headerLocaleRef"
           />
 
           <UButton
             icon="lucide:settings"
+            to="/settings"
             color="neutral"
             variant="ghost"
             class="text-white hover:bg-white/20 hover:text-white"
-            @click="() => { router.push('/settings') }"
+            :aria-label="$t('header.settings')"
           />
 
           <UColorModeButton class="text-white hover:bg-white/20 hover:text-white" />
@@ -112,6 +115,7 @@ const getHandler = (id: string) => {
   return action?.handler ?? (() => {});
 };
 
+// Opens the search page with the current keyword and card language.
 const commitSearch = () => {
   router.push({
     path:  `/search`,

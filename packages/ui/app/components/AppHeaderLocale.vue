@@ -1,6 +1,5 @@
 <template>
   <UDropdownMenu
-    v-if="gameLocales.length > 1"
     :items="localeMenuItems"
     :ui="{ content: 'min-w-fit' }"
   >
