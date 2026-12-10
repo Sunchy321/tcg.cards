@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { access, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 export const yugiohImageSource = 'ygocdb_ygopro';
 export const yugiohImageMetadataUrl = 'https://cdn.233.momobako.com/ygoimg/ygopro/metadata';
@@ -39,7 +39,6 @@ export interface VerifiedYugiohImage {
   height:   number;
   md5:      string;
   sha256:   string;
-  r2Key:    string;
 }
 
 /** Provider fetch result plus HTTP metadata retained by import state. */
@@ -82,13 +81,13 @@ export function passwordToImageSourceId(password: string | null) {
   return sourceRecordId.length > 0 ? sourceRecordId : null;
 }
 
-/** Stable content-addressed object key shared by the local bucket and R2. */
-export function buildYugiohImageR2Key(sha256: string) {
-  if (!/^[a-f0-9]{64}$/.test(sha256)) {
-    throw new ImageSourceError('INVALID_SHA256', 'Image SHA-256 must be 64 lowercase hexadecimal characters.');
+/** Simplified Chinese primary image key using the full printed password. */
+export function buildYugiohImageR2Key(password: string) {
+  if (passwordToImageSourceId(password) == null) {
+    throw new ImageSourceError('INVALID_PASSWORD', 'A primary image requires a nonzero card password.');
   }
 
-  return `yugioh/card/v1/primary/${sha256.slice(0, 2)}/${sha256}.webp`;
+  return `yugioh/card/image/zhs/${password}.webp`;
 }
 
 /** Provider metadata text parsed completely before any card image writes begin. */
@@ -285,7 +284,6 @@ export async function downloadYugiohImage(
     height,
     md5,
     sha256,
-    r2Key:    buildYugiohImageR2Key(sha256),
   };
 }
 
@@ -342,77 +340,36 @@ export async function prepareYugiohImageDirectory(gameDirectory: string) {
   return bucketRoot;
 }
 
-/** Resolves the part of a verified R2 key beneath the game's local directory. */
-function resolveAssetPath(gameDirectory: string, r2Key: string) {
-  const bucketRoot = resolve(gameDirectory);
-  const targetPath = resolve(bucketRoot, ...r2Key.split('/').slice(1));
-  const targetRelative = relative(bucketRoot, targetPath);
-
-  if (targetRelative.startsWith('..') || targetRelative === '') {
-    throw new ImageSourceError('INVALID_BUCKET_PATH', 'Generated image path leaves the configured bucket directory.');
-  }
-
-  return targetPath;
+/** Resolves the part of the generated object key beneath the game's local directory. */
+function resolveAssetPath(gameDirectory: string, password: string) {
+  const r2Key = buildYugiohImageR2Key(password);
+  return resolve(gameDirectory, r2Key.slice('yugioh/'.length));
 }
 
-/** Checks the local object and reuses a verified copy from the previous location. */
-export async function reuseYugiohImageAsset(
+/** Checks that the local image for a password still has the expected content. */
+export async function isYugiohImageAssetValid(
   gameDirectory: string,
-  r2Key: string,
+  password: string,
   sha256: string,
-  legacyDirectory: string | null,
 ) {
-  if (buildYugiohImageR2Key(sha256) !== r2Key) {
-    return false;
-  }
-
-  const targetPath = resolveAssetPath(gameDirectory, r2Key);
-
-  if (await fileExists(targetPath)) {
-    return digest('sha256', new Uint8Array(await readFile(targetPath))) === sha256;
-  }
-
-  if (legacyDirectory == null || resolve(legacyDirectory) === resolve(gameDirectory)) {
-    return false;
-  }
-
-  const legacyPath = resolveAssetPath(legacyDirectory, r2Key);
-  if (!await fileExists(legacyPath)) {
-    return false;
-  }
-
-  const bytes = new Uint8Array(await readFile(legacyPath));
-  if (digest('sha256', bytes) !== sha256) {
-    return false;
-  }
-
-  await writeYugiohImageAsset(gameDirectory, { r2Key, sha256, bytes });
-  return true;
+  const targetPath = resolveAssetPath(gameDirectory, password);
+  return await fileExists(targetPath)
+    && digest('sha256', await readFile(targetPath)) === sha256;
 }
 
-/** Verified WebP atomically written under one generated local R2-layout key. */
+/** Atomically replaces the file for a password when its verified image bytes change. */
 export async function writeYugiohImageAsset(
   gameDirectory: string,
-  asset: Pick<VerifiedYugiohImage, 'bytes' | 'sha256' | 'r2Key'>,
+  password: string,
+  asset: Pick<VerifiedYugiohImage, 'bytes' | 'sha256'>,
 ) {
-  if (buildYugiohImageR2Key(asset.sha256) !== asset.r2Key) {
-    throw new ImageSourceError('R2_KEY_MISMATCH', 'Image R2 key does not match its SHA-256.');
-  }
-
-  const targetPath = resolveAssetPath(gameDirectory, asset.r2Key);
-
-  if (await fileExists(targetPath)) {
-    const existing = new Uint8Array(await readFile(targetPath));
-
-    if (digest('sha256', existing) === asset.sha256) {
-      return { status: 'skipped' as const, path: targetPath };
-    }
-
-    throw new ImageSourceError('ASSET_CONFLICT', `Local bucket object ${asset.r2Key} has unexpected content.`);
+  const targetPath = resolveAssetPath(gameDirectory, password);
+  if (await isYugiohImageAssetValid(gameDirectory, password, asset.sha256)) {
+    return { status: 'skipped' as const, path: targetPath };
   }
 
   await mkdir(dirname(targetPath), { recursive: true });
-  const tempPath = join(dirname(targetPath), `.${asset.sha256}.${randomUUID()}.tmp`);
+  const tempPath = join(dirname(targetPath), `.${password}.${randomUUID()}.tmp`);
 
   try {
     await writeFile(tempPath, asset.bytes);

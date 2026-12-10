@@ -13,12 +13,13 @@ import {
 } from '@tcg-cards/db/schema/local/yugioh';
 
 import { getYugiohLocalDb } from './yugioh-local-db';
-import { requireYugiohImageDirectories } from './image-config';
+import { requireYugiohImageDirectory } from './image-config';
 import {
   ImageSourceError,
+  buildYugiohImageR2Key,
   downloadYugiohImage,
   downloadYugiohImageMetadata,
-  reuseYugiohImageAsset,
+  isYugiohImageAssetValid,
   passwordToImageSourceId,
   prepareYugiohImageDirectory,
   writeYugiohImageAsset,
@@ -171,8 +172,9 @@ async function runBounded<T>(values: T[], limit: number, worker: (value: T, inde
 
 /** Source record and matching card paired for one bounded download task. */
 interface ImageCandidate {
-  card:   typeof Card.$inferSelect;
-  record: YugiohImageMetadataRecord;
+  card:     typeof Card.$inferSelect;
+  password: string;
+  record:   YugiohImageMetadataRecord;
 }
 
 /** Current mapping compared with provider metadata and domain facts. */
@@ -180,6 +182,7 @@ function mappingMatches(
   mapping: typeof CardImageSource.$inferSelect | undefined,
   card: typeof Card.$inferSelect,
   record: YugiohImageMetadataRecord,
+  r2Key: string,
 ) {
   return mapping != null
     && mapping.retiredAt == null
@@ -187,7 +190,8 @@ function mappingMatches(
     && mapping.sourceMd5 === record.md5
     && mapping.sourceByteSize === record.byteSize
     && mapping.sourceModifiedAt.getTime() === record.modifiedAt.getTime()
-    && mapping.r2Key === card.primaryImageR2Key
+    && mapping.r2Key === r2Key
+    && card.primaryImageR2Key === r2Key
     && mapping.assetSha256 === card.primaryImageSha256;
 }
 
@@ -199,9 +203,7 @@ export async function importYugiohImages(options?: {
   onProgress?:    (progress: YugiohImageImportProgress) => unknown;
 }) {
   const db = getYugiohLocalDb();
-  const { gameDirectory, legacyDirectory } = options?.gameDirectory == null
-    ? requireYugiohImageDirectories()
-    : { gameDirectory: options.gameDirectory, legacyDirectory: null };
+  const gameDirectory = options?.gameDirectory ?? requireYugiohImageDirectory();
   const fetcher = options?.fetcher ?? fetch;
   const concurrency = options?.concurrency ?? 6;
   const onProgress = options?.onProgress;
@@ -248,9 +250,10 @@ export async function importYugiohImages(options?: {
     let missingCount = 0;
 
     for (const card of cards) {
-      const sourceRecordId = passwordToImageSourceId(card.password);
+      const password = card.password;
+      const sourceRecordId = passwordToImageSourceId(password);
 
-      if (sourceRecordId == null) {
+      if (password == null || sourceRecordId == null) {
         unavailableCardCount += 1;
         continue;
       }
@@ -264,7 +267,7 @@ export async function importYugiohImages(options?: {
 
       matchedSourceIds.add(sourceRecordId);
       matchedCardIds.add(card.id);
-      candidates.push({ card, record });
+      candidates.push({ card, password, record });
     }
 
     const unmatchedSourceCount = metadata.records.length - matchedSourceIds.size;
@@ -295,7 +298,7 @@ export async function importYugiohImages(options?: {
       totalCount:     candidates.length,
     });
 
-    await runBounded(candidates, concurrency, async ({ card, record }) => {
+    await runBounded(candidates, concurrency, async ({ card, password, record }) => {
       const mapping = mappingBySourceId.get(record.sourceRecordId);
 
       try {
@@ -303,13 +306,13 @@ export async function importYugiohImages(options?: {
           throw new Error(`Image source ${record.sourceRecordId} is mapped to card ${mapping.cardId}, not ${card.id}.`);
         }
 
-        const matches = mappingMatches(mapping, card, record);
+        const r2Key = buildYugiohImageR2Key(password);
+        const matches = mappingMatches(mapping, card, record, r2Key);
         const hasDomainImage = card.primaryImageR2Key != null;
         const domainImageActive = hasDomainImage && card.primaryImageDeletedAt == null;
         const localAssetValid = matches
-          && card.primaryImageR2Key != null
           && card.primaryImageSha256 != null
-          ? await reuseYugiohImageAsset(gameDirectory, card.primaryImageR2Key, card.primaryImageSha256, legacyDirectory)
+          ? await isYugiohImageAssetValid(gameDirectory, password, card.primaryImageSha256)
           : false;
         const action = decideImageImportAction({
           hasDomainImage,
@@ -332,7 +335,7 @@ export async function importYugiohImages(options?: {
         }
 
         const image = await downloadYugiohImage(record, fetcher);
-        await writeYugiohImageAsset(gameDirectory, image);
+        await writeYugiohImageAsset(gameDirectory, password, image);
         downloadedByteCount += image.byteSize;
         const now = new Date();
         const previousMapping = activeMappingByCardId.get(card.id);
@@ -348,7 +351,7 @@ export async function importYugiohImages(options?: {
 
           await tx.update(Card).set({
             primaryImageR2Bucket:    yugiohImageR2Bucket,
-            primaryImageR2Key:       image.r2Key,
+            primaryImageR2Key:       r2Key,
             primaryImageContentType: 'image/webp',
             primaryImageByteSize:    image.byteSize,
             primaryImageWidth:       image.width,
@@ -367,7 +370,7 @@ export async function importYugiohImages(options?: {
             sourceByteSize:   record.byteSize,
             sourceModifiedAt: record.modifiedAt,
             assetSha256:      image.sha256,
-            r2Key:            image.r2Key,
+            r2Key,
             firstSeenBatchId: batch.id,
             lastSeenBatchId:  batch.id,
           }).onConflictDoUpdate({
@@ -379,7 +382,7 @@ export async function importYugiohImages(options?: {
               sourceByteSize:   record.byteSize,
               sourceModifiedAt: record.modifiedAt,
               assetSha256:      image.sha256,
-              r2Key:            image.r2Key,
+              r2Key,
               lastSeenBatchId:  batch.id,
               retiredAt:        null,
               updatedAt:        now,

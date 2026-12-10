@@ -383,7 +383,7 @@ The canonical decimal ID of a Yu-Gi-Oh! card, supplied by its released BabelCDB 
 The 8-digit decimal code associated with a Yu-Gi-Oh! card, stored as a fixed-width string. It is an external fact, unique when present and absent when the source value is 0 or out of range. It is not the card's identity.
 
 ### primary image (主卡图)
-The single YGOPRO main artwork of a card, addressed by content hash rather than by card id, so identical content dedupes and a changed source never overwrites an existing object. A card without a card password legitimately has none, and image bytes are never stored in the database.
+The single default YGOPRO card image associated with a card password. A card without a card password can have no primary image.
 
 ### card soft delete and restoration (卡牌软删除与恢复)
 A card that disappears from the source is retired rather than deleted; if it reappears later it is restored to the same internal id and facts. Deletion is therefore a fact on the row, and product queries hide deleted cards.
