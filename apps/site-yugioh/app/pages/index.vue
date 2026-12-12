@@ -12,5 +12,14 @@
 </template>
 
 <script setup lang="ts">
-definePageMeta({ layout: 'entry', title: '游戏王' });
+const randomAction = getYugiohRandomAction();
+
+definePageMeta({
+  layout:  'entry',
+  title:   '游戏王',
+  actions: [randomAction],
+});
+
+const { setActions } = useActions();
+setActions([useYugiohRandomAction()]);
 </script>

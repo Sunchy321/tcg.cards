@@ -28,3 +28,44 @@ export const hearthstoneConfig = z.strictObject({
 }).strip();
 
 export type HearthstoneConfig = z.infer<typeof hearthstoneConfig>;
+
+/** Card languages available from Yu-Gi-Oh! card data sources. */
+export const yugiohLocale = z.enum(['ja', 'en', 'zhs', 'ae', 'ko', 'fr', 'de', 'it', 'es', 'pt']);
+
+/** Identifies a supported Yu-Gi-Oh! card language. */
+export type YugiohLocale = z.infer<typeof yugiohLocale>;
+
+/** Lists translation sources available for each Yu-Gi-Oh! card language. */
+export const yugiohDefaultSourceOrders: Record<YugiohLocale, string[]> = {
+  ja:  [''],
+  en:  ['', 'babelcdb'],
+  zhs: ['', 'nwbbs', 'cnocg', 'md'],
+  ae:  [''],
+  ko:  [''],
+  fr:  [''],
+  de:  [''],
+  it:  [''],
+  es:  [''],
+  pt:  [''],
+};
+
+/** Returns a valid saved source order followed by sources added in the future. */
+export function yugiohSourceOrderFor(
+  locale: YugiohLocale,
+  configured: Partial<Record<YugiohLocale, string[]>> = {},
+): string[] {
+  const available = yugiohDefaultSourceOrders[locale];
+  const saved = configured[locale] ?? [];
+  const validSaved = saved.filter(source => available.includes(source));
+
+  return [...new Set([...validSaved, ...available])];
+}
+
+/** Stores the preferred card language and each language's translation-source order. */
+export const yugiohConfig = z.strictObject({
+  locale:      yugiohLocale.default('ja'),
+  sourceOrder: z.record(z.string(), z.array(z.string())).default({}),
+}).strip();
+
+/** Stores Yu-Gi-Oh! card preferences for one user. */
+export type YugiohConfig = z.infer<typeof yugiohConfig>;

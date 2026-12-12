@@ -1,7 +1,8 @@
 /** Serializable action definition, usable on both SSR and client. */
 export interface ActionDef {
-  id:    string;
-  icon?: string;
+  id:     string;
+  icon?:  string;
+  label?: string;
 }
 
 /** Full action with an optional handler (handler is only meaningful on the client). */

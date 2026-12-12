@@ -51,47 +51,11 @@
 
         <!-- Not logged in: compact quick-login -->
         <template v-else>
-          <form class="flex flex-col gap-2" @submit.prevent="login">
-            <p class="text-gray-500 dark:text-gray-400 text-xs font-semibold uppercase tracking-wide mb-0.5">
-              {{ $t('settings.login') }}
-            </p>
-            <UInput
-              v-model="loginEmail"
-              type="email"
-              size="sm"
-              autocomplete="email"
-              :placeholder="$t('settings.emailPlaceholder')"
-            />
-            <UInput
-              v-model="loginPassword"
-              type="password"
-              size="sm"
-              autocomplete="current-password"
-              :placeholder="$t('settings.passwordPlaceholder')"
-            />
-            <UAlert
-              v-if="loginError"
-              color="error"
-              variant="soft"
-              :description="loginError"
-              class="text-xs py-1.5"
-            />
-            <UButton
-              type="submit"
-              color="primary"
-              size="sm"
-              class="w-full justify-center"
-              :loading="loggingIn"
-            >
-              {{ $t('settings.login') }}
-            </UButton>
-            <NuxtLink
-              to="/register"
-              class="text-center text-gray-400 dark:text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 text-xs transition pt-0.5"
-            >
-              {{ $t('settings.createAccount') }} →
-            </NuxtLink>
-          </form>
+          <SettingsLoginForm
+            :error="loginError"
+            :loading="loggingIn"
+            :authenticate="login"
+          />
         </template>
       </UCard>
 
@@ -400,31 +364,34 @@ function resetSearchLayoutToDefault() {
 
 // ── Login ─────────────────────────────────────────────────────────────────────
 
-const loginEmail = ref('');
-const loginPassword = ref('');
 const loginError = ref<string | null>(null);
 const loggingIn = ref(false);
 
-const login = async () => {
-  if (!loginEmail.value || !loginPassword.value) return;
+/** Authenticates a user with the supplied email and password. */
+async function login(credentials: { email: string, password: string }): Promise<boolean> {
+  if (!credentials.email || !credentials.password) {
+    return false;
+  }
+
   loggingIn.value = true;
   loginError.value = null;
 
-  const { error } = await authClient.signIn.email({
-    email:    loginEmail.value,
-    password: loginPassword.value,
-  });
+  try {
+    const { error } = await authClient.signIn.email(credentials);
+    if (error) {
+      loginError.value = t('settings.loginFailed');
+      return false;
+    }
 
-  loggingIn.value = false;
-
-  if (error) {
-    loginError.value = error.message ?? t('settings.loginFailed');
-  } else {
-    loginEmail.value = '';
-    loginPassword.value = '';
     toast.add({ title: t('settings.loginSuccess'), color: 'success' });
+    return true;
+  } catch {
+    loginError.value = t('settings.loginFailed');
+    return false;
+  } finally {
+    loggingIn.value = false;
   }
-};
+}
 
 // ── Profile settings ──────────────────────────────────────────────────────────
 

@@ -61,6 +61,8 @@
             v-for="action in actionMeta"
             :key="action.id"
             :icon="action.icon"
+            :aria-label="action.label"
+            :title="action.label"
             color="neutral"
             variant="ghost"
             class="text-white hover:bg-white/20 hover:text-white"
@@ -104,7 +106,7 @@ const appIcon = appConfig.appIcon ?? 'i:logo';
 
 const params = getParams();
 
-const actionMeta = route.meta.actions ?? [];
+const actionMeta = computed(() => route.meta.actions ?? []);
 
 const actions = getActions();
 

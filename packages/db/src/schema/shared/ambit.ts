@@ -1,6 +1,6 @@
 import { pgEnum } from 'drizzle-orm/pg-core';
 
-import { ambit as ambitModel } from '#model/ambit';
+import { ambit as ambitModel } from '@tcg-cards/model/ambit';
 
 /**
  * The universal card ambit (CONTEXT.md "card ambit", ADR 0015) as one

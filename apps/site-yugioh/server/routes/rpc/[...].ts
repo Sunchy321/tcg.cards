@@ -1,0 +1,22 @@
+import { RPCHandler } from '@orpc/server/fetch';
+
+import { auth } from '~~/server/lib/auth';
+import { router } from '~~/server/orpc/service';
+
+const handler = new RPCHandler(router);
+
+export default defineEventHandler(async event => {
+  const request = toWebRequest(event);
+  const session = await auth.api.getSession({ headers: request.headers });
+  const { response } = await handler.handle(request, {
+    prefix:  '/rpc',
+    context: { user: session?.user ?? null },
+  });
+
+  if (response) {
+    return response;
+  }
+
+  setResponseStatus(event, 404, 'Not Found');
+  return 'Not found';
+});

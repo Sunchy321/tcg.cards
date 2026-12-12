@@ -1,3 +1,5 @@
+import { yugiohLocale } from '@tcg-cards/model/user-config';
+
 export default defineAppConfig({
   ui: {
     colors: {
@@ -7,6 +9,8 @@ export default defineAppConfig({
   },
 
   gameId: 'yugioh',
+
+  locales: yugiohLocale.options,
 
   appIcon: 'i:yugioh-logo',
 });

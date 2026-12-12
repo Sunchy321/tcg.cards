@@ -20,7 +20,9 @@ export default defineNuxtConfig({
   },
 
   runtimeConfig: {
+
     public: {
+      assetBaseUrl: process.env.ASSET_BASE_URL ?? 'https://asset.tcg.cards',
       mainSiteUrl: process.env.MAIN_SITE_URL ?? 'http://localhost:3000',
     },
   },

@@ -1,4 +1,4 @@
-import { globalConfig, hearthstoneConfig, locale, magicConfig } from '@tcg-cards/model/user-config';
+import { globalConfig, hearthstoneConfig, locale, magicConfig, yugiohConfig } from '@tcg-cards/model/user-config';
 import type { GlobalConfig } from '@tcg-cards/model/user-config';
 import type { z } from 'zod';
 
@@ -8,6 +8,7 @@ const configSchemas: Record<string, z.ZodType> = {
   global:      globalConfig,
   hearthstone: hearthstoneConfig,
   magic:       magicConfig,
+  yugioh:      yugiohConfig,
 };
 
 function getDefaultConfig<T>(schema: z.ZodType<T>): T {
@@ -151,6 +152,7 @@ export function useUserConfig<TConfig extends Record<string, unknown> = Record<s
   const syncStatus = getSyncRef(resolvedGameId);
 
   const { $orpc } = useNuxtApp() as any;
+  let isMounted = false;
 
   const config = computed(() =>
     mergeDefaults(rawLocal.value, schema),
@@ -195,7 +197,7 @@ export function useUserConfig<TConfig extends Record<string, unknown> = Record<s
           writeLocal(parsed);
           await $orpc[resolvedGameId].userConfig.put({ gameId: resolvedGameId, config: parsed });
         }
-        syncLocale();
+        if (isMounted) syncLocale();
         syncStatus.value = 'synced';
       } catch {
         syncStatus.value = 'failed';
@@ -213,6 +215,13 @@ export function useUserConfig<TConfig extends Record<string, unknown> = Record<s
         [resolvedGameId]: locale as string,
       });
     }
+  }
+
+  if (import.meta.client && (session || typeof rawLocal.value?.locale === 'string')) {
+    onMounted(() => {
+      isMounted = true;
+      if (typeof rawLocal.value?.locale === 'string') syncLocale();
+    });
   }
 
   function setConfig(key: string, value: unknown) {

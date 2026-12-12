@@ -8,7 +8,7 @@
       variant="ghost"
       class="text-white hover:bg-white/20 hover:text-white font-mono font-semibold"
     >
-      {{ gameConfig.locale }}
+      {{ gameLocale }}
     </UButton>
     <template #locale-item="{ item }">
       <span class="font-mono shrink-0 min-w-10">{{ item.code }}</span>
@@ -23,13 +23,25 @@ import { useI18n } from 'vue-i18n';
 const appConfig = useAppConfig();
 const gameLocale = useGameLocale();
 const gameLocales = (appConfig as { locales?: string[] }).locales ?? [];
-const { config: gameConfig, setConfig: setGameConfig } = useUserConfig();
-const { t } = useI18n();
+const { setConfig: setGameConfig } = useUserConfig();
+const { t, te } = useI18n();
+
+/** Resolves a card-language name from game-specific or shared language messages. */
+function localeName(code: string): string {
+  const localeCode = code === 'ae' ? 'en:asia' : code;
+  const gameLocaleKey = `locale.${localeCode}`;
+  if (te(gameLocaleKey)) {
+    return t(gameLocaleKey);
+  }
+
+  const languageKey = `lang.${localeCode}`;
+  return te(languageKey) ? t(languageKey) : code;
+}
 
 const localeMenuItems = computed(() => {
   return gameLocales.map(l => ({
     code:     l,
-    label:    t(`locale.${l}`, l),
+    label:    localeName(l),
     slot:     'locale-item' as const,
     onSelect: () => { setGameConfig('locale', l); },
   }));
