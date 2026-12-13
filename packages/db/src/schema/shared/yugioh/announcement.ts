@@ -5,6 +5,7 @@ import { Card } from './card';
 
 export const Announcement = schema.table('announcements', {
   id:            uuid('id').primaryKey().defaultRandom(),
+  format:        text('format').$type<NonNullable<Notice['format']>>().notNull().default('ocg'),
   name:          text('name').notNull(),
   source:        text('source').$type<Notice['source']>().notNull(),
   date:          text('date').notNull(),
@@ -25,8 +26,9 @@ export const AnnouncementItem = schema.table('announcement_items', {
   announcementId: uuid('announcement_id').notNull().references(() => Announcement.id),
   order:          integer('order').notNull(),
   type:           text('type').$type<Item['type']>().notNull(),
-  format:         text('format').$type<'ocg'>().notNull().default('ocg'),
+  format:         text('format').$type<NonNullable<Notice['format']>>().notNull().default('ocg'),
   cardId:         text('card_id').notNull().references(() => Card.id),
+  score:          integer('score'),
   status:         text('status').$type<Item['status']>().notNull(),
   effectiveDate:  text('effective_date'),
   deletedAt:      timestamp('deleted_at', { withTimezone: true }),

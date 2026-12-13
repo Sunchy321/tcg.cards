@@ -19,7 +19,7 @@ function parseNotice(value: unknown) {
   const issue = result.error.issues[0]!;
   const [field, index] = issue.path;
   const message = field === 'items'
-    ? '第 ' + (Number(index) + 1) + ' 条：请检查卡牌码、赛制、禁限状态及生效日期'
+    ? '第 ' + (Number(index) + 1) + ' 条：请检查卡牌码、赛制、禁限状态或非负整数积分及生效日期'
     : field === 'link' ? '请检查原文链接' : '请检查公告来源、名称、日期、生效日期及录入方式';
   throw new ORPCError('BAD_REQUEST', { message: field == null ? issue.message : message });
 }

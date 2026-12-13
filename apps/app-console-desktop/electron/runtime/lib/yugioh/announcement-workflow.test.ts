@@ -74,3 +74,55 @@ test.skipIf(!origin)('OCG publication keeps the last successful edition until an
     await Promise.all([local.$client.end(), remote.$client.end()]);
   }
 });
+
+test.skipIf(!origin)('official notices publish separate lists and share only actual TCG changes', async () => {
+  const previous = readLocalDatabaseUrl();
+  setLocalDatabaseUrlOverride(origin + '/local01');
+  const local = createDb(origin + '/local01');
+  const remote = createDb(origin + '/remote01');
+  const ids: string[] = [];
+  const item = { type: 'card_change', cardId: '1', effectiveDate: null };
+  const notice = {
+    name:          'Sample',
+    source:        'konami',
+    mode:          'changes',
+    date:          '2026-03-20',
+    effectiveDate: '2026-04-01',
+    link:          [],
+    items:         [{ ...item, status: 'limited' }],
+  };
+  try {
+    for (const format of ['ocg-sc', 'ocg-ae', 'ocg-kr', 'master-duel', 'tcg-advanced']) {
+      const name = format === 'master-duel' ? 'Master Duel 游戏内公告' : notice.name;
+      ids.push(await call(router.create, { ...notice, format, name }));
+    }
+    ids.push(await call(router.create, {
+      ...notice,
+      format:        'tcg-advanced',
+      effectiveDate: '2026-05-01',
+      items:         [{ ...item, status: 'banned' }],
+    }));
+    for (const [format, score] of [['ocg-genesys', 26], ['tcg-genesys', 20]] as const) {
+      ids.push(await call(router.create, { ...notice, format, items: [{ ...item, status: 'score', score }] }));
+    }
+    await expect(call(router.create, { ...notice, format: 'ocg-genesys' })).rejects.toThrow('第 1 条');
+    expect(await apply(local)).toMatchObject({ formatCount: 8 });
+    await publish(local, remote);
+    const rows = await Promise.all(ids.map(id => get(remote, id)));
+    for (const row of rows.slice(0, 4)) {
+      expect(row?.projection).toMatchObject([{ formatId: row!.format, status: 'limited' }]);
+    }
+    expect(rows[3]).toMatchObject({ name: 'Master Duel 游戏内公告', source: 'konami', link: [] });
+    expect(rows[4]?.projection?.map(change => change.formatId)).toEqual(['tcg-advanced', 'tcg-traditional']);
+    expect(rows[5]?.projection).toMatchObject([{ formatId: 'tcg-advanced', status: 'banned' }]);
+    expect(rows.slice(6).map(row => row?.projection?.[0]?.score)).toEqual([26, 20]);
+  } finally {
+    setLocalDatabaseUrlOverride(previous);
+    for (const id of ids) {
+      await remove(local, id);
+    }
+    await apply(local);
+    await publish(local, remote);
+    await Promise.all([local.$client.end(), remote.$client.end()]);
+  }
+});

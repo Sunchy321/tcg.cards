@@ -40,18 +40,18 @@
       </header>
 
       <div class="space-y-8 px-5 py-6 sm:px-8 sm:py-8">
-        <section>
+        <section v-for="section in notice.sections" :key="section.format">
           <h2 class="mb-5 flex items-center gap-4 text-lg font-semibold tracking-tight text-gray-800 dark:text-gray-100">
-            <span class="shrink-0">标准 OCG</span>
+            <span class="shrink-0">{{ section.name }}</span>
             <span class="h-px flex-1 bg-gray-100 dark:bg-gray-800" aria-hidden="true" />
             <time :datetime="notice.effectiveDate" class="text-xs font-medium text-muted">默认生效日 {{ notice.effectiveDate }}</time>
           </h2>
-          <h3 class="mb-3 text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400">禁限变更</h3>
-          <p v-if="!notice.items.length" class="py-8 text-center text-sm text-muted">本期禁限卡表无变化</p>
-          <AnnouncementEntries v-else :items="notice.items" />
+          <h3 class="mb-3 text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400">{{ notice.points ? '积分变更' : '禁限变更' }}</h3>
+          <p v-if="!section.items.length" class="py-8 text-center text-sm text-muted">本期无变化</p>
+          <AnnouncementEntries v-else :items="section.items" />
         </section>
-        <details v-if="notice.mode === 'full' || notice.entries.length !== notice.items.length">
-          <summary class="mb-3 cursor-pointer font-semibold">{{ notice.mode === 'full' ? '完整卡表' : '公告条目' }}（{{ notice.entries.length }}）</summary>
+        <details v-if="notice.mode === 'full' || notice.entries.length !== notice.sections[0]?.items.length">
+          <summary class="mb-3 cursor-pointer font-semibold">{{ notice.sections[0]?.name }} {{ notice.mode === 'full' ? '完整卡表' : '公告条目' }}（{{ notice.entries.length }}）</summary>
           <AnnouncementEntries :items="notice.entries" />
         </details>
       </div>

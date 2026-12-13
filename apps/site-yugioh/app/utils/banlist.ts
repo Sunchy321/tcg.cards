@@ -1,7 +1,15 @@
 import { restrictionLabels, type RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 
 // A prior state describes legality, while a change to legal announces a release.
-export const previousLabels = { ...restrictionLabels, legal: '无限制' };
+const previousLabels = { ...restrictionLabels, legal: '无限制' };
+
+/** Displays the old or new value in a restriction or points history. */
+export function valueLabel(status: RestrictionChange['status'], score?: number, previous = false) {
+  if (status === 'score') {
+    return score + ' 分';
+  }
+  return previous ? previousLabels[status] : restrictionLabels[status];
+}
 
 /** Applies published changes in replay order through the requested day, inclusive. */
 export function banlistAt<T extends RestrictionChange>(changes: readonly T[], date: string) {
@@ -11,7 +19,7 @@ export function banlistAt<T extends RestrictionChange>(changes: readonly T[], da
       break;
     }
 
-    if (change.status === 'legal') {
+    if (change.status === 'legal' || change.score === 0) {
       active.delete(change.cardId);
     } else {
       active.set(change.cardId, change);
@@ -23,11 +31,15 @@ export function banlistAt<T extends RestrictionChange>(changes: readonly T[], da
 
 /** Tracks the end-of-day totals without retaining a full card list per date. */
 export function timeline<T extends RestrictionChange>(changes: readonly T[]) {
-  const counts = { banned: 0, limited: 0, semi_limited: 0 };
+  const counts = { banned: 0, limited: 0, semi_limited: 0, score: 0 };
   const days = Map.groupBy(changes, change => change.effectiveDate);
 
   return Array.from(days, ([date, entries]) => {
-    for (const { previous, status } of entries) {
+    for (const { previous, status, score, previousScore } of entries) {
+      if (status === 'score') {
+        counts.score += Number(Boolean(score)) - Number(Boolean(previousScore));
+        continue;
+      }
       if (previous !== 'legal') {
         counts[previous]--;
       }

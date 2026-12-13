@@ -142,7 +142,7 @@
       </aside>
 
       <UCard v-if="card.history.length" class="lg:col-span-12">
-        <h2 class="mb-3 text-lg font-semibold">禁限变更</h2>
+        <h2 class="mb-3 text-lg font-semibold">禁限与积分变更</h2>
         <ul class="divide-y divide-default">
           <li
             v-for="change in card.history"
@@ -152,9 +152,9 @@
             <time class="font-mono" :datetime="change.effectiveDate">{{ change.effectiveDate }}</time>
             <NuxtLink :to="'/format/' + change.formatId" class="hover:underline">{{ change.formatName }}</NuxtLink>
             <span>
-              {{ previousLabels[change.previous] }}
+              {{ valueLabel(change.previous, change.previousScore, true) }}
               →
-              {{ restrictionLabels[change.status] }}
+              {{ valueLabel(change.status, change.score) }}
             </span>
             <NuxtLink :to="'/announcement/' + change.announcementId" class="text-primary hover:underline wrap-anywhere">
               {{ change.title }}
@@ -180,8 +180,7 @@
 </template>
 
 <script setup lang="ts">
-import { previousLabels } from '~/utils/banlist';
-import { restrictionLabels } from '@tcg-cards/model/yugioh/schema/announcement';
+import { valueLabel } from '~/utils/banlist';
 import type { YugiohConfig, YugiohLocale } from '@tcg-cards/model/user-config';
 import { yugiohDefaultSourceOrders, yugiohLocale } from '@tcg-cards/model/user-config';
 

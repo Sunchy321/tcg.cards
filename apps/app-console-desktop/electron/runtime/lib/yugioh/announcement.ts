@@ -1,12 +1,13 @@
+import { affectedFormats, isGenesys } from '@tcg-cards/model/yugioh/schema/announcement';
 import type { Announcement, RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 
 /** Actionable feedback that can be shown to announcement editors. */
 export class AnnouncementError extends Error {}
 
-/** Replays dated OCG changes independently of the order in which notices were entered. */
+/** Replays dated official changes independently of the order in which notices were entered. */
 export function applyAnnouncements(rows: (Announcement & { id: string })[], cards: Set<string>) {
   const results = new Map<string, RestrictionChange[]>();
-  const state = new Map<string, RestrictionChange['status']>();
+  const states = new Map<string, Map<string, RestrictionChange>>();
   const events = rows.flatMap(row => {
     results.set(row.id, []);
     const seen = new Set<string>();
@@ -34,18 +35,38 @@ export function applyAnnouncements(rows: (Announcement & { id: string })[], card
   events.sort((a, b) => a.date.localeCompare(b.date) || a.row.date.localeCompare(b.row.date));
 
   for (const { row, date, item, listed } of events) {
-    const ids = item ? [item.cardId] : [...state.keys()].filter(id => !listed.has(id));
-    for (const cardId of ids) {
-      const previous = state.get(cardId) ?? 'legal';
-      const status = item?.status ?? 'legal';
-      if (status === previous) {
-        continue;
-      }
-      results.get(row.id)!.push({ cardId, effectiveDate: date, previous, status });
-      if (status === 'legal') {
-        state.delete(cardId);
-      } else {
-        state.set(cardId, status);
+    for (const formatId of affectedFormats(row.format)) {
+      const state = states.get(formatId) ?? new Map<string, RestrictionChange>();
+      states.set(formatId, state);
+      const ids = item ? [item.cardId] : [...state.keys()].filter(id => !listed.has(id));
+      for (const cardId of ids) {
+        const before = state.get(cardId);
+        const change: RestrictionChange = {
+          formatId,
+          cardId,
+          effectiveDate: date,
+          previous:      before?.status ?? 'legal',
+          status:        item?.status ?? 'legal',
+        };
+        if (isGenesys(formatId)) {
+          change.previous = 'score';
+          change.status = 'score';
+          change.previousScore = before?.score ?? 0;
+          change.score = item?.score ?? 0;
+        } else if (formatId === 'tcg-traditional' && change.status === 'banned') {
+          // Compare after mapping so a ban replacing a limit produces no Traditional event.
+          change.status = 'limited';
+        }
+
+        if (change.status === change.previous && change.score === change.previousScore) {
+          continue;
+        }
+        results.get(row.id)!.push(change);
+        if (change.status === 'legal' || change.score === 0) {
+          state.delete(cardId);
+        } else {
+          state.set(cardId, change);
+        }
       }
     }
   }

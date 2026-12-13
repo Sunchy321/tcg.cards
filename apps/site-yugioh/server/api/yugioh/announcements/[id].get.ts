@@ -1,4 +1,5 @@
-import { announcementId } from '@tcg-cards/model/yugioh/schema/announcement';
+import { formatName } from '@tcg-cards/model/yugioh/schema/format';
+import { announcementId, affectedFormats, isGenesys } from '@tcg-cards/model/yugioh/schema/announcement';
 import { readPublished } from '../../../utils/announcements';
 import { yugiohLocale } from '@tcg-cards/model/user-config';
 import { getCardDb } from '../../../utils/card-db';
@@ -24,9 +25,12 @@ export default defineEventHandler(async event => {
     link: row.link,
     entries: row.items.map(item => ({ ...item, name: cardName(item.cardId) })),
     mode: row.mode,
-    items: row.projection.map(change => ({
-      ...change,
-      name: cardName(change.cardId),
+    points: isGenesys(row.format),
+    sections: affectedFormats(row.format).map(format => ({
+      format,
+      name: formatName(format),
+      items: (row.projection ?? []).filter(change => (change.formatId ?? 'ocg') === format)
+        .map(change => ({ ...change, name: cardName(change.cardId) })),
     })),
   };
 });

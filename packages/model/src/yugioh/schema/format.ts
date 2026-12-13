@@ -56,3 +56,8 @@ export const initialFormats: Format[] = formatGroups.flat().map(formatId => ({
   deathdate:    null,
   tags:         [],
 }));
+
+/** Resolves the default display name for official announcement selectors. */
+export function formatName(id: keyof typeof names) {
+  return names[id].zhs;
+}

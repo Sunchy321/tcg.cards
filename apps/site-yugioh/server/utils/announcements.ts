@@ -30,12 +30,15 @@ export async function readPublished(db: Db, id: string) {
     const items = await tx.select({
       cardId: Item.cardId,
       status: Item.status,
+      score: Item.score,
       effectiveDate: Item.effectiveDate,
     }).from(Item).where(and(eq(Item.announcementId, id), isNull(Item.deletedAt))).orderBy(Item.order);
     return {
       ...notice,
       items: items.map(item => ({
-        ...item,
+        cardId: item.cardId,
+        status: item.status,
+        ...(item.score != null ? { score: item.score } : {}),
         effectiveDate: item.effectiveDate ?? notice.effectiveDate,
       })),
     };

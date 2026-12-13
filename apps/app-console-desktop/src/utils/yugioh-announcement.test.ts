@@ -26,3 +26,13 @@ items:
     expect(yamlToAnnouncement(announcementToYaml(parsed.form, ocgForm), ocgForm)).toEqual(parsed);
   });
 }
+
+test('Genesys YAML preserves zero points and rejects fractional points', () => {
+  const yaml = 'format: tcg-genesys\nmode: changes\nitems: [{cardId: 1, score: 0}]';
+  const result = yamlToAnnouncement(yaml, ocgForm);
+  expect(result).toMatchObject({ ok: true, form: { format: 'tcg-genesys', items: [{ score: 0 }] } });
+  if (result.ok) {
+    expect(yamlToAnnouncement(announcementToYaml(result.form, ocgForm), ocgForm)).toEqual(result);
+  }
+  expect(yamlToAnnouncement(yaml.replace('score: 0', 'score: 0.5'), ocgForm).ok).toBe(false);
+});

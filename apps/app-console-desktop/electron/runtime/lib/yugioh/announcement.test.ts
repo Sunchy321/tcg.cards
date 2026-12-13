@@ -26,10 +26,34 @@ test('OCG applies individual dates and releases omitted cards on the next full l
   const result = applyAnnouncements([full, first], new Set(['1', '2']));
   expect(result.get('a')?.map(change => change.effectiveDate)).toEqual(['2026-04-01', '2026-05-01']);
   expect(result.get('b')).toEqual([
-    { cardId: '2', status: 'legal', previous: 'banned', effectiveDate: '2026-07-01' },
+    { formatId: 'ocg', cardId: '2', status: 'legal', previous: 'banned', effectiveDate: '2026-07-01' },
   ]);
 });
 
 test('OCG identifies the announcement and invalid card row', () => {
   expect(() => applyAnnouncements([first], new Set(['1']))).toThrow(/OCG.*第 2 条/);
+});
+
+test('Advanced and Traditional share notices but only record actual transitions', () => {
+  const item = first.items[0]!;
+  const start = { ...first, format: 'tcg-advanced' as const, items: [item] };
+  const ban = { ...start, id: 'b', effectiveDate: '2026-06-01', items: [{ ...item, status: 'banned' as const }] };
+  const restore = { ...start, id: 'c', effectiveDate: '2026-07-01' };
+  const clear = { ...start, id: 'd', mode: 'full' as const, effectiveDate: '2026-08-01', items: [] };
+  const changes = applyAnnouncements([clear, restore, ban, start], new Set(['1']));
+  expect(changes.get('a')?.map(row => row.formatId)).toEqual(['tcg-advanced', 'tcg-traditional']);
+  expect(changes.get('b')).toMatchObject([{ formatId: 'tcg-advanced', previous: 'limited', status: 'banned' }]);
+  expect(changes.get('c')).toMatchObject([{ formatId: 'tcg-advanced', previous: 'banned', status: 'limited' }]);
+  expect(changes.get('d')?.map(row => row.formatId)).toEqual(['tcg-advanced', 'tcg-traditional']);
+});
+
+test('Genesys full lists reset omitted points only in their own format', () => {
+  const item = { ...first.items[0]!, status: 'score' as const, score: 26 };
+  const ocg = { ...first, format: 'ocg-genesys' as const, items: [item] };
+  const tcg = { ...first, id: 'b', format: 'tcg-genesys' as const, items: [{ ...item, score: 20 }] };
+  const clear = { ...ocg, id: 'c', mode: 'full' as const, items: [], effectiveDate: '2026-06-01' };
+  const result = applyAnnouncements([ocg, tcg, clear], new Set(['1']));
+  expect(result.get('a')).toMatchObject([{ formatId: 'ocg-genesys', previousScore: 0, score: 26 }]);
+  expect(result.get('b')).toMatchObject([{ formatId: 'tcg-genesys', previousScore: 0, score: 20 }]);
+  expect(result.get('c')).toMatchObject([{ formatId: 'ocg-genesys', previousScore: 26, score: 0 }]);
 });

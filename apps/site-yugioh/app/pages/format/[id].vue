@@ -20,20 +20,20 @@
       </div>
     </div>
 
-    <UCard v-if="pending">正在加载禁限卡表</UCard>
-    <UCard v-else-if="error">{{ error.statusCode === 404 ? '未找到赛制' : '暂时无法查看禁限卡表' }}</UCard>
+    <UCard v-if="pending">正在加载卡表</UCard>
+    <UCard v-else-if="error">{{ error.statusCode === 404 ? '未找到赛制' : '暂时无法查看卡表' }}</UCard>
     <template v-else-if="!showTimeline">
       <UCard>
-        <h2 class="mb-4 text-lg font-semibold">禁限卡表</h2>
+        <h2 class="mb-4 text-lg font-semibold">{{ points ? '积分表' : '禁限卡表' }}</h2>
         <AnnouncementEntries v-if="entries.length" :items="entries" />
-        <p v-else class="text-sm text-muted">该日期暂无禁限记录</p>
+        <p v-else class="text-sm text-muted">该日期暂无记录</p>
       </UCard>
       <FormatSets :sets="data?.sets ?? []" />
     </template>
 
     <template v-else>
       <UCard>
-        <h2 class="mb-4 text-lg font-semibold">禁限卡数量</h2>
+        <h2 class="mb-4 text-lg font-semibold">{{ points ? '有积分的卡牌数量' : '禁限卡数量' }}</h2>
         <p v-if="!days.length" class="text-sm text-muted">暂无变更记录</p>
         <div v-else class="overflow-x-auto">
           <div class="flex min-w-max gap-3 border-b border-default">
@@ -43,7 +43,7 @@
                 v-for="status in statuses" :key="status"
                 class="mx-auto w-12"
                 :style="{ height: (day.counts[status] / peak * 80) + '%', backgroundColor: colors[status] }"
-                :title="restrictionLabels[status] + ' ' + day.counts[status]"
+                :title="labels[status] + ' ' + day.counts[status]"
               />
               <time class="mt-2 font-mono" :datetime="day.date">{{ day.date }}</time>
             </div>
@@ -52,7 +52,7 @@
         <div v-if="days.length" class="mt-3 flex gap-4 text-xs">
           <span v-for="status in statuses" :key="status" class="flex items-center gap-1">
             <span class="size-3 rounded-sm" :style="{ backgroundColor: colors[status] }" />
-            {{ restrictionLabels[status] }}
+            {{ labels[status] }}
           </span>
         </div>
       </UCard>
@@ -70,7 +70,7 @@
 </template>
 
 <script setup lang="ts">
-import { restrictionLabels } from '@tcg-cards/model/yugioh/schema/announcement';
+import { isGenesys, restrictionLabels } from '@tcg-cards/model/yugioh/schema/announcement';
 import { formatDate } from '@tcg-cards/model/yugioh/schema/format';
 import { statusPalette } from '@tcg-cards/ui/app/utils/status-colors';
 import { banlistAt, timeline } from '~/utils/banlist';
@@ -132,8 +132,11 @@ function setDate(date?: string) {
   router.push({ query: { ...route.query, date: date && date < today.value ? date : undefined } });
 }
 
-const statuses = ['banned', 'limited', 'semi_limited'] as const;
+const points = computed(() => isGenesys(format.value));
+const labels = { ...restrictionLabels, score: '有积分的卡牌' };
+const statuses = computed(() => points.value ? ['score'] as const : ['banned', 'limited', 'semi_limited'] as const);
 const colors = {
+  score: statusPalette.blue.ink,
   banned: statusPalette.red.ink,
   limited: statusPalette.amber.ink,
   semi_limited: statusPalette.blue.ink,
@@ -146,11 +149,11 @@ const entries = computed(() => {
   }
 
   return banlistAt(data.value.changes, selected.value)
-    .map(({ cardId, name, effectiveDate, status }) => ({ cardId, name, effectiveDate, status }));
+    .map(({ cardId, name, effectiveDate, status, score }) => ({ cardId, name, effectiveDate, status, score }));
 });
 const days = computed(() => timeline(data.value?.changes ?? []).map(day => ({
   ...day,
-  total: statuses.reduce((sum, status) => sum + day.counts[status], 0),
+  total: statuses.value.reduce((sum, status) => sum + day.counts[status], 0),
   groups: Map.groupBy(day.changes, change => change.announcementId),
 })));
 const peak = computed(() => Math.max(1, ...days.value.map(day => day.total)));

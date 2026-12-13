@@ -2,7 +2,7 @@
   <AnnouncementManager
     game="yugioh"
     :sources="[{ label: 'KONAMI', value: 'konami' }]"
-    :type-labels="{ card_change: '禁限变更' }"
+    :type-labels="{ card_change: '卡牌变更' }"
     :status-labels="restrictionLabels"
     :config="config"
     :card-search="query => client.searchCards({ q: query })"

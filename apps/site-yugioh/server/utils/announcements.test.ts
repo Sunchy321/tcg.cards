@@ -88,3 +88,56 @@ test.skipIf(!origin)('published OCG lists retain unchanged entries and resolve i
     await db.$client.end();
   }
 });
+
+test.skipIf(!origin)('published Genesys scores retain their format and effective date in card history', async () => {
+  const db = createDb(origin + '/remote01');
+  const ids: string[] = [];
+  try {
+    await db.insert(Format).values(initialFormats).onConflictDoNothing();
+    for (const [format, score] of [['ocg-genesys', 26], ['tcg-genesys', 20]] as const) {
+      const id = crypto.randomUUID();
+      ids.push(id);
+      const change = {
+        formatId: format,
+        cardId: '1',
+        effectiveDate: '2026-04-02',
+        previous: 'score' as const,
+        status: 'score' as const,
+        previousScore: 0,
+        score,
+      };
+      await db.insert(Announcement).values({
+        id,
+        format,
+        name: 'Sample',
+        source: 'konami',
+        mode: 'changes',
+        date: '2026-03-20',
+        effectiveDate: '2026-04-01',
+        link: [],
+        projection: [change],
+      });
+      await db.insert(AnnouncementItem).values({
+        announcementId: id,
+        order: 0,
+        type: 'card_change',
+        format,
+        cardId: '1',
+        status: 'score',
+        score,
+        effectiveDate: change.effectiveDate,
+      });
+      expect((await readPublished(db, id))?.items).toMatchObject([{ score, effectiveDate: change.effectiveDate }]);
+      expect((await readFormat(db, format, 'en'))?.changes).toMatchObject([{ ...change, announcementId: id }]);
+    }
+    const history = await readCardHistory(db, '1', 'en');
+    expect(history.find(row => row.formatId === 'ocg-genesys')?.score).toBe(26);
+    expect(history.find(row => row.formatId === 'tcg-genesys')?.score).toBe(20);
+  } finally {
+    for (const id of ids) {
+      await db.update(AnnouncementItem).set({ deletedAt: new Date() }).where(eq(AnnouncementItem.announcementId, id));
+      await db.update(Announcement).set({ deletedAt: new Date() }).where(eq(Announcement.id, id));
+    }
+    await db.$client.end();
+  }
+});

@@ -1,3 +1,4 @@
+import { genesysScore, isGenesys, noticeFormat } from '@tcg-cards/model/yugioh/schema/announcement';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 /** Which game-specific announcement fields the editor form exposes. */
@@ -47,6 +48,7 @@ export interface AnnouncementFormItemData {
 
 /** The announcement in the editor's plain data shape; dates and versions are strings/numbers as the inputs hold them. */
 export interface AnnouncementFormData {
+  format?:               typeof noticeFormat.options[number];
   mode?:                 string;
   source:                string;
   date:                  string;
@@ -134,7 +136,7 @@ export function newFormItem(type: string, config: AnnouncementFormConfig): Annou
 export function announcementToYaml(form: AnnouncementFormData, config: AnnouncementFormConfig): string {
   const { fields } = config;
   const data: Record<string, unknown> = {
-    ...(fields.ocg ? { mode: form.mode } : {}),
+    ...(fields.ocg ? { mode: form.mode, format: form.format ?? 'ocg' } : {}),
     source:        form.source,
     date:          form.date,
     effectiveDate: form.effectiveDate || null,
@@ -145,7 +147,7 @@ export function announcementToYaml(form: AnnouncementFormData, config: Announcem
         return {
           type:          item.type,
           cardId:        item.cardId,
-          status:        item.status,
+          ...(isGenesys(form.format) ? { score: item.score } : { status: item.status }),
           effectiveDate: item.effectiveDate || null,
         };
       }
@@ -210,6 +212,11 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
   const errors: string[] = [];
   const { fields } = config;
 
+  const format = data.format ?? 'ocg';
+  const points = fields.ocg && isGenesys(format);
+  if (fields.ocg && !noticeFormat.safeParse(format).success) {
+    return { ok: false, errors: ['请选择有效的官方赛制'] };
+  }
   if (fields.ocg && !['full', 'changes'].includes(data.mode)) {
     return { ok: false, errors: ['请选择完整卡表或逐条变更'] };
   }
@@ -223,15 +230,21 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
     }
     data.items.forEach((raw: any, index: number) => {
       const type = String(raw?.type ?? (fields.ocg ? 'card_change' : ''));
-      if (fields.ocg && (type !== 'card_change' || !raw?.status || (raw.format && raw.format !== 'ocg'))) {
-        errors.push('第 ' + (index + 1) + ' 条：请填写标准 OCG 禁限变更');
-        return;
+      if (fields.ocg) {
+        const wrongFormat = raw?.format != null && raw.format !== format;
+        const invalidValue = points
+          ? !genesysScore.safeParse(raw?.score).success || (raw.status != null && raw.status !== 'score')
+          : !raw?.status || raw.score != null;
+        if (type !== 'card_change' || wrongFormat || invalidValue) {
+          errors.push('第 ' + (index + 1) + ' 条：请核对赛制、禁限状态或非负整数积分');
+          return;
+        }
       }
       if (!config.types.includes(type)) {
         errors.push(`条目 ${index + 1}: type 非法 (${type || '空'})`);
         return;
       }
-      const status = raw?.status == null ? '' : String(raw.status);
+      const status = points ? '' : raw?.status == null ? '' : String(raw.status);
       const declared = config.statusByType[type]!;
       if (status !== '' && !declared.statuses.includes(status)) {
         errors.push(`第 ${index + 1} 条：状态无效（${status}）`);
@@ -241,7 +254,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
         type,
         status:        normalizeItemStatus(type, status, config, raw?.cardId == null ? '' : String(raw.cardId)),
         effectiveDate: raw?.effectiveDate == null ? '' : String(raw.effectiveDate),
-        format:        raw?.format == null ? '' : String(raw.format),
+        format:        fields.ocg || raw?.format == null ? '' : String(raw.format),
         group:         raw?.group == null ? '' : String(raw.group),
         prevVersion:   fields.prevVersion && raw?.prevVersion != null ? String(raw.prevVersion) : '',
         version:       fields.versionFields && typeof raw?.version === 'number' ? raw.version : null,
@@ -261,7 +274,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
   }
 
   const form: AnnouncementFormData = {
-    ...(fields.ocg ? { mode: data.mode } : {}),
+    ...(fields.ocg ? { mode: data.mode, format } : {}),
     source:                data.source == null ? '' : String(data.source),
     date:                  data.date == null ? '' : String(data.date),
     effectiveDate:         data.effectiveDate == null ? '' : String(data.effectiveDate),

@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { Announcement as Notice, AnnouncementItem as Item, Card } from '@tcg-cards/db/schema/shared/yugioh';
-import type { Announcement } from '@tcg-cards/model/yugioh/schema/announcement';
+import { affectedFormats, type Announcement } from '@tcg-cards/model/yugioh/schema/announcement';
 import type { YugiohLocalDb as Db } from './yugioh-local-db';
 import { AnnouncementError, applyAnnouncements } from './announcement';
 
@@ -40,7 +40,8 @@ export function get(db: Db, id: string) {
 /** Replaces a draft and invalidates the replay in the same transaction. */
 export function save(db: Db, notice: Announcement, id?: string) {
   return locked(db, async tx => {
-    const { items, ...header } = notice;
+    const { items, format = 'ocg', ...fields } = notice;
+    const header = { ...fields, format };
     const ids = items.map(item => item.cardId);
     const cards = await tx.select({ id: Card.id }).from(Card).where(and(inArray(Card.id, ids), isNull(Card.deletedAt)));
     applyAnnouncements([{ ...notice, id: id ?? '' }], new Set(cards.map(card => card.id)));
@@ -55,7 +56,7 @@ export function save(db: Db, notice: Announcement, id?: string) {
     if (items.length) {
       await tx.insert(Item).values(items.map((item, order) => ({
         ...item,
-        format:         'ocg' as const,
+        format,
         order,
         announcementId: row.id,
       })));
@@ -73,7 +74,7 @@ export function remove(db: Db, id: string) {
   });
 }
 
-/** Rebuilds actual changes across all saved OCG notices. */
+/** Rebuilds actual changes across all saved official notices. */
 export function apply(db: Db) {
   return locked(db, async tx => {
     const rows = await tx.select().from(Notice).where(isNull(Notice.deletedAt)).orderBy(asc(Notice.createdAt), Notice.id);
@@ -93,7 +94,7 @@ export function apply(db: Db) {
       await tx.update(Notice).set({ projection }).where(eq(Notice.id, id));
     }
     await tx.update(Notice).set({ projection: [] }).where(isNull(Notice.projection));
-    return { formatCount: 1, warnings: [] };
+    return { formatCount: new Set(rows.flatMap(row => affectedFormats(row.format))).size, warnings: [] };
   });
 }
 

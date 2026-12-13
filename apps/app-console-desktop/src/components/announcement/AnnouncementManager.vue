@@ -47,7 +47,10 @@
         <div v-else class="flex-1 overflow-y-auto p-5">
           <AnnouncementFields :sources="sourceOptions" @url-change="(link, value) => { link.url = value }">
             <template v-if="config.fields.ocg" #fields-extra>
-              <UFormField label="标准 OCG" required>
+              <UFormField label="赛制" required>
+                <USelect v-model="form.format" :items="officialFormats" />
+              </UFormField>
+              <UFormField label="录入方式" required>
                 <USelect v-model="form.mode" :items="[{ label: '逐条变更', value: 'changes' }, { label: '完整卡表', value: 'full' }]" />
               </UFormField>
             </template>
@@ -114,7 +117,10 @@
                       @update:model-value="(value: string) => onItemTypeChange(item, value)"
                     />
                   </UFormField>
-                  <UFormField label="状态">
+                  <UFormField v-if="points" label="积分" required>
+                    <UInputNumber v-model="item.score" :min="0" :step="1" />
+                  </UFormField>
+                  <UFormField v-else label="状态">
                     <USelect
                       :model-value="item.status"
                       :items="statusOptionsFor(item.type, item.cardId)"
@@ -210,6 +216,8 @@
 </template>
 
 <script setup lang="ts">
+import { isGenesys, noticeFormat } from '@tcg-cards/model/yugioh/schema/announcement';
+import { formatName } from '@tcg-cards/model/yugioh/schema/format';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useToast } from '@nuxt/ui/composables';
 import type { AiAnnouncementResult } from '@tcg-cards/model/magic/schema/announcement-ai';
@@ -295,6 +303,7 @@ let itemKeySeq = 0;
 const nextItemKey = () => `item-${++itemKeySeq}`;
 
 const emptyForm = (): AnnouncementFormData => ({
+  format:                'ocg',
   mode:                  'changes',
   source:                props.sources[0]?.value ?? '',
   // Leave AI-assisted announcements undated until the source or the user supplies a date.
@@ -313,6 +322,11 @@ const emptyForm = (): AnnouncementFormData => ({
 });
 
 const form = reactive<ManagerForm>({ ...emptyForm(), items: [] });
+const points = computed(() => props.config.fields.ocg && isGenesys(form.format));
+const officialFormats = noticeFormat.options.map(value => ({
+  value,
+  label: value === 'tcg-advanced' ? 'TCG Advanced / Traditional' : formatName(value),
+}));
 const formId = ref('');
 
 provideAnnouncementForm(form);
@@ -364,6 +378,7 @@ async function loadDetail(id: string) {
 function fillForm(row: any) {
   activeLink.value = null;
   formId.value = row.id;
+  form.format = row.format ?? 'ocg';
   form.mode = row.mode ?? 'changes';
   form.source = row.source;
   form.date = row.date;
@@ -492,7 +507,7 @@ function jsonOrNull(value: string): unknown {
 function toPayload() {
   const { fields } = props.config;
   return {
-    ...(fields.ocg ? { mode: form.mode } : {}),
+    ...(fields.ocg ? { mode: form.mode, format: form.format } : {}),
     source:                form.source,
     date:                  form.date,
     name:                  form.name.trim(),
@@ -510,9 +525,9 @@ function toPayload() {
       return {
         type:          item.type,
         effectiveDate: item.effectiveDate || null,
-        format:        item.format || null,
-        status:        normalizeItemStatus(item.type, item.status, props.config, item.cardId) || null,
-        score:         item.cardId.startsWith('#{clone:') || item.status === 'score' ? (item.score ?? null) : null,
+        format:        fields.ocg ? form.format : item.format || null,
+        status:        points.value ? 'score' : normalizeItemStatus(item.type, item.status, props.config, item.cardId) || null,
+        score:         points.value || item.cardId.startsWith('#{clone:') || item.status === 'score' ? (item.score ?? null) : null,
         group:         kind === 'card' ? (item.group || null) : null,
         prevVersion:   fields.prevVersion && item.type === 'card_update' ? (item.prevVersion || null) : undefined,
         version:       fields.versionFields ? item.version : undefined,
