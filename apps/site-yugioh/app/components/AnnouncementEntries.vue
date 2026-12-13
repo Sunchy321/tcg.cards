@@ -12,9 +12,11 @@
         :announcement="announcement"
       >
         <div class="min-w-0 flex-1">
-          <NuxtLink :to="'/cards/' + item.cardId" class="leading-6 font-medium wrap-anywhere hover:underline">
-            {{ item.name }}
-          </NuxtLink>
+          <CardAvatar
+            :card-id="item.cardId"
+            :name="item.name"
+            class="leading-6 font-medium wrap-anywhere hover:underline"
+          />
           <div v-if="announcement" class="flex items-center gap-1 text-xs">
             <template v-if="item.previous">
               {{ valueLabel(item.previous, item.previousScore, true) }}
