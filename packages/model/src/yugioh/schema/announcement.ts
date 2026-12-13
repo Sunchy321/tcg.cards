@@ -9,9 +9,17 @@ export const restrictionLabels = {
   legal:        '解除限制',
 };
 
+export const communityFormat = z.enum(['trinity', 'domain', 'goat', 'edison', 'the-project']);
+
+/** Each community publishes its own list, while official formats share a publisher. */
+export function noticeSource(format?: string): z.infer<typeof communityFormat> | 'konami' {
+  return communityFormat.safeParse(format).data ?? 'konami';
+}
+
 // Traditional is published alongside Advanced from the same authored list.
 export const noticeFormat = z.enum([
   'ocg', 'ocg-sc', 'ocg-ae', 'ocg-kr', 'master-duel', 'tcg-advanced', 'ocg-genesys', 'tcg-genesys',
+  ...communityFormat.options,
 ]);
 
 /** Returns the independent lists affected by a single notice. */
@@ -25,6 +33,21 @@ export function isGenesys(format?: string) {
 }
 
 export const genesysScore = z.int32().nonnegative();
+export const trinityStatus = z.enum(['banned', 'legal', 'score']);
+const trinityScore = z.number().nonnegative().multipleOf(0.5).max(Number.MAX_SAFE_INTEGER / 2);
+
+/** Checks the restriction or point scale for an authored card. */
+export function validRestriction(format: string | undefined, status: unknown, score: unknown) {
+  if (isGenesys(format)) {
+    return status === 'score' && genesysScore.safeParse(score).success;
+  }
+  if (format === 'trinity') {
+    return status === 'score'
+      ? trinityScore.safeParse(score).success
+      : trinityStatus.safeParse(status).success && score == null;
+  }
+  return restriction.safeParse(status).success && score == null;
+}
 
 export const announcementMode = z.enum(['changes', 'full']);
 
@@ -34,7 +57,7 @@ export const announcementItem = z.discriminatedUnion('type', [
     type:          z.literal('card_change'),
     cardId:        z.string().trim().regex(/^[1-9]\d*$/),
     status:        restriction.or(z.literal('score')),
-    score:         genesysScore.nullish(),
+    score:         trinityScore.nullish(),
     effectiveDate: z.iso.date().nullable(),
     format:        noticeFormat.nullish(),
   }),
@@ -42,7 +65,7 @@ export const announcementItem = z.discriminatedUnion('type', [
 
 export const announcement = z.object({
   format:        noticeFormat.optional(),
-  source:        z.literal('konami'),
+  source:        z.literal('konami').or(communityFormat).optional(),
   name:          z.string().trim().min(1),
   date:          z.iso.date(),
   effectiveDate: z.iso.date(),
@@ -50,16 +73,15 @@ export const announcement = z.object({
   link:          z.array(z.object({ url: z.url({ protocol: /^https?$/ }), label: z.string().optional() })),
   items:         z.array(announcementItem),
 }).refine(row => row.mode === 'full' || row.items.length > 0, '请添加卡牌变更').superRefine((row, ctx) => {
-  const points = isGenesys(row.format);
   row.items.forEach((item, index) => {
     if ((item.format != null && item.format !== (row.format ?? 'ocg'))
-      || points !== (item.status === 'score') || points !== (item.score != null)) {
+      || !validRestriction(row.format, item.status, item.score)) {
       ctx.addIssue({ code: 'custom', path: ['items', index], message: '请核对赛制与禁限或积分' });
     }
   });
-});
+}).transform(row => ({ ...row, source: noticeSource(row.format) }));
 
-/** Authored official notice before replay. */
+/** Authored notice before replay. */
 export type Announcement = z.infer<typeof announcement>;
 
 /** Actual change after resolving defaults and full-list omissions. */

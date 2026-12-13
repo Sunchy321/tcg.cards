@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { restriction } from './announcement';
+import { communityFormat, restriction, type Announcement } from './announcement';
 
 export const formatDate = z.iso.date();
 
@@ -27,7 +27,7 @@ export type Format = z.infer<typeof format>;
 export const formatGroups = [
   ['ocg', 'ocg-sc', 'ocg-ae', 'ocg-kr', 'ocg-genesys', 'master-duel'],
   ['tcg-advanced', 'tcg-traditional', 'tcg-genesys'],
-  ['trinity', 'domain', 'goat', 'edison', 'the-project'],
+  communityFormat.options,
 ] as const;
 
 const names = {
@@ -57,7 +57,17 @@ export const initialFormats: Format[] = formatGroups.flat().map(formatId => ({
   tags:         [],
 }));
 
-/** Resolves the default display name for official announcement selectors. */
+/** Resolves the default display name for announcement selectors. */
 export function formatName(id: keyof typeof names) {
   return names[id].zhs;
 }
+
+/** Names the publisher in both the notice list and the individual notice. */
+export function sourceLabel(source: Announcement['source']) {
+  return source === 'konami' ? 'KONAMI' : formatName(source);
+}
+
+export const sourceOptions = (['konami', ...communityFormat.options] as const).map(value => ({
+  value,
+  label: sourceLabel(value),
+}));

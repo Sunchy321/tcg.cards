@@ -6,6 +6,7 @@
       :loading="loading"
       :selected-id="selectedId"
       :sources="sources"
+      :source-label="config.fields.ocg ? publisherLabel : undefined"
       @select="selectAnnouncement"
       @create="createNew"
       @delete="confirmDelete"
@@ -48,7 +49,7 @@
           <AnnouncementFields :sources="sourceOptions" @url-change="(link, value) => { link.url = value }">
             <template v-if="config.fields.ocg" #fields-extra>
               <UFormField label="赛制" required>
-                <USelect v-model="form.format" :items="officialFormats" />
+                <USelect v-model="form.format" :items="noticeFormats" />
               </UFormField>
               <UFormField label="录入方式" required>
                 <USelect v-model="form.mode" :items="[{ label: '逐条变更', value: 'changes' }, { label: '完整卡表', value: 'full' }]" />
@@ -163,8 +164,8 @@
                   <UFormField v-if="entityKindOf(item.type) === 'rule'" label="规则ID">
                     <UInput v-model="item.ruleId" placeholder="rule id" />
                   </UFormField>
-                  <UFormField v-if="item.status === 'score' || (game === 'magic' && item.cardId.startsWith('#{clone:'))" label="分数">
-                    <UInputNumber v-model="item.score" :min="1" placeholder="分数" />
+                  <UFormField v-if="!points && (item.status === 'score' || (game === 'magic' && item.cardId.startsWith('#{clone:')))" label="分数">
+                    <UInputNumber v-model="item.score" :min="trinity ? 0 : 1" :step="trinity ? 0.5 : 1" placeholder="分数" />
                   </UFormField>
                 </div>
                 <div v-if="config.fields.versionFields" class="mt-3 grid grid-cols-2 gap-3">
@@ -216,7 +217,7 @@
 </template>
 
 <script setup lang="ts">
-import { isGenesys, noticeFormat } from '@tcg-cards/model/yugioh/schema/announcement';
+import { isGenesys, noticeFormat, noticeSource, trinityStatus } from '@tcg-cards/model/yugioh/schema/announcement';
 import { formatName } from '@tcg-cards/model/yugioh/schema/format';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useToast } from '@nuxt/ui/composables';
@@ -323,7 +324,8 @@ const emptyForm = (): AnnouncementFormData => ({
 
 const form = reactive<ManagerForm>({ ...emptyForm(), items: [] });
 const points = computed(() => props.config.fields.ocg && isGenesys(form.format));
-const officialFormats = noticeFormat.options.map(value => ({
+const trinity = computed(() => props.config.fields.ocg && form.format === 'trinity');
+const noticeFormats = noticeFormat.options.map(value => ({
   value,
   label: value === 'tcg-advanced' ? 'TCG Advanced / Traditional' : formatName(value),
 }));
@@ -331,13 +333,29 @@ const formId = ref('');
 
 provideAnnouncementForm(form);
 
-const sourceOptions = props.sources;
+/** Displays the publisher name from the same choices as the editor. */
+function publisherLabel(source: string) {
+  return props.sources.find(option => option.value === source)?.label ?? source;
+}
+
+const sourceOptions = computed(() => props.config.fields.ocg
+  ? props.sources.filter(option => option.value === noticeSource(form.format))
+  : props.sources);
+
+watch(() => form.format, format => {
+  if (props.config.fields.ocg) {
+    form.source = noticeSource(format);
+  }
+});
+
 const typeOptions = computed(() => props.config.types.map(t => ({ label: props.typeLabels[t] ?? t, value: t })));
 const applyEnabled = computed(() => props.apply ?? false);
 
 const statusOptionsFor = (type: string, cardId: string) => [
   ...(props.game === 'magic' && cardId.startsWith('#{clone:') ? [{ label: '沿用来源状态', value: '' }] : []),
-  ...statusOptionsOfType(type, props.config).map(s => ({ label: props.statusLabels[s] ?? s, value: s })),
+  ...statusOptionsOfType(type, props.config)
+    .filter(status => !props.config.fields.ocg || (trinity.value ? trinityStatus.safeParse(status).success : status !== 'score'))
+    .map(s => ({ label: props.statusLabels[s] ?? s, value: s })),
 ];
 
 /** Which entity reference an item type carries: card types use cardId, set_change uses setId, rule_change uses ruleId, the format lifecycle types use none. */
@@ -380,7 +398,7 @@ function fillForm(row: any) {
   formId.value = row.id;
   form.format = row.format ?? 'ocg';
   form.mode = row.mode ?? 'changes';
-  form.source = row.source;
+  form.source = props.config.fields.ocg ? noticeSource(form.format) : row.source;
   form.date = row.date;
   form.effectiveDate = row.effectiveDate ?? '';
   form.effectiveDateTabletop = row.effectiveDateTabletop ?? '';

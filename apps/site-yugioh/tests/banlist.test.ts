@@ -33,3 +33,26 @@ test('Genesys point changes keep one active card until its points return to zero
   expect(banlistAt(rows, '2026-08-01')).toEqual([]);
   expect(timeline(rows).map(day => day.counts.score)).toEqual([1, 1, 0]);
 });
+
+test('Trinity counts bans alongside pointed cards and removes zero points', () => {
+  const start = { cardId: '1', effectiveDate: '2026-06-01', previous: 'score', previousScore: 0, status: 'score', score: 0.5 } as const;
+  const rows = [
+    start,
+    { ...changes[1], effectiveDate: start.effectiveDate },
+    { ...start, effectiveDate: '2026-07-01', previousScore: 0.5, score: 0 },
+  ];
+  expect(banlistAt(rows, start.effectiveDate).map(row => row.status)).toEqual(['score', 'banned']);
+  expect(timeline(rows).map(day => [day.counts.banned, day.counts.score])).toEqual([[1, 1], [1, 0]]);
+  expect(banlistAt(rows, '2026-07-01').map(row => row.cardId)).toEqual(['2']);
+});
+
+test('a Trinity card switching categories contributes to just one daily total', () => {
+  const card = { cardId: '1', status: 'score', score: 0.5 } as const;
+  const rows = [
+    { ...card, effectiveDate: '2026-01-01', previous: 'score', previousScore: 0 },
+    { cardId: '1', effectiveDate: '2026-02-01', previous: 'score', previousScore: 0.5, status: 'banned' },
+    { ...card, effectiveDate: '2026-03-01', previous: 'banned' },
+  ] as const;
+  expect(timeline(rows).map(day => [day.counts.banned, day.counts.score])).toEqual([[0, 1], [1, 0], [0, 1]]);
+  expect(banlistAt(rows, '2026-02-01')).toEqual([rows[1]]);
+});

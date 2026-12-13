@@ -126,3 +126,55 @@ test.skipIf(!origin)('official notices publish separate lists and share only act
     await Promise.all([local.$client.end(), remote.$client.end()]);
   }
 });
+
+test.skipIf(!origin)('community publishers and direct Trinity transitions survive publication', async () => {
+  const previous = readLocalDatabaseUrl();
+  setLocalDatabaseUrlOverride(origin + '/local01');
+  const local = createDb(origin + '/local01');
+  const remote = createDb(origin + '/remote01');
+  const ids: string[] = [];
+  const card = { type: 'card_change', cardId: '1', effectiveDate: null };
+  const notice = {
+    name:   'Community sample',
+    source: 'konami',
+    mode:   'changes',
+    date:   '2026-01-01',
+    link:   [],
+  };
+  try {
+    for (const [date, score] of [['2026-01-01', 0.5], ['2026-02-01', null], ['2026-03-01', 1], ['2026-04-01', 0]] as const) {
+      ids.push(await call(router.create, {
+        ...notice,
+        format:        'trinity',
+        effectiveDate: date,
+        items:         [{ ...card, status: score == null ? 'banned' : 'score', score }],
+      }));
+    }
+    for (const format of ['domain', 'goat', 'edison', 'the-project']) {
+      ids.push(await call(router.create, {
+        ...notice,
+        format,
+        effectiveDate: '2026-01-01',
+        items:         [{ ...card, status: 'banned' }],
+      }));
+    }
+    expect(await apply(local)).toMatchObject({ formatCount: 5 });
+    await publish(local, remote);
+    const rows = await Promise.all(ids.map(id => get(remote, id)));
+    expect(rows.map(row => row?.source)).toEqual([
+      'trinity', 'trinity', 'trinity', 'trinity', 'domain', 'goat', 'edison', 'the-project',
+    ]);
+    expect(rows[0]?.items[0]?.score).toBe(0.5);
+    expect(rows[1]?.projection).toMatchObject([{ previous: 'score', previousScore: 0.5, status: 'banned' }]);
+    expect(rows[2]?.projection).toMatchObject([{ previous: 'banned', status: 'score', score: 1 }]);
+    expect(rows[3]?.projection).toMatchObject([{ previousScore: 1, score: 0 }]);
+  } finally {
+    setLocalDatabaseUrlOverride(previous);
+    for (const id of ids) {
+      await remove(local, id);
+    }
+    await apply(local);
+    await publish(local, remote);
+    await Promise.all([local.$client.end(), remote.$client.end()]);
+  }
+});

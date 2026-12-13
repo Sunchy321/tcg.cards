@@ -1,0 +1,1 @@
+ALTER TABLE "yugioh"."announcement_items" ALTER COLUMN "score" SET DATA TYPE double precision USING "score"::double precision;

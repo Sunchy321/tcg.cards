@@ -36,14 +36,10 @@ export function timeline<T extends RestrictionChange>(changes: readonly T[]) {
 
   return Array.from(days, ([date, entries]) => {
     for (const { previous, status, score, previousScore } of entries) {
-      if (status === 'score') {
-        counts.score += Number(Boolean(score)) - Number(Boolean(previousScore));
-        continue;
-      }
-      if (previous !== 'legal') {
+      if (previous !== 'legal' && (previous !== 'score' || previousScore)) {
         counts[previous]--;
       }
-      if (status !== 'legal') {
+      if (status !== 'legal' && (status !== 'score' || score)) {
         counts[status]++;
       }
     }

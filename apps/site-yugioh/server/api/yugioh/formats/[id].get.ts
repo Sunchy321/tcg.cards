@@ -1,10 +1,7 @@
 import { yugiohLocale } from '@tcg-cards/model/user-config';
-import { readFormat } from '../../../utils/formats';
+import { formatSets, readFormat } from '../../../utils/formats';
 import { getCardDb } from '../../../utils/card-db';
 import { readCardNames } from '../../../utils/card-names';
-import catalog from '../../../../app/data/yugioh-sets.json';
-
-const packs: { id: string; name: string }[] = catalog;
 
 export default defineEventHandler(async event => {
   const db = getCardDb();
@@ -16,12 +13,11 @@ export default defineEventHandler(async event => {
 
   const ids = [...new Set([...format.changes, ...format.banlist].map(change => change.cardId))];
   const cardName = await readCardNames(db, ids, locale);
-  const sets = new Set(format.sets);
 
   return {
     ...format,
     today: new Date().toISOString().slice(0, 10),
-    sets: sets.size ? packs.filter(pack => sets.has(pack.id)).map(({ id, name }) => ({ id, name })) : [],
+    sets: formatSets(format.sets),
     banlist: format.banlist.map(({ cardId, date, status }) => ({
       cardId,
       name: cardName(cardId),

@@ -23,7 +23,7 @@
           <div class="min-w-0">
             <h1 class="text-xl leading-snug font-semibold tracking-tight wrap-anywhere text-gray-800 sm:text-2xl dark:text-gray-100">{{ notice.name }}</h1>
             <div class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-              <span class="inline-flex rounded-md bg-blue-100 px-2 py-0.5 text-[11px] leading-4 font-medium text-blue-800 dark:bg-blue-900 dark:text-blue-200">KONAMI</span>
+              <span class="inline-flex rounded-md bg-blue-100 px-2 py-0.5 text-[11px] leading-4 font-medium text-blue-800 dark:bg-blue-900 dark:text-blue-200">{{ notice.sourceLabel }}</span>
               <UButton
                 v-for="(link, index) in notice.link"
                 :key="`${link.url}-${index}`"
@@ -46,7 +46,7 @@
             <span class="h-px flex-1 bg-gray-100 dark:bg-gray-800" aria-hidden="true" />
             <time :datetime="notice.effectiveDate" class="text-xs font-medium text-muted">默认生效日 {{ notice.effectiveDate }}</time>
           </h2>
-          <h3 class="mb-3 text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400">{{ notice.points ? '积分变更' : '禁限变更' }}</h3>
+          <h3 class="mb-3 text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400">{{ section.format === 'trinity' ? '禁卡与积分变更' : notice.points ? '积分变更' : '禁限变更' }}</h3>
           <p v-if="!section.items.length" class="py-8 text-center text-sm text-muted">本期无变化</p>
           <AnnouncementEntries v-else :items="section.items" />
         </section>

@@ -1,4 +1,4 @@
-import { genesysScore, isGenesys, noticeFormat } from '@tcg-cards/model/yugioh/schema/announcement';
+import { isGenesys, noticeFormat, noticeSource, validRestriction } from '@tcg-cards/model/yugioh/schema/announcement';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 /** Which game-specific announcement fields the editor form exposes. */
@@ -137,7 +137,7 @@ export function announcementToYaml(form: AnnouncementFormData, config: Announcem
   const { fields } = config;
   const data: Record<string, unknown> = {
     ...(fields.ocg ? { mode: form.mode, format: form.format ?? 'ocg' } : {}),
-    source:        form.source,
+    source:        fields.ocg ? noticeSource(form.format) : form.source,
     date:          form.date,
     effectiveDate: form.effectiveDate || null,
     name:          form.name,
@@ -147,7 +147,7 @@ export function announcementToYaml(form: AnnouncementFormData, config: Announcem
         return {
           type:          item.type,
           cardId:        item.cardId,
-          ...(isGenesys(form.format) ? { score: item.score } : { status: item.status }),
+          ...(isGenesys(form.format) || item.status === 'score' ? { score: item.score } : { status: item.status }),
           effectiveDate: item.effectiveDate || null,
         };
       }
@@ -215,7 +215,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
   const format = data.format ?? 'ocg';
   const points = fields.ocg && isGenesys(format);
   if (fields.ocg && !noticeFormat.safeParse(format).success) {
-    return { ok: false, errors: ['请选择有效的官方赛制'] };
+    return { ok: false, errors: ['请选择有效的赛制'] };
   }
   if (fields.ocg && !['full', 'changes'].includes(data.mode)) {
     return { ok: false, errors: ['请选择完整卡表或逐条变更'] };
@@ -232,11 +232,10 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
       const type = String(raw?.type ?? (fields.ocg ? 'card_change' : ''));
       if (fields.ocg) {
         const wrongFormat = raw?.format != null && raw.format !== format;
-        const invalidValue = points
-          ? !genesysScore.safeParse(raw?.score).success || (raw.status != null && raw.status !== 'score')
-          : !raw?.status || raw.score != null;
+        const status = raw?.status ?? (raw?.score != null ? 'score' : undefined);
+        const invalidValue = !validRestriction(format, status, raw?.score);
         if (type !== 'card_change' || wrongFormat || invalidValue) {
-          errors.push('第 ' + (index + 1) + ' 条：请核对赛制、禁限状态或非负整数积分');
+          errors.push('第 ' + (index + 1) + ' 条：请核对赛制、禁限状态或积分');
           return;
         }
       }
@@ -244,7 +243,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
         errors.push(`条目 ${index + 1}: type 非法 (${type || '空'})`);
         return;
       }
-      const status = points ? '' : raw?.status == null ? '' : String(raw.status);
+      const status = points ? '' : fields.ocg && raw?.score != null ? 'score' : String(raw?.status ?? '');
       const declared = config.statusByType[type]!;
       if (status !== '' && !declared.statuses.includes(status)) {
         errors.push(`第 ${index + 1} 条：状态无效（${status}）`);
@@ -275,7 +274,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
 
   const form: AnnouncementFormData = {
     ...(fields.ocg ? { mode: data.mode, format } : {}),
-    source:                data.source == null ? '' : String(data.source),
+    source:                fields.ocg ? noticeSource(format) : String(data.source ?? ''),
     date:                  data.date == null ? '' : String(data.date),
     effectiveDate:         data.effectiveDate == null ? '' : String(data.effectiveDate),
     effectiveDateTabletop: fields.platformDates && data.effectiveDateTabletop != null ? String(data.effectiveDateTabletop) : '',

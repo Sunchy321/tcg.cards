@@ -1,3 +1,4 @@
+import { validRestriction } from '@tcg-cards/model/yugioh/schema/announcement';
 import { expect, test } from 'bun:test';
 import { applyAnnouncements } from './announcement';
 
@@ -56,4 +57,22 @@ test('Genesys full lists reset omitted points only in their own format', () => {
   expect(result.get('a')).toMatchObject([{ formatId: 'ocg-genesys', previousScore: 0, score: 26 }]);
   expect(result.get('b')).toMatchObject([{ formatId: 'tcg-genesys', previousScore: 0, score: 20 }]);
   expect(result.get('c')).toMatchObject([{ formatId: 'ocg-genesys', previousScore: 26, score: 0 }]);
+});
+
+test('Trinity accepts half points while keeping fractional scores out of Genesys', () => {
+  expect(validRestriction('trinity', 'score', 0.5)).toBe(true);
+  expect(validRestriction('trinity', 'score', 0)).toBe(true);
+  expect(validRestriction('trinity', 'score', 0.25)).toBe(false);
+  expect(validRestriction('tcg-genesys', 'score', 0.5)).toBe(false);
+});
+
+test('Trinity full lists remove omitted points and bans without repeating zeroes', () => {
+  const point = { ...first.items[0]!, status: 'score' as const, score: 0.5 };
+  const start = { ...first, format: 'trinity' as const, items: [point, first.items[1]!] };
+  const clear = { ...start, id: 'b', effectiveDate: '2026-06-01', mode: 'full' as const, items: [] };
+  const zero = { ...start, id: 'c', effectiveDate: '2026-07-01', items: [{ ...point, score: 0 }] };
+  const result = applyAnnouncements([start, clear, zero], new Set(['1', '2']));
+  expect(result.get('a')).toMatchObject([{ status: 'score', score: 0.5 }, { status: 'banned' }]);
+  expect(result.get('b')).toMatchObject([{ previousScore: 0.5, score: 0 }, { previous: 'banned', status: 'legal' }]);
+  expect(result.get('c')).toEqual([]);
 });

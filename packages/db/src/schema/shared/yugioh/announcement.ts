@@ -1,4 +1,4 @@
-import { index, integer, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { doublePrecision, index, integer, jsonb, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { Announcement as Notice, RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 import { schema } from './schema';
 import { Card } from './card';
@@ -28,7 +28,7 @@ export const AnnouncementItem = schema.table('announcement_items', {
   type:           text('type').$type<Item['type']>().notNull(),
   format:         text('format').$type<NonNullable<Notice['format']>>().notNull().default('ocg'),
   cardId:         text('card_id').notNull().references(() => Card.id),
-  score:          integer('score'),
+  score:          doublePrecision('score'),
   status:         text('status').$type<Item['status']>().notNull(),
   effectiveDate:  text('effective_date'),
   deletedAt:      timestamp('deleted_at', { withTimezone: true }),

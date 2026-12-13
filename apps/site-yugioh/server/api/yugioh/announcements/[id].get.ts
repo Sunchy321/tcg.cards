@@ -1,4 +1,4 @@
-import { formatName } from '@tcg-cards/model/yugioh/schema/format';
+import { formatName, sourceLabel } from '@tcg-cards/model/yugioh/schema/format';
 import { announcementId, affectedFormats, isGenesys } from '@tcg-cards/model/yugioh/schema/announcement';
 import { readPublished } from '../../../utils/announcements';
 import { yugiohLocale } from '@tcg-cards/model/user-config';
@@ -20,6 +20,7 @@ export default defineEventHandler(async event => {
   return {
     name: row.name,
     source: row.source,
+    sourceLabel: sourceLabel(row.source),
     date: row.date,
     effectiveDate: row.effectiveDate,
     link: row.link,

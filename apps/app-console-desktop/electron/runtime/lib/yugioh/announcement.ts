@@ -1,10 +1,10 @@
-import { affectedFormats, isGenesys } from '@tcg-cards/model/yugioh/schema/announcement';
+import { affectedFormats } from '@tcg-cards/model/yugioh/schema/announcement';
 import type { Announcement, RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 
 /** Actionable feedback that can be shown to announcement editors. */
 export class AnnouncementError extends Error {}
 
-/** Replays dated official changes independently of the order in which notices were entered. */
+/** Replays dated changes independently of the order in which notices were entered. */
 export function applyAnnouncements(rows: (Announcement & { id: string })[], cards: Set<string>) {
   const results = new Map<string, RestrictionChange[]>();
   const states = new Map<string, Map<string, RestrictionChange>>();
@@ -48,10 +48,15 @@ export function applyAnnouncements(rows: (Announcement & { id: string })[], card
           previous:      before?.status ?? 'legal',
           status:        item?.status ?? 'legal',
         };
-        if (isGenesys(formatId)) {
-          change.previous = 'score';
+        // A full list omission releases the previous restriction in its original unit.
+        if (!item && before?.status === 'score') {
           change.status = 'score';
+        }
+        if (before?.status === 'score' || (!before && change.status === 'score')) {
+          change.previous = 'score';
           change.previousScore = before?.score ?? 0;
+        }
+        if (change.status === 'score') {
           change.score = item?.score ?? 0;
         } else if (formatId === 'tcg-traditional' && change.status === 'banned') {
           // Compare after mapping so a ban replacing a limit produces no Traditional event.

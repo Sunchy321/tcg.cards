@@ -3,6 +3,7 @@ import type { createDb } from '@tcg-cards/db';
 import { Format } from '@tcg-cards/db/schema/remote/yugioh';
 import { formatGroups } from '@tcg-cards/model/yugioh/schema/format';
 import type { YugiohLocale } from '@tcg-cards/model/user-config';
+import catalog from '../../app/data/yugioh-sets.json';
 import { readChanges } from './announcements';
 
 /** Published site database. */
@@ -64,4 +65,11 @@ export async function readCardHistory(db: Db, cardId: string, locale: YugiohLoca
     ...change,
     formatName: names.get(change.formatId) ?? change.formatId,
   }));
+}
+
+/** Match verified pack IDs exactly because later reprints can share a set code. */
+export function formatSets(ids: string[]) {
+  const sets = new Set(ids);
+  const packs: { id: string; name: string }[] = catalog;
+  return sets.size ? packs.filter(pack => sets.has(pack.id)).map(({ id, name }) => ({ id, name })) : [];
 }

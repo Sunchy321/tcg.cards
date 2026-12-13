@@ -24,8 +24,18 @@
     <UCard v-else-if="error">{{ error.statusCode === 404 ? '未找到赛制' : '暂时无法查看卡表' }}</UCard>
     <template v-else-if="!showTimeline">
       <UCard>
-        <h2 class="mb-4 text-lg font-semibold">{{ points ? '积分表' : '禁限卡表' }}</h2>
+        <h2 class="mb-4 text-lg font-semibold">{{ trinity ? '禁卡与积分表' : points ? '积分表' : '禁限卡表' }}</h2>
+        <div v-if="guide" class="mb-4 space-y-2 text-sm">
+          <p>{{ guide.description }}</p>
+          <div class="flex flex-wrap gap-3">
+            <a
+              v-for="link in guide.links" :key="link.url" :href="link.url"
+              target="_blank" rel="noopener noreferrer" class="text-primary hover:underline"
+            >{{ link.label }}</a>
+          </div>
+        </div>
         <AnnouncementEntries v-if="entries.length" :items="entries" />
+        <p v-else-if="format === 'domain' && selected === today" class="text-sm">目前没有禁卡</p>
         <p v-else class="text-sm text-muted">该日期暂无记录</p>
       </UCard>
       <FormatSets :sets="data?.sets ?? []" />
@@ -33,7 +43,7 @@
 
     <template v-else>
       <UCard>
-        <h2 class="mb-4 text-lg font-semibold">{{ points ? '有积分的卡牌数量' : '禁限卡数量' }}</h2>
+        <h2 class="mb-4 text-lg font-semibold">{{ trinity ? '禁卡与有积分的卡牌数量' : points ? '有积分的卡牌数量' : '禁限卡数量' }}</h2>
         <p v-if="!days.length" class="text-sm text-muted">暂无变更记录</p>
         <div v-else class="overflow-x-auto">
           <div class="flex min-w-max gap-3 border-b border-default">
@@ -73,6 +83,7 @@
 import { isGenesys, restrictionLabels } from '@tcg-cards/model/yugioh/schema/announcement';
 import { formatDate } from '@tcg-cards/model/yugioh/schema/format';
 import { statusPalette } from '@tcg-cards/ui/app/utils/status-colors';
+import { communityGuides } from '~/utils/community-formats';
 import { banlistAt, timeline } from '~/utils/banlist';
 
 definePageMeta({
@@ -132,9 +143,13 @@ function setDate(date?: string) {
   router.push({ query: { ...route.query, date: date && date < today.value ? date : undefined } });
 }
 
+const guide = computed(() => communityGuides[format.value]);
+const trinity = computed(() => format.value === 'trinity');
 const points = computed(() => isGenesys(format.value));
 const labels = { ...restrictionLabels, score: '有积分的卡牌' };
-const statuses = computed(() => points.value ? ['score'] as const : ['banned', 'limited', 'semi_limited'] as const);
+const statuses = computed(() => trinity.value
+  ? ['banned', 'score'] as const
+  : points.value ? ['score'] as const : ['banned', 'limited', 'semi_limited'] as const);
 const colors = {
   score: statusPalette.blue.ink,
   banned: statusPalette.red.ink,

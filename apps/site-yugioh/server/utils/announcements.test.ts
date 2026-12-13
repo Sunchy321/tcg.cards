@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { createDb } from '@tcg-cards/db';
 import { Announcement, AnnouncementItem, Format } from '@tcg-cards/db/schema/remote/yugioh';
 import { initialFormats } from '@tcg-cards/model/yugioh/schema/format';
-import { readFormat, readCardHistory } from './formats';
+import { readFormat, readCardHistory, formatSets } from './formats';
 import { banlistAt, timeline } from '../../app/utils/banlist';
 import { listPublished, readPublished, readChanges } from './announcements';
 
@@ -138,6 +138,33 @@ test.skipIf(!origin)('published Genesys scores retain their format and effective
       await db.update(AnnouncementItem).set({ deletedAt: new Date() }).where(eq(AnnouncementItem.announcementId, id));
       await db.update(Announcement).set({ deletedAt: new Date() }).where(eq(Announcement.id, id));
     }
+    await db.$client.end();
+  }
+});
+
+test.skipIf(!origin)('fixed community lists preserve their own sets without inventing changes', async () => {
+  const db = createDb(origin + '/remote01');
+  try {
+    await db.insert(Format).values(initialFormats).onConflictDoNothing();
+    for (const [formatId, date, cardId] of [['goat', '2005-04-01', '1'], ['edison', '2010-03-01', '2']] as const) {
+      const banlist = [{ cardId, date, status: 'limited' as const }];
+      const sets = formatId === 'goat' ? ['11101000'] : ['11109000'];
+      const filter = eq(Format.formatId, formatId);
+      const [original] = await db.select().from(Format).where(filter);
+      try {
+        await db.update(Format).set({ banlist, sets }).where(filter);
+        const result = await readFormat(db, formatId, 'en');
+        expect(result).toMatchObject({ banlist, sets, changes: [] });
+        expect(formatSets(result!.sets)).toEqual([{
+          id: sets[0]!,
+          name: formatId === 'goat' ? 'LEGEND OF BLUE EYES WHITE DRAGON' : 'ABSOLUTE POWERFORCE',
+        }]);
+      } finally {
+        await db.update(Format).set({ banlist: original!.banlist, sets: original!.sets }).where(filter);
+      }
+    }
+    expect(await readFormat(db, 'the-project', 'en')).toMatchObject({ banlist: [], sets: [], changes: [] });
+  } finally {
     await db.$client.end();
   }
 });
