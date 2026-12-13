@@ -1201,7 +1201,7 @@ export default {
       banlist:   'Banlist',
       set:       'Sets',
       no_data:   'No data',
-      save_svg:  'Save SVG',
+      history:   'Ban and restriction history',
       birthday:  'Start date',
       deathdate: 'End date',
 

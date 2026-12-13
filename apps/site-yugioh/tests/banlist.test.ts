@@ -85,3 +85,12 @@ test('date order uses the latest effective date of each active card, earliest fi
   expect(sortBanlist(banlistAt(rows, '2026-08-01'), 'date')).toEqual([changes[1], updated]);
   expect(sortBanlist(banlistAt(rows, '2026-07-15'), 'date')).toEqual(rows.slice(0, 2));
 });
+
+test('tightening and easing are independent of the net change in list size', () => {
+  const days = timeline([
+    ...changes,
+    { ...changes[1], effectiveDate: '2026-08-01', previous: 'banned', status: 'limited' },
+    { ...changes[0], effectiveDate: '2026-08-01', previous: 'score', status: 'score', previousScore: 2, score: 3 },
+  ]);
+  expect(days.map(day => [day.tightened, day.eased])).toEqual([[0, 0], [1, 1], [1, 1]]);
+});

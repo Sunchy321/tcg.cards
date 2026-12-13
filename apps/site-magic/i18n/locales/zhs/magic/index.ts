@@ -784,7 +784,7 @@ export default {
       banlist:   '禁限表',
       set:       '系列',
       no_data:   '无数据',
-      save_svg:  '保存 SVG',
+      history:   '禁限牌数量',
       birthday:  '开始日期',
       deathdate: '结束日期',
 

@@ -45,17 +45,12 @@ export const statusTones = {
 
 export const statusSolidInk = 'light-dark(#fff, #111827)';
 
-// Chart areas distinguish ban subtypes that share the same icon color.
-const statusChartColors = {
-  banned:              '#e64a19',
-  banned_in_bo1:       '#ff7043',
-  banned_as_commander: '#ef5350',
-  banned_as_companion: '#d81b60',
-  restricted:          '#fbc02d',
-  suspended:           '#e64a19',
-  unavailable:         '#9e9e9e',
-  legal:               '#66bb6a',
-  unknown:             '#bdbdbd',
+// Preserve the red family for narrower prohibitions without merging adjacent bands.
+const chartShades: Record<string, number> = {
+  banned_in_bo1:       44,
+  banned_as_commander: 68,
+  banned_as_companion: 52,
+  suspended:           36,
 };
 
 const copyLimitTones = ['red', 'orange', 'yellow', 'green'] as const;
@@ -98,8 +93,19 @@ export function statusColors(status: string, score?: number | null, copyLimit?: 
   };
 }
 
+/** Resolves a named palette ink for both color schemes. */
+export function statusInk(tone: keyof typeof statusPalette) {
+  const { ink, darkInk } = statusPalette[tone];
+  return `light-dark(${ink}, ${darkInk})`;
+}
+
 /** Supplies the same swatch to a legality chart's areas and legend. */
 export function statusChartColor(status: string) {
-  const key = Object.hasOwn(statusChartColors, status) ? status as keyof typeof statusChartColors : 'unknown';
-  return statusChartColors[key];
+  const weight = chartShades[status];
+  const { ink, tint } = statusColors(status);
+  if (!weight) {
+    return ink;
+  }
+
+  return `color-mix(in srgb, ${ink} ${weight}%, ${tint})`;
 }

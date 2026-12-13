@@ -1,4 +1,16 @@
 export default {
+  banHistory: {
+    saveSvg:    'Save SVG',
+    savePng:    'Save PNG',
+    saveFailed: 'Could not save the chart. Please try again.',
+    cards:      'card | cards',
+    change:     '{delta} vs. previous',
+    same:       'Unchanged',
+    tighter:    'Tighter',
+    easier:     'Looser',
+    total:      'Total {count}',
+    first:      'Initial list',
+  },
   settings: {
     $self:                  'Settings',
     account:                'Account',

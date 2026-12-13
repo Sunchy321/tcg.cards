@@ -26,65 +26,12 @@
 
     <!-- Timeline view -->
     <div v-if="showTimeline">
-      <!-- Ban history chart -->
       <UCard class="mb-6">
-        <div class="mb-3">
-          <UButton
-            icon="lucide:save"
-            :label="$t('magic.ui.format.save_svg')"
-            size="sm"
-            variant="outline"
-            @click="downloadSvg"
-          />
-        </div>
-        <div class="overflow-x-auto overflow-y-hidden border border-dashed border-gray-200 dark:border-gray-700 rounded-lg p-3">
-          <svg
-            v-if="chartPoints.length > 0"
-            ref="svgRef"
-            width="100%"
-            :height="chartHeight + 24"
-            :viewBox="`0 0 ${svgWidth} ${chartHeight + 24}`"
-            preserveAspectRatio="xMinYMin meet"
-          >
-            <!-- Axis -->
-            <line :x1="outerPadding" :y1="chartHeight - 1" :x2="outerPadding + chartWidth" :y2="chartHeight - 1" stroke="#999" stroke-width="1" />
-
-            <!-- Area fill -->
-            <template v-for="s in [...banlistStatusOrder].reverse()" :key="'area-' + s">
-              <path
-                v-if="statusAreaPaths[s]"
-                :d="statusAreaPaths[s]"
-                :fill="statusChartColor(s)"
-                fill-opacity="1"
-              />
-            </template>
-
-            <!-- Labels at change points -->
-            <template v-for="p in labelPoints" :key="'lbl-' + p.date">
-              <text
-                :x="outerPadding + p.x"
-                :y="chartHeight - p.labelPixelHeight - 6"
-                text-anchor="middle"
-                class="chart-total"
-              >{{ p.total }}</text>
-            </template>
-
-            <!-- X-axis ticks -->
-            <template v-for="t in xTicks" :key="t.label">
-              <line :x1="outerPadding + t.x" :y1="chartHeight - 1" :x2="outerPadding + t.x" :y2="chartHeight + 6" stroke="#999" stroke-width="1" />
-              <text :x="outerPadding + t.x" :y="chartHeight + 16" text-anchor="middle" class="chart-date">{{ t.label }}</text>
-            </template>
-          </svg>
-          <div v-else class="text-gray-400 text-sm">{{ $t('magic.ui.format.no_data') }}</div>
-        </div>
-
-        <!-- Legend -->
-        <div class="flex flex-wrap gap-3 mt-3">
-          <div v-for="s in banlistStatusOrder" :key="s" class="flex items-center gap-1.5">
-            <span class="w-3 h-3 rounded-sm inline-block" :style="{ background: statusChartColor(s) }" />
-            <span class="text-xs text-gray-500">{{ $t('magic.legality.' + s) }}</span>
-          </div>
-        </div>
+        <BanHistory
+          v-if="history.length" :format-id="String(format)" :cutoff="date" :format="formatName(String(format))"
+          :title="$t('magic.ui.format.history')" :rows="history" :series="series" :end="historyEnd"
+        />
+        <div v-else class="text-muted text-sm">{{ $t('magic.ui.format.no_data') }}</div>
       </UCard>
 
       <!-- Change nodes -->
@@ -239,6 +186,7 @@ import { last } from 'lodash-es';
 
 import type { Format } from '@tcg-cards/model/magic/schema/format';
 import type { Legality } from '@tcg-cards/model/magic/schema/announcement';
+import { banHistory, banlistStatusOrder } from '~/utils/ban-history';
 import { statusChartColor } from '@tcg-cards/ui/app/utils/status-colors';
 
 import { birthday as magicBirthday, formatGroups as magicFormatGroups } from '#model/magic/schema/basic';
@@ -278,18 +226,7 @@ interface TimelineNode {
 
 // ── Static constants ──────────────────────────────────────────────────────────
 
-const banlistStatusOrder: Legality[] = [
-  'banned', 'banned_in_bo1', 'banned_as_commander', 'banned_as_companion',
-  'restricted', 'suspended', 'score',
-];
-
 const banlistSourceOrder = [null, 'ante', 'legendary', 'conspiracy', 'unfinity', 'offensive'];
-
-// Chart layout
-const chartHeight = 150;
-const outerPadding = 16;
-const barPadding = 6;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 // ── Page setup ────────────────────────────────────────────────────────────────
 
@@ -649,224 +586,13 @@ const toNextDate = () => {
 
 // ── Chart ─────────────────────────────────────────────────────────────────────
 
-const parseDateMs = (d: string) => {
-  const s = d.endsWith('*') ? d.slice(0, -1) : d;
-  return new Date(s + 'T00:00:00Z').getTime();
-};
-
-const addMonths = (dateStr: string, months: number) => {
-  const d = new Date(dateStr + 'T00:00:00Z');
-  d.setUTCMonth(d.getUTCMonth() + months);
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-};
-
-const rawDates = computed(() => {
-  const effectiveDate = date.value;
-  const byDate: Record<string, true> = {};
-  for (const c of changes.value) {
-    if (c.type === 'card_change') {
-      if (effectiveDate != null && c.date > effectiveDate) break;
-      byDate[c.date] = true;
-    }
-  }
-  return Object.keys(byDate).sort();
-});
-
-const chartMeta = computed(() => {
-  const dates = rawDates.value;
-  const leftDate = data.value?.birthday ?? magicBirthday ?? dates[0];
-  if (!leftDate) return { minMs: 0, maxMs: 0, width: 0 };
-
-  const todayStr = new Date().toISOString().split('T')[0] ?? '';
-  const lastRecord = dates.length > 0 ? dates[dates.length - 1]! : leftDate;
-  const plusOne = addMonths(lastRecord, 1);
-  const rightDate = plusOne < todayStr ? plusOne : todayStr;
-
-  const minMs = parseDateMs(leftDate);
-  const maxMs = parseDateMs(rightDate);
-  const stepMin = 28;
-  const estimatedWidth = Math.max(dates.length * stepMin + barPadding * 2, 320);
-  return { minMs, maxMs, width: estimatedWidth };
-});
-
-const chartWidth = computed(() => chartMeta.value.width);
-const svgWidth = computed(() => chartWidth.value + outerPadding * 2);
-
-const chartPoints = computed(() => {
-  const byDate: Record<string, Record<Legality, number>> = {};
-  const active: Record<string, Legality | undefined> = {};
-
-  for (const c of changes.value) {
-    if (c.type === 'card_change') {
-      if (date.value != null && c.date > date.value) break;
-      const currDate = c.date;
-      if (c.status === 'legal' || c.status === 'unavailable') {
-        active[c.cardId!] = undefined;
-      } else {
-        active[c.cardId!] = c.status as Legality;
-      }
-      const bucket = byDate[currDate]
-        ?? (byDate[currDate] = Object.fromEntries(banlistStatusOrder.map(s => [s, 0])) as Record<Legality, number>);
-      for (const st of banlistStatusOrder) bucket[st] = 0;
-      for (const s of Object.values(active)) {
-        if (s != null && banlistStatusOrder.includes(s)) bucket[s] = (bucket[s] ?? 0) + 1;
-      }
-    }
-  }
-
-  const dates = rawDates.value;
-  const maxTotal = dates.reduce((m, d) => {
-    const b = byDate[d] ?? {} as Record<Legality, number>;
-    const total = banlistStatusOrder.reduce((acc, s) => acc + (b[s] ?? 0), 0);
-    return Math.max(m, total);
-  }, 0);
-
-  const maxBarHeight = 120;
-  const { minMs, maxMs } = chartMeta.value;
-  const spanMs = Math.max(1, maxMs - minMs);
-  const innerWidth = chartWidth.value;
-
-  return dates.map(d => {
-    const b = byDate[d] ?? {} as Record<Legality, number>;
-    const total = banlistStatusOrder.reduce((acc, s) => acc + (b[s] ?? 0), 0);
-    let acc = 0;
-    const segments = [...banlistStatusOrder].reverse().map(s => {
-      const cnt = b[s] ?? 0;
-      const h = maxTotal > 0 ? (maxBarHeight * cnt) / maxTotal : 0;
-      const seg = { status: s, h, y: acc + h };
-      acc += h;
-      return seg;
-    });
-    const pixelHeight = segments[segments.length - 1]?.y ?? 0;
-    const ratio = spanMs > 0 ? (parseDateMs(d) - minMs) / spanMs : 0;
-    const x = Math.round(ratio * innerWidth);
-    return { date: d, segments, total, pixelHeight, x };
-  });
-});
-
-const statusAreaPaths = computed<Record<Legality, string>>(() => {
-  const paths: Partial<Record<Legality, string>> = {};
-  const pts = chartPoints.value;
-  if (pts.length === 0) return {} as Record<Legality, string>;
-  const innerWidth = chartWidth.value;
-  const startX = outerPadding;
-  const endX = startX + innerWidth;
-
-  for (const s of [...banlistStatusOrder].reverse()) {
-    const xArr: number[] = [];
-    const topArr: number[] = [];
-    const botArr: number[] = [];
-    let hasArea = false;
-
-    for (const p of pts) {
-      const seg = p.segments.find(ss => ss.status === s);
-      const h = seg?.h ?? 0;
-      const yTop = seg ? (chartHeight - seg.y - 1) : (chartHeight - 1);
-      const yBot = seg ? (chartHeight - (seg.y - seg.h) - 1) : (chartHeight - 1);
-      xArr.push(startX + p.x);
-      topArr.push(yTop);
-      botArr.push(yBot);
-      if (h > 0) hasArea = true;
-    }
-
-    if (!hasArea) {
-      paths[s] = '';
-      continue;
-    }
-
-    const n = xArr.length;
-    const parts: string[] = [`M ${xArr[0]} ${topArr[0]}`];
-    for (let i = 0; i < n; i++) {
-      const nextX = i < n - 1 ? xArr[i + 1]! : endX;
-      parts.push(`H ${nextX}`);
-      if (i < n - 1) parts.push(`V ${topArr[i + 1]}`);
-    }
-    parts.push(`V ${botArr[n - 1]}`);
-    parts.push(`H ${xArr[n - 1]}`);
-    for (let i = n - 1; i >= 1; i--) {
-      parts.push(`V ${botArr[i - 1]}`);
-      parts.push(`H ${xArr[i - 1]}`);
-    }
-    parts.push(`V ${topArr[0]}`, 'Z');
-    paths[s] = parts.join(' ');
-  }
-  return paths as Record<Legality, string>;
-});
-
-const xTicks = computed(() => {
-  const { minMs, maxMs } = chartMeta.value;
-  const width = chartWidth.value;
-  if (rawDates.value.length === 0 || maxMs <= minMs || width <= 0) return [];
-
-  const spanMs = maxMs - minMs;
-  const maxLabels = 12;
-  return Array.from({ length: maxLabels + 1 }, (_, i) => {
-    const ratio = i / maxLabels;
-    const tMs = minMs + Math.round(spanMs * ratio);
-    const x = Math.round(ratio * width);
-    const d = new Date(tMs);
-    const label = spanMs / MS_PER_DAY > 24
-      ? `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
-      : `${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
-    return { x, label };
-  });
-});
-
-const labelPoints = computed(() => {
-  const pts = chartPoints.value;
-  return pts.reduce<{ date: string, x: number, total: number, labelPixelHeight: number }[]>((acc, p, i) => {
-    if (i === 0 || p.total !== pts[i - 1]!.total) {
-      const prevH = i > 0 ? pts[i - 1]!.pixelHeight : p.pixelHeight;
-      const labelPixelHeight = Math.max(prevH, p.pixelHeight);
-      acc.push({ date: p.date, x: p.x, total: p.total, labelPixelHeight });
-    }
-    return acc;
-  }, []);
-});
-
-// ── SVG download ─────────────────────────────────────────────────────────────
-
-const svgRef = ref<SVGSVGElement | null>(null);
-
-const downloadSvg = () => {
-  const svg = svgRef.value;
-  if (!svg) return;
-  const clone = svg.cloneNode(true) as SVGSVGElement;
-  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-  clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
-
-  const css = `
-.chart-date { font-size: 10px; fill: #808080; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-.chart-total { font-size: 11px; fill: #333; font-weight: 600; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-`;
-  const styleEl = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-  styleEl.setAttribute('type', 'text/css');
-  styleEl.appendChild(document.createTextNode(css));
-  clone.insertBefore(styleEl, clone.firstChild);
-
-  const source = new XMLSerializer().serializeToString(clone);
-  const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `ban-history-${format.value}-${date.value ?? 'latest'}.svg`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-};
+const historyEnd = computed(() => date.value && date.value < dateTo.value ? date.value : dateTo.value);
+const history = computed(() => banHistory(changes.value, historyEnd.value));
+const series = computed(() => banlistStatusOrder
+  .filter(id => history.value.some(row => row.counts[id]))
+  .map(id => ({
+    id,
+    label: i18n.t('magic.legality.' + id),
+    color: statusChartColor(id),
+  })));
 </script>
-
-<style scoped>
-.chart-date {
-  font-size: 10px;
-  fill: #808080;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.chart-total {
-  font-size: 11px;
-  fill: #333;
-  font-weight: 600;
-}
-</style>

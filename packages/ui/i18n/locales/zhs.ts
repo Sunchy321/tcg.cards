@@ -1,4 +1,16 @@
 export default {
+  banHistory: {
+    saveSvg:    '保存 SVG',
+    savePng:    '保存 PNG',
+    saveFailed: '图表保存失败，请重试。',
+    cards:      '张',
+    change:     '较上期 {delta}',
+    same:       '较上期持平',
+    tighter:    '收紧',
+    easier:     '放宽',
+    total:      '共 {count} 张',
+    first:      '首期',
+  },
   settings: {
     $self:                  '设置',
     account:                '账户',

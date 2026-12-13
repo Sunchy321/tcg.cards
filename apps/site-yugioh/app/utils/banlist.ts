@@ -61,8 +61,18 @@ export function timeline<T extends RestrictionChange>(changes: readonly T[]) {
   const counts = { banned: 0, limited: 0, semi_limited: 0, score: 0 };
   const days = Map.groupBy(changes, change => change.effectiveDate);
 
-  return Array.from(days, ([date, entries]) => {
+  return Array.from(days, ([date, entries], index) => {
+    let tightened = 0;
+    let eased = 0;
     for (const { previous, status, score, previousScore } of entries) {
+      // The first published list is the baseline, not a batch of new restrictions.
+      if (index > 0) {
+        const before = severity(previous, previousScore);
+        const after = severity(status, score);
+        tightened += Number(after > before);
+        eased += Number(after < before);
+      }
+
       if (previous !== 'legal' && (previous !== 'score' || previousScore)) {
         counts[previous]--;
       }
@@ -71,6 +81,15 @@ export function timeline<T extends RestrictionChange>(changes: readonly T[]) {
       }
     }
 
-    return { date, changes: entries, counts: { ...counts } };
+    return { date, changes: entries, tightened, eased, counts: { ...counts } };
   });
+}
+
+/** Ranks copy limits and places positive points between unrestricted and banned. */
+function severity(status: RestrictionChange['status'], score = 0) {
+  if (status === 'score') {
+    return score;
+  }
+
+  return { legal: 0, semi_limited: 1, limited: 2, banned: Infinity }[status];
 }

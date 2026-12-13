@@ -57,28 +57,12 @@
 
     <template v-else>
       <UCard>
-        <h2 class="mb-4 text-lg font-semibold">{{ trinity ? '禁卡与有积分的卡牌数量' : points ? '有积分的卡牌数量' : '禁限卡数量' }}</h2>
-        <p v-if="!days.length" class="text-sm text-muted">暂无变更记录</p>
-        <div v-else class="overflow-x-auto">
-          <div class="flex min-w-max gap-3 border-b border-default">
-            <div v-for="day in days" :key="day.date" class="flex h-48 flex-1 flex-col justify-end text-center text-xs">
-              <span class="mb-1 tabular-nums">{{ day.total }}</span>
-              <div
-                v-for="status in statuses" :key="status"
-                class="mx-auto w-12"
-                :style="{ height: (day.counts[status] / peak * 80) + '%', backgroundColor: colors[status] }"
-                :title="labels[status] + ' ' + day.counts[status]"
-              />
-              <time class="mt-2 font-mono" :datetime="day.date">{{ day.date }}</time>
-            </div>
-          </div>
-        </div>
-        <div v-if="days.length" class="mt-3 flex gap-4 text-xs">
-          <span v-for="status in statuses" :key="status" class="flex items-center gap-1">
-            <span class="size-3 rounded-sm" :style="{ backgroundColor: colors[status] }" />
-            {{ labels[status] }}
-          </span>
-        </div>
+        <BanHistory
+          v-if="days.length" :format-id="format" :format="data?.name ?? format"
+          :title="trinity ? '禁卡与有积分的卡牌数量' : points ? '有积分的卡牌数量' : '禁限卡数量'"
+          :rows="days" :series="series" :end="data?.deathdate ?? today"
+        />
+        <p v-else class="text-sm text-muted">暂无变更记录</p>
       </UCard>
       <UCard v-for="day in days.toReversed()" :key="day.date">
         <h2 class="font-mono text-lg font-semibold">{{ day.date }}</h2>
@@ -96,7 +80,7 @@
 <script setup lang="ts">
 import { isGenesys, restrictionLabels } from '@tcg-cards/model/yugioh/schema/announcement';
 import { formatDate } from '@tcg-cards/model/yugioh/schema/format';
-import { statusPalette } from '@tcg-cards/ui/app/utils/status-colors';
+import { statusInk } from '@tcg-cards/ui/app/utils/status-colors';
 import { communityGuides } from '~/utils/community-formats';
 import { banlistAt, sortBanlist, timeline } from '~/utils/banlist';
 
@@ -165,11 +149,13 @@ const statuses = computed(() => trinity.value
   ? ['banned', 'score'] as const
   : points.value ? ['score'] as const : ['banned', 'limited', 'semi_limited'] as const);
 const colors = {
-  score: statusPalette.blue.ink,
-  banned: statusPalette.red.ink,
-  limited: statusPalette.orange.ink,
-  semi_limited: statusPalette.yellow.ink,
+  score: statusInk('blue'),
+  banned: statusInk('red'),
+  limited: statusInk('orange'),
+  semi_limited: statusInk('yellow'),
 };
+
+const series = computed(() => statuses.value.map(id => ({ id, label: labels[id], color: colors[id] })));
 
 const order = computed(() => route.query.order === 'date' ? 'date' : 'name');
 
@@ -191,10 +177,8 @@ const entries = computed(() => sortBanlist(activeEntries.value, order.value));
 
 const days = computed(() => timeline(data.value?.changes ?? []).map(day => ({
   ...day,
-  total: statuses.value.reduce((sum, status) => sum + day.counts[status], 0),
   groups: Map.groupBy(day.changes, change => change.announcementId),
 })));
-const peak = computed(() => Math.max(1, ...days.value.map(day => day.total)));
 const previous = computed(() => days.value.findLast(day => day.date < selected.value)?.date);
 const next = computed(() => days.value.find(day => day.date > selected.value && day.date <= today.value)?.date);
 </script>
