@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { banlistAt, timeline } from '../app/utils/banlist';
+import { banlistAt, sortBanlist, timeline } from '../app/utils/banlist';
 
 const changes = [
   { cardId: '1', effectiveDate: '2026-07-01', previous: 'legal', status: 'limited', announcementId: 'a' },
@@ -55,4 +55,33 @@ test('a Trinity card switching categories contributes to just one daily total', 
   ] as const;
   expect(timeline(rows).map(day => [day.counts.banned, day.counts.score])).toEqual([[0, 1], [1, 0], [0, 1]]);
   expect(banlistAt(rows, '2026-02-01')).toEqual([rows[1]]);
+});
+
+test('default order groups restrictions and compares card IDs numerically', () => {
+  const rows = [
+    { ...changes[0], cardId: '10' },
+    { ...changes[0], cardId: '3', status: 'semi_limited' },
+    { ...changes[0], cardId: '2' },
+    { ...changes[1], cardId: '20' },
+  ] as const;
+  expect(sortBanlist(rows, 'name').map(row => row.cardId)).toEqual(['20', '2', '10', '3']);
+  expect(rows[0].cardId).toBe('10');
+});
+
+test('bans precede descending scores and equal scores use numeric IDs', () => {
+  const point = { ...changes[0], status: 'score', score: 0.5 } as const;
+  const rows = [
+    { ...point, cardId: '11' },
+    { ...point, cardId: '3' },
+    { ...point, cardId: '4', score: 2 },
+    changes[1],
+  ];
+  expect(sortBanlist(rows, 'name').map(row => row.cardId)).toEqual(['2', '4', '3', '11']);
+});
+
+test('date order uses the latest effective date of each active card, earliest first', () => {
+  const updated = { ...changes[0], effectiveDate: '2026-08-01', previous: 'limited', status: 'banned' } as const;
+  const rows = [changes[0], changes[1], updated];
+  expect(sortBanlist(banlistAt(rows, '2026-08-01'), 'date')).toEqual([changes[1], updated]);
+  expect(sortBanlist(banlistAt(rows, '2026-07-15'), 'date')).toEqual(rows.slice(0, 2));
 });

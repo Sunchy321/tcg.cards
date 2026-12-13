@@ -1,13 +1,15 @@
 export const statusPalette = {
-  red:         { ink: '#AD3043', darkInk: '#FF9AA8', tint: '#FBE8EC', darkTint: '#423541' },
-  amber:       { ink: '#895304', darkInk: '#F1C777', tint: '#FEF1D7', darkTint: '#403D38' },
-  green:       { ink: '#008539', darkInk: '#78DEB0', tint: '#E1F5EC', darkTint: '#2A4142' },
-  blue:        { ink: '#215FA9', darkInk: '#94C6FF', tint: '#E7F0FD', darkTint: '#2F3D50' },
-  violet:      { ink: '#6845AD', darkInk: '#CCB5FF', tint: '#F0E9FC', darkTint: '#393A50' },
-  chartreuse:  { ink: '#536900', darkInk: '#DBF75B', tint: '#F0F6D5', darkTint: '#343C21' },
-  gray:        { ink: '#536176', darkInk: '#BEC9D9', tint: '#EAEFF5', darkTint: '#373E4A' },
-  lakeBlue:    { ink: '#00718A', darkInk: '#70D9F2', tint: '#E4F4F8', darkTint: '#293F4E' },
-  neutralGray: { ink: '#59585E', darkInk: '#B9B8BF', tint: '#EFEFF1', darkTint: '#363B45' },
+  red:         { ink: '#AD3043', darkInk: '#FF9AA8', tint: '#FBE8EC', darkTint: '#632F3E' },
+  orange:      { ink: '#A34409', darkInk: '#FFAD74', tint: '#FFEBDD', darkTint: '#653C24' },
+  amber:       { ink: '#895304', darkInk: '#F1C777', tint: '#FEF1D7', darkTint: '#60451C' },
+  yellow:      { ink: '#756200', darkInk: '#FFEA66', tint: '#FFF9C9', darkTint: '#594F19' },
+  green:       { ink: '#008539', darkInk: '#78DEB0', tint: '#E1F5EC', darkTint: '#205349' },
+  blue:        { ink: '#215FA9', darkInk: '#94C6FF', tint: '#E7F0FD', darkTint: '#244975' },
+  violet:      { ink: '#6845AD', darkInk: '#CCB5FF', tint: '#F0E9FC', darkTint: '#503875' },
+  chartreuse:  { ink: '#536900', darkInk: '#DBF75B', tint: '#F0F6D5', darkTint: '#414F1C' },
+  gray:        { ink: '#536176', darkInk: '#BEC9D9', tint: '#EAEFF5', darkTint: '#3D4A5E' },
+  lakeBlue:    { ink: '#00718A', darkInk: '#70D9F2', tint: '#E4F4F8', darkTint: '#195068' },
+  neutralGray: { ink: '#59585E', darkInk: '#B9B8BF', tint: '#EFEFF1', darkTint: '#464650' },
 } as const;
 
 export const statusTones = {
@@ -56,7 +58,8 @@ const statusChartColors = {
   unknown:             '#bdbdbd',
 };
 
-const copyLimitTones = ['red', 'amber', 'amber', 'green'] as const;
+const copyLimitTones = ['red', 'orange', 'yellow', 'green'] as const;
+
 const scoreStops = [
   { points: 1, tone: 'green' },
   { points: 5, tone: 'amber' },

@@ -37,21 +37,19 @@
       <UCard class="mb-4">
         <h2 class="mb-4 text-lg font-semibold">{{ $t('hearthstone.formatPage.banlist') }}</h2>
         <div v-if="banlist.length > 0" class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          <div
+          <StatusEntry
             v-for="entry in banlist"
             :key="`${entry.cardId}:${entry.status}`"
-            class="flex min-w-0 items-center gap-2 rounded-lg px-2 py-1 text-gray-900 scheme-light dark:text-gray-100 dark:scheme-dark"
-            :style="{ backgroundColor: statusColors(entry.status, entry.score).tint }"
+            :status="entry.status"
+            :score="entry.score"
+            :status-label="statusLabel(entry.status, entry.score)"
+            :date="entry.date"
           >
-            <UTooltip :text="statusLabel(entry.status, entry.score)">
-              <StatusIcon :status="entry.status" :score="entry.score" :label="statusLabel(entry.status, entry.score)" />
-            </UTooltip>
             <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
               <CardAvatar :card-id="entry.cardId" type="card_change" class="break-all underline" />
               <span v-if="entry.group" class="text-xs text-gray-500 dark:text-gray-400">{{ groupLabel(entry.group) }}</span>
             </div>
-            <span v-if="entry.date" class="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400">{{ entry.date }}</span>
-          </div>
+          </StatusEntry>
         </div>
         <p v-else class="text-sm text-gray-500">{{ $t('hearthstone.formatPage.emptyBanlist') }}</p>
       </UCard>
@@ -68,7 +66,6 @@
 
 <script setup lang="ts">
 import { formats } from '#model/hearthstone/schema/basic';
-import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
 
 definePageMeta({
   layout:     'main',

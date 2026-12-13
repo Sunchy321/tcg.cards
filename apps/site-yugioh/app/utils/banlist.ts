@@ -1,5 +1,14 @@
 import { restrictionLabels, type RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 
+// Shared status icons use the same identifiers as the other games.
+export const restrictionIcons = {
+  banned: 'banned',
+  limited: 'restricted',
+  semi_limited: 'semi-restricted',
+  legal: 'legal',
+  score: 'score',
+};
+
 // A prior state describes legality, while a change to legal announces a release.
 const previousLabels = { ...restrictionLabels, legal: '无限制' };
 
@@ -27,6 +36,24 @@ export function banlistAt<T extends RestrictionChange>(changes: readonly T[], da
   }
 
   return [...active.values()];
+}
+
+const statusOrder = { banned: 0, limited: 1, semi_limited: 2, score: 3, legal: 4 };
+
+/** Fields common to fixed lists and snapshots reconstructed from announcements. */
+type SortableEntry = Pick<RestrictionChange, 'status' | 'score' | 'effectiveDate' | 'cardId'>;
+
+/** Orders the displayed snapshot without changing the replay order of the source. */
+export function sortBanlist<T extends readonly SortableEntry[]>(entries: T, order: 'name' | 'date'): T[number][] {
+  return entries.toSorted((a, b) => {
+    if (order === 'date') {
+      return a.effectiveDate.localeCompare(b.effectiveDate);
+    }
+
+    return statusOrder[a.status] - statusOrder[b.status]
+      || (b.score ?? 0) - (a.score ?? 0)
+      || Number(a.cardId) - Number(b.cardId);
+  });
 }
 
 /** Tracks the end-of-day totals without retaining a full card list per date. */

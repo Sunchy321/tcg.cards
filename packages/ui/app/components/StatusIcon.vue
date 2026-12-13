@@ -1,7 +1,6 @@
 <template>
   <span
-    class="status-icon inline-flex shrink-0 items-center justify-center scheme-light dark:scheme-dark"
-    :class="numberText.length > 2 ? 'size-[1.18rem]' : 'size-4'"
+    class="status-icon inline-flex size-5 shrink-0 items-center justify-center scheme-light dark:scheme-dark"
     :data-appearance="appearance"
     :style="iconStyle"
     :role="label ? 'img' : undefined"
@@ -20,7 +19,7 @@
 
 <script setup lang="ts">
 import { statusColors, statusSolidInk, statusTones } from '../utils/status-colors';
-import { statusDigitLayout, statusDigitStroke, yugiohCopyLimits } from '../utils/status-digits';
+import { statusDigitLayout, statusDigitStroke, statusCopyLimit } from '../utils/status-digits';
 
 // Select one appearance for every status icon in the application.
 const appearance: 'outline' | 'solid' | 'tinted' = 'outline';
@@ -37,7 +36,7 @@ const icon = computed(() => {
   return `i:status-${name}`;
 });
 
-const copyLimit = computed(() => props.game === 'yugioh' ? yugiohCopyLimits.get(props.status) : undefined);
+const copyLimit = computed(() => statusCopyLimit(props.game, props.status));
 
 const numberText = computed(() => {
   if (copyLimit.value !== undefined) {

@@ -138,30 +138,48 @@
               </div>
             </div>
           </UCard>
+
+          <UCard v-if="card.history.length" class="mt-4 overflow-hidden" :ui="{ body: 'p-3 sm:p-4 sm:py-3' }">
+            <div class="-mx-3 mb-2 border-b border-default px-3 pb-2 sm:-mx-4 sm:px-4">
+              <h2 class="flex items-center gap-2 text-base font-semibold">
+                <UIcon name="lucide:list-plus" class="size-5 shrink-0" aria-hidden="true" />
+                {{ t('yugioh.detail.changeHistory') }}
+              </h2>
+            </div>
+            <ul class="grid grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2.5 gap-y-1 text-base/5">
+              <li
+                v-for="change in card.history"
+                :key="change.formatId + change.announcementId + change.effectiveDate"
+                class="col-span-3 grid grid-cols-subgrid items-center"
+              >
+                <UTooltip :text="changeLabel(change)">
+                  <span class="inline-flex items-center gap-1" role="img" :aria-label="changeLabel(change)">
+                    <StatusIcon game="yugioh" :status="restrictionIcons[change.previous]" :score="change.previousScore" />
+                    <UIcon name="lucide:arrow-right" class="size-3.5 text-muted" aria-hidden="true" />
+                    <StatusIcon game="yugioh" :status="restrictionIcons[change.status]" :score="change.score" />
+                  </span>
+                </UTooltip>
+                <NuxtLink :to="'/format/' + change.formatId" class="min-w-0 text-muted wrap-anywhere hover:underline">
+                  {{ change.formatName }}
+                </NuxtLink>
+                <UTooltip :text="change.title" :ui="{ content: 'h-auto max-w-xs py-1', text: 'whitespace-normal' }">
+                  <NuxtLink
+                    :to="'/announcement/' + change.announcementId"
+                    target="_blank"
+                    rel="noopener"
+                    :aria-label="change.effectiveDate + ' · ' + change.title"
+                    class="inline-flex rounded-sm focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    <UBadge size="sm" color="neutral" variant="subtle" class="whitespace-nowrap tabular-nums hover:ring-1 hover:ring-current">
+                      <time :datetime="change.effectiveDate">{{ change.effectiveDate }}</time>
+                    </UBadge>
+                  </NuxtLink>
+                </UTooltip>
+              </li>
+            </ul>
+          </UCard>
         </div>
       </aside>
-
-      <UCard v-if="card.history.length" class="lg:col-span-12">
-        <h2 class="mb-3 text-lg font-semibold">禁限与积分变更</h2>
-        <ul class="divide-y divide-default">
-          <li
-            v-for="change in card.history"
-            :key="change.formatId + change.announcementId + change.effectiveDate"
-            class="flex flex-wrap items-center gap-x-5 gap-y-2 py-3 text-sm"
-          >
-            <time class="font-mono" :datetime="change.effectiveDate">{{ change.effectiveDate }}</time>
-            <NuxtLink :to="'/format/' + change.formatId" class="hover:underline">{{ change.formatName }}</NuxtLink>
-            <span>
-              {{ valueLabel(change.previous, change.previousScore, true) }}
-              →
-              {{ valueLabel(change.status, change.score) }}
-            </span>
-            <NuxtLink :to="'/announcement/' + change.announcementId" class="text-primary hover:underline wrap-anywhere">
-              {{ change.title }}
-            </NuxtLink>
-          </li>
-        </ul>
-      </UCard>
     </div>
 
     <PlaceholderPage
@@ -180,9 +198,16 @@
 </template>
 
 <script setup lang="ts">
-import { valueLabel } from '~/utils/banlist';
+import { restrictionIcons, valueLabel } from '~/utils/banlist';
+import type { RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 import type { YugiohConfig, YugiohLocale } from '@tcg-cards/model/user-config';
 import { yugiohDefaultSourceOrders, yugiohLocale } from '@tcg-cards/model/user-config';
+
+/** Describes both icons as one transition for tooltips and screen readers. */
+function changeLabel(change: RestrictionChange) {
+  const previous = valueLabel(change.previous, change.previousScore, true);
+  return previous + ' → ' + valueLabel(change.status, change.score);
+}
 
 const randomAction = getYugiohRandomAction();
 

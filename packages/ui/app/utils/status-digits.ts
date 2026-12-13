@@ -22,11 +22,16 @@ const yugiohCopyLimits: ReadonlyMap<string, 0 | 1 | 2 | 3> = new Map([
 ]);
 export { yugiohCopyLimits };
 
+/** Keeps status icons and entry backgrounds on the same copy limit. */
+export function statusCopyLimit(game: string | undefined, status: string) {
+  return game === 'yugioh' ? yugiohCopyLimits.get(status) : undefined;
+}
+
 /** Centers fixed numeral outlines inside a 24-unit status circle. */
 export function statusDigitLayout(value: string) {
   const advance = 7;
   const width = Math.max(0, value.length * advance - 1);
-  const scaleX = Math.min(1, 15 / Math.max(width, 1));
+  const scaleX = value.length === 1 ? 1.4 : Math.min(1, 15 / Math.max(width, 1));
   const scaleY = Math.max(0.75, scaleX);
   return {
     transform: `translate(${12 - width * scaleX / 2} ${12 - 4 * scaleY}) scale(${scaleX} ${scaleY})`,

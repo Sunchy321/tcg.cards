@@ -1,36 +1,53 @@
 <template>
   <ul class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-    <li
-      v-for="item in items"
-      :key="item.cardId + item.effectiveDate"
-      class="flex min-w-0 items-center gap-2 rounded-xl px-3 py-3 text-sm text-gray-900 ring-1 ring-gray-200/50 ring-inset scheme-light dark:text-gray-100 dark:ring-gray-800/60 dark:scheme-dark"
-      :style="item.status === 'score' ? undefined : { backgroundColor: colors(item.status).tint }"
-    >
-      <StatusIcon v-if="item.status !== 'score'" game="yugioh" :status="statuses[item.status]" :label="restrictionLabels[item.status]" />
-      <div class="min-w-0 flex-1">
-        <NuxtLink :to="'/cards/' + item.cardId" class="leading-6 font-medium wrap-anywhere hover:underline">
-          {{ item.name }}
-        </NuxtLink>
-        <div class="flex items-center gap-1 text-xs">
-          <template v-if="item.previous">
-            {{ valueLabel(item.previous, item.previousScore, true) }}
-            <UIcon name="lucide:arrow-right" />
-          </template>
-          {{ valueLabel(item.status, item.score) }}
+    <li v-for="item in items" :key="item.cardId + item.effectiveDate" class="min-w-0">
+      <StatusEntry
+        game="yugioh"
+        class="h-full"
+        :style="!announcement && item.previous ? transitionStyle(item.previous, item.previousScore) : undefined"
+        :status="restrictionIcons[item.status]"
+        :score="item.score"
+        :status-label="valueLabel(item.status, item.score)"
+        :date="item.effectiveDate"
+        :announcement="announcement"
+      >
+        <div class="min-w-0 flex-1">
+          <NuxtLink :to="'/cards/' + item.cardId" class="leading-6 font-medium wrap-anywhere hover:underline">
+            {{ item.name }}
+          </NuxtLink>
+          <div v-if="announcement" class="flex items-center gap-1 text-xs">
+            <template v-if="item.previous">
+              {{ valueLabel(item.previous, item.previousScore, true) }}
+              <UIcon name="lucide:arrow-right" />
+            </template>
+            {{ valueLabel(item.status, item.score) }}
+          </div>
         </div>
-      </div>
-      <time :datetime="item.effectiveDate" class="shrink-0 font-mono text-xs text-gray-500 dark:text-gray-400">
-        {{ item.effectiveDate }}
-      </time>
+        <UTooltip
+          v-if="!announcement && item.previous"
+          :text="'原为' + valueLabel(item.previous, item.previousScore, true)"
+        >
+          <span class="inline-flex shrink-0 items-center text-xs text-muted dark:text-gray-300">
+            <span aria-hidden="true" class="mr-1">（原</span>
+            <StatusIcon
+              game="yugioh"
+              :status="restrictionIcons[item.previous]"
+              :score="item.previousScore"
+              :label="'原为' + valueLabel(item.previous, item.previousScore, true)"
+            />
+            <span aria-hidden="true">）</span>
+          </span>
+        </UTooltip>
+      </StatusEntry>
     </li>
   </ul>
 </template>
 
 <script setup lang="ts">
-import { valueLabel } from '~/utils/banlist';
-import { restrictionLabels, type RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
+import { restrictionIcons, valueLabel } from '~/utils/banlist';
+import type { RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
-import { yugiohCopyLimits } from '@tcg-cards/ui/app/utils/status-digits';
+import { statusCopyLimit } from '@tcg-cards/ui/app/utils/status-digits';
 
 /** Authored list entries have no previous restriction until replay. */
 type Entry = Omit<RestrictionChange, 'previous'> & {
@@ -38,19 +55,15 @@ type Entry = Omit<RestrictionChange, 'previous'> & {
   name: string;
 };
 
-defineProps<{ items: Entry[] }>();
+defineProps<{
+  items:         Entry[];
+  announcement?: boolean;
+}>();
 
-// Shared status icons use the same identifiers as the other games.
-const statuses = {
-  banned: 'banned',
-  limited: 'restricted',
-  semi_limited: 'semi-restricted',
-  legal: 'legal',
-};
-
-/** Matches the row tint to the number of copies permitted in a deck. */
-function colors(status: keyof typeof statuses) {
-  const key = statuses[status];
-  return statusColors(key, null, yugiohCopyLimits.get(key));
+/** Fade the previous tint over the current background supplied by StatusEntry. */
+function transitionStyle(previous: RestrictionChange['previous'], score?: number) {
+  const status = restrictionIcons[previous];
+  const { tint } = statusColors(status, score, statusCopyLimit('yugioh', status));
+  return { backgroundImage: `linear-gradient(to right, transparent 60%, ${tint})` };
 }
 </script>

@@ -4,7 +4,7 @@ export default defineAppConfig({
   ui: {
     colors: {
       primary: 'yugioh',
-      neutral: 'stone',
+      neutral: 'slate',
     },
   },
 

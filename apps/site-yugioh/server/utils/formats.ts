@@ -53,7 +53,7 @@ export async function readFormat(db: Db, formatId: string, locale: YugiohLocale)
   };
 }
 
-/** Lists published changes newest first with links to their own formats. */
+/** Keeps effective-date order, including publication order for same-day changes. */
 export async function readCardHistory(db: Db, cardId: string, locale: YugiohLocale) {
   const changes = await readChanges(db, cardId);
   if (!changes.length) {
@@ -61,7 +61,7 @@ export async function readCardHistory(db: Db, cardId: string, locale: YugiohLoca
   }
 
   const names = await formatNames(db, locale);
-  return changes.reverse().map(change => ({
+  return changes.map(change => ({
     ...change,
     formatName: names.get(change.formatId) ?? change.formatId,
   }));

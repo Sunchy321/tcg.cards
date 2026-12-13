@@ -103,28 +103,30 @@
         </div>
 
         <div v-if="n.sets.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 mb-3">
-          <EntryWithStatus
+          <StatusEntry
             v-for="{ setId: id, status } in n.sets"
             :key="id"
             :status="status"
+            :status-label="statusLabel(status)"
             :date="n.date"
           >
             <SetAvatar :set-id="id" />
-          </EntryWithStatus>
+          </StatusEntry>
         </div>
 
         <div v-if="n.banlist.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-          <EntryWithStatus
+          <StatusEntry
             v-for="{ cardId: id, status, score, group, copiedFrom } in n.banlist"
             :key="`${id}-${status}`"
             :status="status"
+            :status-label="statusLabel(status, score)"
             :score="score"
             :date="n.date"
           >
             <CardAvatar :id="id" />
             <span v-if="group != null" class="text-xs text-gray-500 dark:text-gray-400 font-variant-small-caps">{{ groupShort(group) }}</span>
             <span v-if="copiedFrom" class="text-xs text-gray-500 dark:text-gray-400">{{ $t('magic.announcement.copiedFrom', { format: formatNames(copiedFrom) }) }}</span>
-          </EntryWithStatus>
+          </StatusEntry>
         </div>
       </UCard>
     </div>
@@ -167,19 +169,20 @@
             :key="item._type === 'item' ? `${item.cardId}-${item.status}` : `group-${item.group}`"
           >
             <!-- Individual card entry -->
-            <EntryWithStatus
+            <StatusEntry
               v-if="item._type === 'item'"
               :status="item.status"
+              :status-label="statusLabel(item.status, item.score)"
               :score="item.score"
               :date="item.date"
               :date-link="`/announcement/${item.announcementId}`"
             >
               <CardAvatar :id="item.cardId" />
               <span v-if="item.group != null" class="text-xs text-gray-500 dark:text-gray-400 font-variant-small-caps">{{ groupShort(item.group) }}</span>
-            </EntryWithStatus>
+            </StatusEntry>
 
             <!-- Collapsed group entry -->
-            <EntryWithStatus v-else :status="item.status" :date="item.date">
+            <StatusEntry v-else :status="item.status" :status-label="statusLabel(item.status)" :date="item.date">
               <span class="text-sm font-semibold font-variant-small-caps">{{ groupName(item.group) }}</span>
               <UBadge :label="String(item.count)" size="sm" variant="subtle" />
               <template #actions>
@@ -191,7 +194,7 @@
                   @click="selectedGroup = item.group"
                 />
               </template>
-            </EntryWithStatus>
+            </StatusEntry>
           </template>
         </div>
       </UCard>
@@ -214,16 +217,17 @@
     >
       <template #body>
         <div class="flex flex-col gap-2">
-          <EntryWithStatus
+          <StatusEntry
             v-for="card in selectedGroupItems"
             :key="card.cardId"
             :status="card.status"
+            :status-label="statusLabel(card.status, card.score)"
             :score="card.score"
             :date="card.date"
             :date-link="`/announcement/${card.announcementId}`"
           >
             <CardAvatar :id="card.cardId" />
-          </EntryWithStatus>
+          </StatusEntry>
         </div>
       </template>
     </UModal>
@@ -305,6 +309,7 @@ const { $orpc } = useNuxtApp();
 const route = useRoute('format-id');
 const router = useRouter();
 const i18n = useI18n();
+const statusLabel = useStatusLabel();
 const { setParams } = useParams();
 
 // ── Route params / query ──────────────────────────────────────────────────────

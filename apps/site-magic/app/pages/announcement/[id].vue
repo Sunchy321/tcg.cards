@@ -56,13 +56,14 @@
           <div v-for="typeGroup in section.types" :key="section.key + typeGroup.type" class="mt-5 first:mt-0">
             <h3 class="mb-3 text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400">{{ typeGroup.typeLabel }}</h3>
             <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              <EntryWithStatus
+              <StatusEntry
                 v-for="row in collapseGroups(typeGroup.rows)"
                 :key="row.key"
-                :status="typeGroup.type === 'format_birth' || typeGroup.type === 'format_death' ? typeGroup.type : row.status"
+                :status="entryStatus(typeGroup.type, row.status)"
+                :status-label="statusLabel(entryStatus(typeGroup.type, row.status), row.score)"
                 :score="row.score"
                 :date="row.cards ? null : row.effectiveDate"
-                class="rounded-xl px-3 py-3 text-sm ring-1 ring-gray-200/50 ring-inset dark:ring-gray-800/60"
+                announcement
               >
                 <template v-if="row.cards">
                   <span class="text-sm font-semibold font-variant-small-caps">{{ groupName(row.group!) }}</span>
@@ -82,7 +83,7 @@
                     @click="selectedGroup = row"
                   />
                 </template>
-              </EntryWithStatus>
+              </StatusEntry>
             </div>
           </div>
         </section>
@@ -96,15 +97,16 @@
     >
       <template #body>
         <div class="flex flex-col gap-2">
-          <EntryWithStatus
+          <StatusEntry
             v-for="card in selectedGroup?.cards ?? []"
             :key="card.key"
             :status="card.status"
+            :status-label="statusLabel(card.status, card.score)"
             :score="card.score"
             :date="card.effectiveDate"
           >
             <CardAvatar v-if="card.cardId" :id="card.cardId" />
-          </EntryWithStatus>
+          </StatusEntry>
         </div>
       </template>
     </UModal>
@@ -183,6 +185,13 @@ definePageMeta({
 const { $orpc } = useNuxtApp();
 const route = useRoute();
 const { t, te, locale } = useI18n();
+const statusLabel = useStatusLabel();
+
+/** Format lifecycle events use their announcement type as the displayed status. */
+function entryStatus(type: string, status: string | null) {
+  return type === 'format_birth' || type === 'format_death' ? type : status;
+}
+
 const { sourceLabel, announcementTitle } = useAnnouncementLabels();
 const announcementId = computed(() => (route.params as { id: string }).id);
 

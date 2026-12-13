@@ -49,6 +49,7 @@ export default {
 
   yugioh: {
     detail: {
+      changeHistory:     '禁限变更记录',
       cardLanguage:      '卡牌语言',
       translationSource: '译文来源',
     },

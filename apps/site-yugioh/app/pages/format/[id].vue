@@ -24,7 +24,21 @@
     <UCard v-else-if="error">{{ error.statusCode === 404 ? '未找到赛制' : '暂时无法查看卡表' }}</UCard>
     <template v-else-if="!showTimeline">
       <UCard>
-        <h2 class="mb-4 text-lg font-semibold">{{ trinity ? '禁卡与积分表' : points ? '积分表' : '禁限卡表' }}</h2>
+        <div class="mb-4 flex items-center gap-4">
+          <h2 class="text-lg font-semibold">{{ trinity ? '禁卡与积分表' : points ? '积分表' : '禁限卡表' }}</h2>
+          <div class="flex gap-1">
+            <UButton
+              icon="lucide:square-stack" size="sm" aria-label="默认排序" title="默认排序"
+              :variant="order === 'name' ? 'solid' : 'outline'" :aria-pressed="order === 'name'"
+              @click="setOrder('name')"
+            />
+            <UButton
+              icon="lucide:clock" size="sm" aria-label="按生效日期排序" title="按生效日期排序"
+              :variant="order === 'date' ? 'solid' : 'outline'" :aria-pressed="order === 'date'"
+              @click="setOrder('date')"
+            />
+          </div>
+        </div>
         <div v-if="guide" class="mb-4 space-y-2 text-sm">
           <p>{{ guide.description }}</p>
           <div class="flex flex-wrap gap-3">
@@ -84,7 +98,7 @@ import { isGenesys, restrictionLabels } from '@tcg-cards/model/yugioh/schema/ann
 import { formatDate } from '@tcg-cards/model/yugioh/schema/format';
 import { statusPalette } from '@tcg-cards/ui/app/utils/status-colors';
 import { communityGuides } from '~/utils/community-formats';
-import { banlistAt, timeline } from '~/utils/banlist';
+import { banlistAt, sortBanlist, timeline } from '~/utils/banlist';
 
 definePageMeta({
   layout: 'main',
@@ -153,11 +167,18 @@ const statuses = computed(() => trinity.value
 const colors = {
   score: statusPalette.blue.ink,
   banned: statusPalette.red.ink,
-  limited: statusPalette.amber.ink,
-  semi_limited: statusPalette.blue.ink,
+  limited: statusPalette.orange.ink,
+  semi_limited: statusPalette.yellow.ink,
 };
 
-const entries = computed(() => {
+const order = computed(() => route.query.order === 'date' ? 'date' : 'name');
+
+/** Preserves the selected historical date when switching list order. */
+function setOrder(value: 'name' | 'date') {
+  router.push({ query: { ...route.query, order: value === 'date' ? value : undefined } });
+}
+
+const activeEntries = computed(() => {
   // A fixed list without announcement history must not invent timeline events.
   if (!data.value?.changes.length) {
     return data.value?.banlist.filter(item => item.status !== 'legal' && item.effectiveDate <= selected.value) ?? [];
@@ -166,6 +187,8 @@ const entries = computed(() => {
   return banlistAt(data.value.changes, selected.value)
     .map(({ cardId, name, effectiveDate, status, score }) => ({ cardId, name, effectiveDate, status, score }));
 });
+const entries = computed(() => sortBanlist(activeEntries.value, order.value));
+
 const days = computed(() => timeline(data.value?.changes ?? []).map(day => ({
   ...day,
   total: statuses.value.reduce((sum, status) => sum + day.counts[status], 0),

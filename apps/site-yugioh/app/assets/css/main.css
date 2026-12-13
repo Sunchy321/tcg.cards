@@ -24,8 +24,6 @@
   --color-entry-search-ring: color-mix(in srgb, var(--color-yugioh-700) 36%, transparent);
   --color-entry-search-focus-ring: color-mix(in srgb, var(--color-yugioh-800) 58%, transparent);
   --color-entry-search-shadow: color-mix(in srgb, var(--color-yugioh-900) 32%, transparent);
-  --ui-bg: var(--color-yugioh-50);
-  --ui-bg-elevated: var(--color-yugioh-100);
   --ui-primary: var(--color-yugioh-700);
 }
 
@@ -35,7 +33,5 @@
   --color-entry-search-ring: rgb(255 255 255 / 0.22);
   --color-entry-search-focus-ring: rgb(255 255 255 / 0.44);
   --color-entry-search-shadow: rgb(0 0 0 / 0.36);
-  --ui-bg: var(--color-yugioh-950);
-  --ui-bg-elevated: var(--color-yugioh-900);
   --ui-primary: var(--color-yugioh-300);
 }

@@ -49,6 +49,7 @@ export default {
 
   yugioh: {
     detail: {
+      changeHistory:     'Restriction history',
       cardLanguage:      'Card language',
       translationSource: 'Translation source',
     },
