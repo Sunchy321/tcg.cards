@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { createDb } from '@tcg-cards/db';
 import { Announcement as Notice, AnnouncementItem as Item } from '@tcg-cards/db/schema/remote/yugioh';
 
@@ -40,4 +40,24 @@ export async function readPublished(db: Db, id: string) {
       })),
     };
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+}
+
+/** Reads actual changes, including releases implied by omissions from a full list. */
+export async function readChanges(db: Db, cardId?: string, formatId?: string) {
+  const rows = await db.select({
+    announcementId: Notice.id,
+    title: Notice.name,
+    projection: Notice.projection,
+  }).from(Notice).where(and(
+    published,
+    formatId && formatId !== 'ocg' ? sql`${Notice.projection} @> ${JSON.stringify([{ formatId }])}::jsonb` : undefined,
+    cardId ? sql`${Notice.projection} @> ${JSON.stringify([{ cardId }])}::jsonb` : undefined,
+  )).orderBy(Notice.date, Notice.createdAt, Notice.id);
+
+  // Stable sorting preserves the editor's publication and creation order for same-day changes.
+  return rows.flatMap(({ announcementId, title, projection }) => (projection ?? [])
+    .filter(change => !cardId || change.cardId === cardId)
+    .map(change => ({ ...change, formatId: change.formatId ?? 'ocg', announcementId, title }))
+    .filter(change => !formatId || change.formatId === formatId))
+    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
 }

@@ -13,7 +13,7 @@
         </NuxtLink>
         <div class="flex items-center gap-1 text-xs">
           <template v-if="item.previous">
-            {{ item.previous === 'legal' ? '无限制' : restrictionLabels[item.previous] }}
+            {{ previousLabels[item.previous] }}
             <UIcon name="lucide:arrow-right" />
           </template>
           {{ restrictionLabels[item.status] }}
@@ -27,6 +27,7 @@
 </template>
 
 <script setup lang="ts">
+import { previousLabels } from '~/utils/banlist';
 import { restrictionLabels, type RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
 import { yugiohCopyLimits } from '@tcg-cards/ui/app/utils/status-digits';

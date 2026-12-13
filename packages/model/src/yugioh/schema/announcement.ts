@@ -37,6 +37,8 @@ export type Announcement = z.infer<typeof announcement>;
 
 /** Actual change after resolving defaults and full-list omissions. */
 export interface RestrictionChange {
+  // Notices published before formats were introduced belong to standard OCG.
+  formatId?:     string;
   cardId:        string;
   effectiveDate: string;
   previous:      z.infer<typeof restriction>;

@@ -4,6 +4,7 @@ import { Card, CardLocalization } from '@tcg-cards/db/schema/remote/yugioh';
 import { yugiohLocale, yugiohSourceOrderFor } from '@tcg-cards/model/user-config';
 import type { YugiohLocale } from '@tcg-cards/model/user-config';
 
+import { readCardHistory } from '../../../utils/formats';
 import { getCardDb } from '../../../utils/card-db';
 import { cardStats, normalizeCardText, pickCardLocalization } from '../../../utils/card-display';
 
@@ -14,7 +15,8 @@ export default defineEventHandler(async event => {
     throw createError({ statusCode: 404, statusMessage: 'Card not found' });
   }
 
-  const rows = await getCardDb()
+  const db = getCardDb();
+  const rows = await db
     .select({
       card: {
         id:                 Card.id,
@@ -87,6 +89,7 @@ export default defineEventHandler(async event => {
     } : null,
     localizationOptions,
     stats: cardStats(card),
+    history: await readCardHistory(db, id, preferred),
   };
 });
 
