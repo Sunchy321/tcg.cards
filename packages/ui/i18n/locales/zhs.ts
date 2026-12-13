@@ -77,6 +77,24 @@ export default {
       cardUpdates: '卡牌更新',
       other:       '其他',
     },
+    yugioh: {
+      'banned': {
+        name:        '禁止',
+        description: '卡组中不能加入这张卡。',
+      },
+      'restricted': {
+        name:        '限制',
+        description: '主卡组、额外卡组和副卡组合计最多可加入 1 张同名卡。',
+      },
+      'semi-restricted': {
+        name:        '准限制',
+        description: '主卡组、额外卡组和副卡组合计最多可加入 2 张同名卡。',
+      },
+      'legal': {
+        name:        '无限制',
+        description: '按赛制的常规规则使用，通常同名卡合计最多可加入 3 张。',
+      },
+    },
     statuses: {
       banned: {
         name:        '禁止',

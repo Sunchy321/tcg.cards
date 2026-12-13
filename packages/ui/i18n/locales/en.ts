@@ -77,6 +77,24 @@ export default {
       cardUpdates: 'Card Updates',
       other:       'Other',
     },
+    yugioh: {
+      'banned': {
+        name:        'Forbidden',
+        description: 'You cannot include this card in your Deck.',
+      },
+      'restricted': {
+        name:        'Limited',
+        description: 'You may include up to 1 copy across your Main, Extra and Side Decks combined.',
+      },
+      'semi-restricted': {
+        name:        'Semi-Limited',
+        description: 'You may include up to 2 copies across your Main, Extra and Side Decks combined.',
+      },
+      'legal': {
+        name:        'Unlimited',
+        description: 'The format’s normal rules apply, usually allowing up to 3 copies in total.',
+      },
+    },
     statuses: {
       banned: {
         name:        'Banned',
