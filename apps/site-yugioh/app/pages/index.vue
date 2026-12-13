@@ -8,6 +8,10 @@
       <UIcon name="lucide:library" class="text-md shrink-0" />
       <span>卡包列表</span>
     </NuxtLink>
+    <NuxtLink to="/announcement" class="entry-link">
+      <UIcon name="lucide:newspaper" class="text-md shrink-0" />
+      <span>公告</span>
+    </NuxtLink>
   </nav>
 </template>
 

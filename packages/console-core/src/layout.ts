@@ -191,6 +191,13 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
           { label: '公告', icon: 'i-lucide-megaphone', to: `/${game}/announcement` },
         ],
       },
+      {
+        label:    '数据发布',
+        icon:     'i-lucide-upload',
+        children: [
+          { label: '发布', icon: 'i-lucide-upload', to: `/${game}/publish` },
+        ],
+      },
     );
   } else {
     items.push(

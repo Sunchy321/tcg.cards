@@ -46,6 +46,11 @@
         </div>
         <div v-else class="flex-1 overflow-y-auto p-5">
           <AnnouncementFields :sources="sourceOptions" @url-change="(link, value) => { link.url = value }">
+            <template v-if="config.fields.ocg" #fields-extra>
+              <UFormField label="标准 OCG" required>
+                <USelect v-model="form.mode" :items="[{ label: '逐条变更', value: 'changes' }, { label: '完整卡表', value: 'full' }]" />
+              </UFormField>
+            </template>
             <template v-if="aiParse" #link-actions="{ link }">
               <UButton icon="i-lucide-sparkles" aria-label="解析公告" size="sm" color="primary" variant="ghost" :disabled="!aiConfigured || !link.url" @click="startParse(link)" />
             </template>
@@ -118,7 +123,10 @@
                       @update:model-value="(value: string) => { item.status = value }"
                     />
                   </UFormField>
-                  <UFormField label="赛制 (keyword)">
+                  <UFormField v-if="config.fields.ocg" label="生效日期">
+                    <UInput v-model="item.effectiveDate" type="date" class="w-full" />
+                  </UFormField>
+                  <UFormField v-else label="赛制 (keyword)">
                     <UInput v-model="item.format" placeholder="format keyword" />
                   </UFormField>
                   <UFormField v-if="config.fields.prevVersion && item.type === 'card_update'" label="对比版本 (覆盖)">
@@ -129,18 +137,18 @@
                      cardId (+ relatedCards), set_change carries setId, rule_change
                      carries ruleId, and the format lifecycle types carry none. -->
                 <div v-if="entityKindOf(item.type) !== 'none'" class="mt-3 grid grid-cols-4 gap-3">
-                  <UFormField v-if="entityKindOf(item.type) === 'card'" label="卡牌ID">
+                  <UFormField v-if="entityKindOf(item.type) === 'card'" :label="config.fields.ocg ? '卡牌码' : '卡牌ID'">
                     <CardSearchSelect
                       v-if="cardSearch"
                       :model-value="item.cardId"
                       :search="cardSearch"
                       :resolve="cardResolve"
-                      placeholder="搜索卡牌名称或直接输入 cardId"
+                      placeholder="搜索卡牌名称或输入编号"
                       @update:model-value="(value: string) => onCardIdChange(item, value)"
                     />
                     <UInput v-else :model-value="item.cardId" placeholder="card id 或 #分组哨兵" @update:model-value="(value: string) => onCardIdChange(item, value)" />
                   </UFormField>
-                  <UFormField v-if="entityKindOf(item.type) === 'card'" label="分组">
+                  <UFormField v-if="!config.fields.ocg && entityKindOf(item.type) === 'card'" label="分组">
                     <UInput v-model="item.group" placeholder="分组键" />
                   </UFormField>
                   <UFormField v-if="entityKindOf(item.type) === 'set'" label="系列ID">
@@ -287,6 +295,7 @@ let itemKeySeq = 0;
 const nextItemKey = () => `item-${++itemKeySeq}`;
 
 const emptyForm = (): AnnouncementFormData => ({
+  mode:                  'changes',
   source:                props.sources[0]?.value ?? '',
   // Leave AI-assisted announcements undated until the source or the user supplies a date.
   date:                  props.aiParse ? '' : new Date().toISOString().split('T')[0]!,
@@ -355,6 +364,7 @@ async function loadDetail(id: string) {
 function fillForm(row: any) {
   activeLink.value = null;
   formId.value = row.id;
+  form.mode = row.mode ?? 'changes';
   form.source = row.source;
   form.date = row.date;
   form.effectiveDate = row.effectiveDate ?? '';
@@ -482,6 +492,7 @@ function jsonOrNull(value: string): unknown {
 function toPayload() {
   const { fields } = props.config;
   return {
+    ...(fields.ocg ? { mode: form.mode } : {}),
     source:                form.source,
     date:                  form.date,
     name:                  form.name.trim(),

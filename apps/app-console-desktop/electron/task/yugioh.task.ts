@@ -1,3 +1,7 @@
+import { createDb } from '@tcg-cards/db';
+import { AnnouncementError } from '../runtime/lib/yugioh/announcement';
+import { publish } from '../runtime/lib/yugioh/announcement-workflow';
+import { requireYugiohPublishTarget } from '../runtime/lib/yugioh/publish-target';
 import { adaptLegacyDefinition } from './legacy-definition-adapter';
 import { registerTask } from './registry';
 import type { TaskDefinition, TaskRegistration, TaskStageContext } from './registry';
@@ -197,3 +201,38 @@ registerLegacyTask({
   supportsResume: true,
   scope:          () => ({ type: 'yugioh_neuron_import', key: 'global', snapshot: {} }),
 }, async () => (await import('../runtime/lib/yugioh/task/neuron-import/definition')).yugiohNeuronImportTaskDefinition);
+
+registerSimpleTask({
+  taskType:            'yugioh_announcement_publish',
+  label:               '游戏王公告发布',
+  version:             '2026-12-13:v1',
+  supportsResume:      false,
+  admission:           { game: 'yugioh', connection: 'direct' },
+  publishConfirmation: params => ({ target: text(params, 'target'), scope: '全部游戏王公告' }),
+  scope:               params => ({
+    type:     'publish_stream',
+    key:      `yugioh:${text(params, 'target')}:announcement_data`,
+    snapshot: { game: 'yugioh', target: text(params, 'target') },
+  }),
+}, () => ({
+  stages: () => [{
+    key:          'publish',
+    label:        '发布游戏王公告',
+    total:        null,
+    progressMode: 'unbound',
+    async run(context) {
+      const target = requireYugiohPublishTarget(text(context.params, 'target'));
+      const remote = createDb(target.connectionString);
+      try {
+        await context.saveResult(await publish(getYugiohLocalDb(), remote, context.params.dryRun === true));
+      } catch (error) {
+        if (error instanceof AnnouncementError) {
+          throw error;
+        }
+        throw new Error('公告发布失败，请检查目标连接和卡牌数据后重试。', { cause: error });
+      } finally {
+        await remote.$client.end({ timeout: 1 });
+      }
+    },
+  }],
+}));

@@ -6,6 +6,7 @@ import { yugiohCardsSource, yugiohCardsUrl } from '../lib/yugioh/cards-source';
 import { getLatestYugiohImageImportBatch, listYugiohImageImportBatches } from '../lib/yugioh/image-import';
 import { yugiohImageMetadataUrl, yugiohImageSource } from '../lib/yugioh/image-source';
 import { getYugiohPublishTarget } from '../lib/yugioh/publish-target';
+import { yugiohAnnouncementRouter } from './yugioh-announcement';
 import { os } from './index';
 
 const importReport = z.object({
@@ -102,8 +103,9 @@ const getPublishState = os
     };
   });
 
-/** Read-only Yu-Gi-Oh! runtime procedures; writes start through the Electron task host. */
+/** Local editing and task status procedures for Yu-Gi-Oh!. */
 export const yugiohRouter = {
+  announcement: yugiohAnnouncementRouter,
   sourceInfo,
   imageSourceInfo,
   getImportState,

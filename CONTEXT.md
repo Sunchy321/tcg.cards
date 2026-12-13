@@ -370,6 +370,9 @@ Measurements of a rule revision's own saved text and structure, distinct from th
 
 ## Yu-Gi-Oh! (游戏王)
 
+### separate game variant (独立游戏变体)
+Rush Duel and Duel Links belong to separate game variants, with card models distinct from the shared OCG/TCG card model.
+
 ### card name variant (卡名变体)
 A name for the same Yu-Gi-Oh! card in the same language from a distinct translation source. NW, CNOCG community translations, and Master Duel translations can each provide a searchable Chinese name.
 

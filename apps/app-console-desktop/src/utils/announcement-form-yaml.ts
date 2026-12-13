@@ -10,6 +10,7 @@ export interface AnnouncementFormFields {
   platformDates: boolean;
   /** Hearthstone item delta/glow JSON editors. */
   deltaGlow:     boolean;
+  ocg?:          boolean;
 }
 
 /** The type/status declaration of a game's model, driving normalization and validation. */
@@ -46,6 +47,7 @@ export interface AnnouncementFormItemData {
 
 /** The announcement in the editor's plain data shape; dates and versions are strings/numbers as the inputs hold them. */
 export interface AnnouncementFormData {
+  mode?:                 string;
   source:                string;
   date:                  string;
   effectiveDate:         string;
@@ -132,12 +134,21 @@ export function newFormItem(type: string, config: AnnouncementFormConfig): Annou
 export function announcementToYaml(form: AnnouncementFormData, config: AnnouncementFormConfig): string {
   const { fields } = config;
   const data: Record<string, unknown> = {
+    ...(fields.ocg ? { mode: form.mode } : {}),
     source:        form.source,
     date:          form.date,
     effectiveDate: form.effectiveDate || null,
     name:          form.name,
     link:          form.link.filter(l => l.url),
     items:         form.items.map(item => {
+      if (fields.ocg) {
+        return {
+          type:          item.type,
+          cardId:        item.cardId,
+          status:        item.status,
+          effectiveDate: item.effectiveDate || null,
+        };
+      }
       const related = parseRelatedCards(item.relatedCards);
       const row: Record<string, unknown> = {
         type:          item.type,
@@ -199,13 +210,23 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
   const errors: string[] = [];
   const { fields } = config;
 
+  if (fields.ocg && !['full', 'changes'].includes(data.mode)) {
+    return { ok: false, errors: ['请选择完整卡表或逐条变更'] };
+  }
+  if (fields.ocg && !Array.isArray(data.items)) {
+    return { ok: false, errors: ['请填写卡牌列表'] };
+  }
   const items: AnnouncementFormItemData[] = [];
   if (data.items !== undefined) {
     if (!Array.isArray(data.items)) {
       return { ok: false, errors: ['items 必须是列表'] };
     }
     data.items.forEach((raw: any, index: number) => {
-      const type = String(raw?.type ?? '');
+      const type = String(raw?.type ?? (fields.ocg ? 'card_change' : ''));
+      if (fields.ocg && (type !== 'card_change' || !raw?.status || (raw.format && raw.format !== 'ocg'))) {
+        errors.push('第 ' + (index + 1) + ' 条：请填写标准 OCG 禁限变更');
+        return;
+      }
       if (!config.types.includes(type)) {
         errors.push(`条目 ${index + 1}: type 非法 (${type || '空'})`);
         return;
@@ -213,7 +234,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
       const status = raw?.status == null ? '' : String(raw.status);
       const declared = config.statusByType[type]!;
       if (status !== '' && !declared.statuses.includes(status)) {
-        errors.push(`条目 ${index + 1}: status 非法 (${status})`);
+        errors.push(`第 ${index + 1} 条：状态无效（${status}）`);
         return;
       }
       items.push({
@@ -240,6 +261,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
   }
 
   const form: AnnouncementFormData = {
+    ...(fields.ocg ? { mode: data.mode } : {}),
     source:                data.source == null ? '' : String(data.source),
     date:                  data.date == null ? '' : String(data.date),
     effectiveDate:         data.effectiveDate == null ? '' : String(data.effectiveDate),

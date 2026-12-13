@@ -1,0 +1,28 @@
+import { expect, test } from 'bun:test';
+import { announcementToYaml, yamlToAnnouncement } from './announcement-form-yaml';
+import { ocgForm } from './yugioh-announcement';
+
+for (const mode of ['changes', 'full']) {
+  test('OCG ' + mode + ' round-trips numeric card codes and individual dates through YAML', () => {
+    const parsed = yamlToAnnouncement(`
+mode: ${mode}
+source: konami
+date: 2026-03-10
+effectiveDate: 2026-04-01
+name: OCG
+items:
+  - cardId: 1234
+    status: limited
+  - cardId: 5678
+    status: semi_limited
+    effectiveDate: 2026-05-01
+`, ocgForm);
+    if (!parsed.ok) {
+      throw new Error(parsed.errors.join(', '));
+    }
+    expect(parsed.form.mode).toBe(mode);
+    expect(parsed.form.items[0]?.cardId).toBe('1234');
+    expect(parsed.form.items[1]?.effectiveDate).toBe('2026-05-01');
+    expect(yamlToAnnouncement(announcementToYaml(parsed.form, ocgForm), ocgForm)).toEqual(parsed);
+  });
+}
