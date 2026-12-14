@@ -10,6 +10,7 @@ const paths: Readonly<Record<string, string>> = {
   '8': 'M3 4c-1.2 0-2-.8-2-2s.8-2 2-2 2 .8 2 2-.8 2-2 2Zm0 0C1.6 4 .8 4.8.8 6S1.6 8 3 8s2.2-.8 2.2-2S4.4 4 3 4Z',
   '9': 'M1.1 7.3a2.3 2.3 0 0 0 1.7.7c1.7 0 2.4-1.6 2.4-4.7C5.2 1.2 4.5 0 3 0 1.7 0 .8 1 .8 2.4S1.7 4.7 3 4.7c.9 0 1.6-.4 2.1-1.2',
   '-': 'M1 4h4',
+  '.': 'M3 7.7V8',
 };
 
 export const statusDigitStroke = 1.55;
@@ -28,16 +29,20 @@ export function statusCopyLimit(game: string | undefined, status: string) {
 }
 
 /** Centers fixed numeral outlines inside a 24-unit status circle. */
-export function statusDigitLayout(value: string) {
-  const advance = 7;
-  const width = Math.max(0, value.length * advance - 1);
+export function statusDigitLayout(value: string, bottomCap = false) {
+  // A decimal point needs less horizontal space than a numeral.
+  let cursor = 0;
+  const digits = [...value].map(digit => {
+    const x = digit === '.' ? cursor - 2 : cursor;
+    cursor += digit === '.' ? 3 : 7;
+    return { path: paths[digit], x };
+  });
+  const width = Math.max(0, cursor - 1);
   const scaleX = value.length === 1 ? 1.4 : Math.min(1, 15 / Math.max(width, 1));
   const scaleY = Math.max(0.75, scaleX);
+  const centerY = bottomCap && value.length === 1 ? 10.8 : 12;
   return {
-    transform: `translate(${12 - width * scaleX / 2} ${12 - 4 * scaleY}) scale(${scaleX} ${scaleY})`,
-    digits:    [...value].map((digit, index) => ({
-      path: paths[digit],
-      x:    index * advance,
-    })),
+    transform: `translate(${12 - width * scaleX / 2} ${centerY - 4 * scaleY}) scale(${scaleX} ${scaleY})`,
+    digits,
   };
 }

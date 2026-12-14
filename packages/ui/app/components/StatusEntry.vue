@@ -5,7 +5,7 @@
     :style="statusStyle"
   >
     <UTooltip v-if="status" :text="statusLabel">
-      <StatusIcon :game="game" :status="status" :score="score" :label="statusLabel" />
+      <StatusIcon :game="game" :status="status" :score="score" :score-scale="scoreScale" :label="statusLabel" />
     </UTooltip>
     <div class="flex min-w-0 flex-1 items-center gap-2">
       <slot />
@@ -21,7 +21,7 @@
 </template>
 
 <script setup lang="ts">
-import { statusColors } from '../utils/status-colors';
+import { type ScoreScale, statusColors } from '../utils/status-colors';
 import { statusCopyLimit } from '../utils/status-digits';
 
 const props = defineProps<{
@@ -29,6 +29,7 @@ const props = defineProps<{
   game?:         string;
   statusLabel:   string;
   status?:       string | null;
+  scoreScale?:   ScoreScale;
   score?:        number | null;
   date?:         string | null;
   dateLink?:     string;
@@ -40,6 +41,6 @@ const statusStyle = computed(() => {
   }
 
   const limit = statusCopyLimit(props.game, props.status);
-  return { backgroundColor: statusColors(props.status, props.score, limit).tint };
+  return { backgroundColor: statusColors(props.status, props.score, limit, props.scoreScale).tint };
 });
 </script>

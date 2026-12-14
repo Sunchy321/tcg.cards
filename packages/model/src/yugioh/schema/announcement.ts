@@ -32,12 +32,25 @@ export function isGenesys(format?: string) {
   return format === 'ocg-genesys' || format === 'tcg-genesys';
 }
 
+/** Points formats display unrestricted cards at zero cost, including unbanned Trinity cards. */
+function usesPoints(format?: string) {
+  return isGenesys(format) || format === 'trinity';
+}
+
+/** Restores the editable and displayed point value without changing the saved status. */
+export function zeroPointCard(format: string | undefined, status: unknown) {
+  return status === 'legal' && usesPoints(format);
+}
+
 export const genesysScore = z.int32().nonnegative();
 export const trinityStatus = z.enum(['banned', 'legal', 'score']);
 const trinityScore = z.number().nonnegative().multipleOf(0.5).max(Number.MAX_SAFE_INTEGER / 2);
 
 /** Checks the restriction or point scale for an authored card. */
 export function validRestriction(format: string | undefined, status: unknown, score: unknown) {
+  if (status === 'legal' && score == null) {
+    return true;
+  }
   if (isGenesys(format)) {
     return status === 'score' && genesysScore.safeParse(score).success;
   }
@@ -55,7 +68,7 @@ export const announcementMode = z.enum(['changes', 'full']);
 export const announcementItem = z.discriminatedUnion('type', [
   z.object({
     type:          z.literal('card_change'),
-    cardId:        z.string().trim().regex(/^[1-9]\d*$/),
+    cardId:        z.string().trim().regex(/^(?:[1-9]\d*|0(?!0{7}$)\d{7})$/),
     status:        restriction.or(z.literal('score')),
     score:         trinityScore.nullish(),
     effectiveDate: z.iso.date().nullable(),
@@ -79,7 +92,11 @@ export const announcement = z.object({
       ctx.addIssue({ code: 'custom', path: ['items', index], message: '请核对赛制与禁限或积分' });
     }
   });
-}).transform(row => ({ ...row, source: noticeSource(row.format) }));
+}).transform(row => ({
+  ...row,
+  source: noticeSource(row.format),
+  items:  row.items.map(item => item.score === 0 ? { ...item, status: 'legal' as const, score: null } : item),
+}));
 
 /** Authored notice before replay. */
 export type Announcement = z.infer<typeof announcement>;

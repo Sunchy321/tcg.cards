@@ -1,5 +1,6 @@
+import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
 import { expect, test } from 'bun:test';
-import { banlistAt, sortBanlist, timeline } from '../app/utils/banlist';
+import { banlistAt, displayRestriction, sortBanlist, timeline, valueLabel } from '../app/utils/banlist';
 
 const changes = [
   { cardId: '1', effectiveDate: '2026-07-01', previous: 'legal', status: 'limited', announcementId: 'a' },
@@ -23,11 +24,11 @@ test('timeline counts reflect the final state of each batch including releases',
 });
 
 test('Genesys point changes keep one active card until its points return to zero', () => {
-  const start = { cardId: '1', effectiveDate: '2026-06-01', previous: 'score', status: 'score', previousScore: 0, score: 33 } as const;
+  const start = { cardId: '1', effectiveDate: '2026-06-01', previous: 'legal', status: 'score', score: 33 } as const;
   const rows = [
     start,
-    { ...start, effectiveDate: '2026-07-01', previousScore: 33, score: 26 },
-    { ...start, effectiveDate: '2026-08-01', previousScore: 26, score: 0 },
+    { ...start, effectiveDate: '2026-07-01', previous: 'score', previousScore: 33, score: 26 },
+    { ...start, effectiveDate: '2026-08-01', previous: 'score', previousScore: 26, status: 'legal', score: undefined },
   ];
   expect(banlistAt(rows, '2026-07-01')).toEqual([rows[1]!]);
   expect(banlistAt(rows, '2026-08-01')).toEqual([]);
@@ -35,11 +36,11 @@ test('Genesys point changes keep one active card until its points return to zero
 });
 
 test('Trinity counts bans alongside pointed cards and removes zero points', () => {
-  const start = { cardId: '1', effectiveDate: '2026-06-01', previous: 'score', previousScore: 0, status: 'score', score: 0.5 } as const;
+  const start = { cardId: '1', effectiveDate: '2026-06-01', previous: 'legal', status: 'score', score: 0.5 } as const;
   const rows = [
     start,
     { ...changes[1], effectiveDate: start.effectiveDate },
-    { ...start, effectiveDate: '2026-07-01', previousScore: 0.5, score: 0 },
+    { ...start, effectiveDate: '2026-07-01', previous: 'score', previousScore: 0.5, status: 'legal', score: undefined },
   ];
   expect(banlistAt(rows, start.effectiveDate).map(row => row.status)).toEqual(['score', 'banned']);
   expect(timeline(rows).map(day => [day.counts.banned, day.counts.score])).toEqual([[1, 1], [1, 0]]);
@@ -49,7 +50,7 @@ test('Trinity counts bans alongside pointed cards and removes zero points', () =
 test('a Trinity card switching categories contributes to just one daily total', () => {
   const card = { cardId: '1', status: 'score', score: 0.5 } as const;
   const rows = [
-    { ...card, effectiveDate: '2026-01-01', previous: 'score', previousScore: 0 },
+    { ...card, effectiveDate: '2026-01-01', previous: 'legal' },
     { cardId: '1', effectiveDate: '2026-02-01', previous: 'score', previousScore: 0.5, status: 'banned' },
     { ...card, effectiveDate: '2026-03-01', previous: 'banned' },
   ] as const;
@@ -93,4 +94,33 @@ test('tightening and easing are independent of the net change in list size', () 
     { ...changes[0], effectiveDate: '2026-08-01', previous: 'score', status: 'score', previousScore: 2, score: 3 },
   ]);
   expect(days.map(day => [day.tightened, day.eased])).toEqual([[0, 0], [1, 1], [1, 1]]);
+});
+
+test('point formats display a release as zero even when a Trinity ban ends', () => {
+  for (const format of ['trinity', 'tcg-genesys', 'ocg-genesys']) {
+    const release = displayRestriction(format, 'legal');
+    expect(release).toMatchObject({ status: 'score', score: 0 });
+    expect(valueLabel(release.status, release.score)).toBe('0 分');
+  }
+  expect(displayRestriction('ocg', 'legal').status).toBe('legal');
+  expect(displayRestriction('trinity', 'banned').status).toBe('banned');
+});
+
+test('Genesys keeps high scores distinct without changing the Trinity palette', () => {
+  for (const format of ['tcg-genesys', 'ocg-genesys']) {
+    const { scale } = displayRestriction(format, 'score', 20);
+    const colors = [1, 10, 20, 25, 50, 75, 100].map(score => statusColors('score', score, undefined, scale));
+    expect(new Set(colors.map(color => color.ink)).size).toBe(7);
+    expect(new Set(colors.map(color => color.tint)).size).toBe(7);
+    expect(statusColors('score', 101, undefined, scale)).toEqual(colors[6]!);
+  }
+  expect(displayRestriction('trinity', 'score', 1).scale).toBeUndefined();
+});
+
+test('Trinity half points use the same gradient for icons and backgrounds', () => {
+  const { scale } = displayRestriction('trinity', 'score', 0.5);
+  expect(statusColors('score', 0.5, undefined, scale)).toEqual(statusColors('score', 1));
+  const mixed = statusColors('score', 1.5, undefined, scale);
+  expect(mixed.ink).toContain('12.5%');
+  expect(mixed.tint).toContain('12.5%');
 });

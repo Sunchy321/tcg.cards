@@ -167,7 +167,8 @@ test.skipIf(!origin)('community publishers and direct Trinity transitions surviv
     expect(rows[0]?.items[0]?.score).toBe(0.5);
     expect(rows[1]?.projection).toMatchObject([{ previous: 'score', previousScore: 0.5, status: 'banned' }]);
     expect(rows[2]?.projection).toMatchObject([{ previous: 'banned', status: 'score', score: 1 }]);
-    expect(rows[3]?.projection).toMatchObject([{ previousScore: 1, score: 0 }]);
+    expect(rows[3]?.items[0]).toMatchObject({ status: 'legal', score: null });
+    expect(rows[3]?.projection).toMatchObject([{ previousScore: 1, status: 'legal' }]);
   } finally {
     setLocalDatabaseUrlOverride(previous);
     for (const id of ids) {

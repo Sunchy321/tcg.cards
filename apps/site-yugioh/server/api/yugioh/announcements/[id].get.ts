@@ -19,6 +19,7 @@ export default defineEventHandler(async event => {
 
   return {
     name: row.name,
+    format: row.format,
     source: row.source,
     sourceLabel: sourceLabel(row.source),
     date: row.date,

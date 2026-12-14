@@ -1,13 +1,14 @@
 <template>
   <ul class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-    <li v-for="item in items" :key="item.cardId + item.effectiveDate" class="min-w-0">
+    <li v-for="item in entries" :key="item.cardId + item.effectiveDate" class="min-w-0">
       <StatusEntry
         game="yugioh"
         class="h-full"
-        :style="!announcement && item.previous ? transitionStyle(item.previous, item.previousScore) : undefined"
-        :status="restrictionIcons[item.status]"
-        :score="item.score"
-        :status-label="valueLabel(item.status, item.score)"
+        :style="!announcement && item.previous ? transitionStyle(item.previous) : undefined"
+        :status="item.current.icon"
+        :score="item.current.score"
+        :score-scale="item.current.scale"
+        :status-label="item.current.label"
         :date="item.effectiveDate"
         :announcement="announcement"
       >
@@ -19,23 +20,24 @@
           />
           <div v-if="announcement" class="flex items-center gap-1 text-xs">
             <template v-if="item.previous">
-              {{ valueLabel(item.previous, item.previousScore, true) }}
+              {{ item.previous.label }}
               <UIcon name="lucide:arrow-right" />
             </template>
-            {{ valueLabel(item.status, item.score) }}
+            {{ item.current.label }}
           </div>
         </div>
         <UTooltip
           v-if="!announcement && item.previous"
-          :text="'原为' + valueLabel(item.previous, item.previousScore, true)"
+          :text="'原为' + item.previous.label"
         >
           <span class="inline-flex shrink-0 items-center text-xs text-muted dark:text-gray-300">
             <span aria-hidden="true" class="mr-1">（原</span>
             <StatusIcon
               game="yugioh"
-              :status="restrictionIcons[item.previous]"
-              :score="item.previousScore"
-              :label="'原为' + valueLabel(item.previous, item.previousScore, true)"
+              :status="item.previous.icon"
+              :score="item.previous.score"
+              :score-scale="item.previous.scale"
+              :label="'原为' + item.previous.label"
             />
             <span aria-hidden="true">）</span>
           </span>
@@ -46,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { restrictionIcons, valueLabel } from '~/utils/banlist';
+import { displayRestriction } from '~/utils/banlist';
 import type { RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
 import { statusCopyLimit } from '@tcg-cards/ui/app/utils/status-digits';
@@ -57,15 +59,22 @@ type Entry = Omit<RestrictionChange, 'previous'> & {
   name: string;
 };
 
-defineProps<{
+const props = defineProps<{
+  format?:       string;
   items:         Entry[];
   announcement?: boolean;
 }>();
 
+const entries = computed(() => props.items.map(item => ({
+  ...item,
+  current:  displayRestriction(props.format, item.status, item.score),
+  previous: item.previous ? displayRestriction(props.format, item.previous, item.previousScore, true) : undefined,
+})));
+
 /** Fade the previous tint over the current background supplied by StatusEntry. */
-function transitionStyle(previous: RestrictionChange['previous'], score?: number) {
-  const status = restrictionIcons[previous];
-  const { tint } = statusColors(status, score, statusCopyLimit('yugioh', status));
+function transitionStyle(previous: ReturnType<typeof displayRestriction>) {
+  const { icon, score, scale } = previous;
+  const { tint } = statusColors(icon, score, statusCopyLimit('yugioh', icon), scale);
   return { backgroundImage: `linear-gradient(to right, transparent 60%, ${tint})` };
 }
 </script>

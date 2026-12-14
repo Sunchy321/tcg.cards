@@ -58,3 +58,10 @@ test('community YAML derives the publisher from the format even after switching 
     }
   }
 });
+
+test('legal reopens as zero in both points editors', () => {
+  for (const format of ['ocg-genesys', 'trinity']) {
+    const yaml = 'format: ' + format + '\nmode: changes\nitems: [{cardId: 1, status: legal}]';
+    expect(yamlToAnnouncement(yaml, ocgForm)).toEqual(yamlToAnnouncement(yaml.replace('status: legal', 'score: 0'), ocgForm));
+  }
+});

@@ -101,9 +101,8 @@ test.skipIf(!origin)('published Genesys scores retain their format and effective
         formatId: format,
         cardId: '1',
         effectiveDate: '2026-04-02',
-        previous: 'score' as const,
+        previous: 'legal' as const,
         status: 'score' as const,
-        previousScore: 0,
         score,
       };
       await db.insert(Announcement).values({
@@ -115,7 +114,7 @@ test.skipIf(!origin)('published Genesys scores retain their format and effective
         date: '2026-03-20',
         effectiveDate: '2026-04-01',
         link: [],
-        projection: [change],
+        projection: [{ ...change, previous: 'score', previousScore: 0 }],
       });
       await db.insert(AnnouncementItem).values({
         announcementId: id,

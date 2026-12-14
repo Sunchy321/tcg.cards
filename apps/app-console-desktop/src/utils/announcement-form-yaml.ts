@@ -1,4 +1,4 @@
-import { isGenesys, noticeFormat, noticeSource, validRestriction } from '@tcg-cards/model/yugioh/schema/announcement';
+import { isGenesys, noticeFormat, noticeSource, validRestriction, zeroPointCard } from '@tcg-cards/model/yugioh/schema/announcement';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 /** Which game-specific announcement fields the editor form exposes. */
@@ -243,7 +243,8 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
         errors.push(`条目 ${index + 1}: type 非法 (${type || '空'})`);
         return;
       }
-      const status = points ? '' : fields.ocg && raw?.score != null ? 'score' : String(raw?.status ?? '');
+      const zero = fields.ocg && zeroPointCard(format, raw?.status);
+      const status = points ? '' : fields.ocg && (zero || raw?.score != null) ? 'score' : String(raw?.status ?? '');
       const declared = config.statusByType[type]!;
       if (status !== '' && !declared.statuses.includes(status)) {
         errors.push(`第 ${index + 1} 条：状态无效（${status}）`);
@@ -262,7 +263,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
         setId:         raw?.setId == null ? '' : String(raw.setId),
         ruleId:        raw?.ruleId == null ? '' : String(raw.ruleId),
         relatedCards:  Array.isArray(raw?.relatedCards) ? raw.relatedCards.join(', ') : '',
-        score:         typeof raw?.score === 'number' ? raw.score : null,
+        score:         zero ? 0 : typeof raw?.score === 'number' ? raw.score : null,
         delta:         fields.deltaGlow && raw?.delta != null ? JSON.stringify(raw.delta, null, 2) : '',
         glow:          fields.deltaGlow && raw?.glow != null ? JSON.stringify(raw.glow, null, 2) : '',
       });

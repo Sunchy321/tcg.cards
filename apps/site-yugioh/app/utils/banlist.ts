@@ -1,4 +1,4 @@
-import { restrictionLabels, type RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
+import { isGenesys, restrictionLabels, zeroPointCard, type RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
 
 // Shared status icons use the same identifiers as the other games.
 export const restrictionIcons = {
@@ -20,6 +20,25 @@ export function valueLabel(status: RestrictionChange['status'], score?: number, 
   return previous ? previousLabels[status] : restrictionLabels[status];
 }
 
+export const genesysScale = [
+  { points: 1, tone: 'green' },
+  { points: 10, tone: 'chartreuse' },
+  { points: 25, tone: 'yellow' },
+  { points: 50, tone: 'orange' },
+  { points: 100, tone: 'red' },
+] as const;
+
+/** Only the presentation of an unrestricted card depends on the points format. */
+export function displayRestriction(format: string | undefined, status: RestrictionChange['status'], score?: number, previous = false) {
+  if (zeroPointCard(format, status)) {
+    status = 'score';
+    score = 0;
+  }
+
+  const scale = isGenesys(format) ? genesysScale : undefined;
+  return { status, score, scale, icon: restrictionIcons[status], label: valueLabel(status, score, previous) };
+}
+
 /** Applies published changes in replay order through the requested day, inclusive. */
 export function banlistAt<T extends RestrictionChange>(changes: readonly T[], date: string) {
   const active = new Map<string, T>();
@@ -28,7 +47,7 @@ export function banlistAt<T extends RestrictionChange>(changes: readonly T[], da
       break;
     }
 
-    if (change.status === 'legal' || change.score === 0) {
+    if (change.status === 'legal') {
       active.delete(change.cardId);
     } else {
       active.set(change.cardId, change);
@@ -73,10 +92,10 @@ export function timeline<T extends RestrictionChange>(changes: readonly T[]) {
         eased += Number(after < before);
       }
 
-      if (previous !== 'legal' && (previous !== 'score' || previousScore)) {
+      if (previous !== 'legal') {
         counts[previous]--;
       }
-      if (status !== 'legal' && (status !== 'score' || score)) {
+      if (status !== 'legal') {
         counts[status]++;
       }
     }

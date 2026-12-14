@@ -48,11 +48,11 @@
           </h2>
           <h3 class="mb-3 text-xs font-semibold tracking-wide text-gray-500 dark:text-gray-400">{{ section.format === 'trinity' ? '禁卡与积分变更' : notice.points ? '积分变更' : '禁限变更' }}</h3>
           <p v-if="!section.items.length" class="py-8 text-center text-sm text-muted">本期无变化</p>
-          <AnnouncementEntries v-else announcement :items="section.items" />
+          <AnnouncementEntries v-else announcement :format="section.format" :items="section.items" />
         </section>
         <details v-if="notice.mode === 'full' || notice.entries.length !== notice.sections[0]?.items.length">
           <summary class="mb-3 cursor-pointer font-semibold">{{ notice.sections[0]?.name }} {{ notice.mode === 'full' ? '完整卡表' : '公告条目' }}（{{ notice.entries.length }}）</summary>
-          <AnnouncementEntries announcement :items="notice.entries" />
+          <AnnouncementEntries announcement :format="notice.format" :items="notice.entries" />
         </details>
       </div>
     </UCard>

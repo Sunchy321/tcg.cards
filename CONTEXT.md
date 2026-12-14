@@ -400,6 +400,9 @@ A Yu-Gi-Oh! release grouping shown in the pack list. Its identity and route key 
 ### pack region (卡包分区)
 The two partitions of the pack list, OCG and TCG. The displayed pack name follows the region: OCG uses the Japanese name, TCG the English name. This is a display and source partition, not a gameplay legality format.
 
+### unrestricted card (无限制卡牌)
+A card with no special restriction in a format. In Genesys and Trinity this means the card costs zero points, including after a Trinity ban is lifted.
+
 ## Shadowverse (影之诗)
 
 ### Evolve (进化对决)

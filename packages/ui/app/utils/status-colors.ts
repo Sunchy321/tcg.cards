@@ -55,6 +55,9 @@ const chartShades: Record<string, number> = {
 
 const copyLimitTones = ['red', 'orange', 'yellow', 'green'] as const;
 
+/** Ascending interpolation stops for a format's score colors. */
+export type ScoreScale = readonly { points: number, tone: keyof typeof statusPalette }[];
+
 const scoreStops = [
   { points: 1, tone: 'green' },
   { points: 5, tone: 'amber' },
@@ -62,12 +65,17 @@ const scoreStops = [
 ] as const;
 
 /** Resolves the score gradient between the configured palette colors. */
-function scorePalette(score: number) {
-  const points = Math.min(Math.max(score, scoreStops[0].points), scoreStops[2].points);
-  const [start, end] = points <= scoreStops[1].points
-    ? [scoreStops[0], scoreStops[1]]
-    : [scoreStops[1], scoreStops[2]];
-  const weight = 100 * (points - start.points) / (end.points - start.points);
+function scorePalette(score: number, scale: ScoreScale = scoreStops) {
+  const index = scale.findIndex(stop => stop.points >= score);
+  if (index < 0) {
+    return statusPalette[scale.at(-1)?.tone ?? 'red'];
+  }
+  const end = scale[index]!;
+  if (index === 0 || end.points === score) {
+    return statusPalette[end.tone];
+  }
+  const start = scale[index - 1]!;
+  const weight = 100 * (score - start.points) / (end.points - start.points);
   const from = statusPalette[start.tone];
   const to = statusPalette[end.tone];
   return {
@@ -79,13 +87,13 @@ function scorePalette(score: number) {
 }
 
 /** Supplies the same themed ink and background tint to status icons and their surrounding UI. */
-export function statusColors(status: string, score?: number | null, copyLimit?: 0 | 1 | 2 | 3) {
+export function statusColors(status: string, score?: number | null, copyLimit?: 0 | 1 | 2 | 3, scale?: ScoreScale) {
   const key = Object.hasOwn(statusTones, status) ? status as keyof typeof statusTones : 'unknown';
   const tone = copyLimit !== undefined
     ? copyLimitTones[copyLimit]
     : statusTones[key];
-  const colors = copyLimit === undefined && status === 'score' && score != null && Number.isSafeInteger(score)
-    ? scorePalette(score)
+  const colors = copyLimit === undefined && status === 'score' && score != null && Number.isFinite(score)
+    ? scorePalette(score, scale)
     : statusPalette[tone];
   return {
     ink:  `light-dark(${colors.ink}, ${colors.darkInk})`,

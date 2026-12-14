@@ -1,4 +1,4 @@
-import { validRestriction } from '@tcg-cards/model/yugioh/schema/announcement';
+import { announcement, validRestriction } from '@tcg-cards/model/yugioh/schema/announcement';
 import { expect, test } from 'bun:test';
 import { applyAnnouncements } from './announcement';
 
@@ -54,9 +54,9 @@ test('Genesys full lists reset omitted points only in their own format', () => {
   const tcg = { ...first, id: 'b', format: 'tcg-genesys' as const, items: [{ ...item, score: 20 }] };
   const clear = { ...ocg, id: 'c', mode: 'full' as const, items: [], effectiveDate: '2026-06-01' };
   const result = applyAnnouncements([ocg, tcg, clear], new Set(['1']));
-  expect(result.get('a')).toMatchObject([{ formatId: 'ocg-genesys', previousScore: 0, score: 26 }]);
-  expect(result.get('b')).toMatchObject([{ formatId: 'tcg-genesys', previousScore: 0, score: 20 }]);
-  expect(result.get('c')).toMatchObject([{ formatId: 'ocg-genesys', previousScore: 26, score: 0 }]);
+  expect(result.get('a')).toMatchObject([{ formatId: 'ocg-genesys', previous: 'legal', score: 26 }]);
+  expect(result.get('b')).toMatchObject([{ formatId: 'tcg-genesys', previous: 'legal', score: 20 }]);
+  expect(result.get('c')).toMatchObject([{ formatId: 'ocg-genesys', previousScore: 26, status: 'legal' }]);
 });
 
 test('Trinity accepts half points while keeping fractional scores out of Genesys', () => {
@@ -73,6 +73,22 @@ test('Trinity full lists remove omitted points and bans without repeating zeroes
   const zero = { ...start, id: 'c', effectiveDate: '2026-07-01', items: [{ ...point, score: 0 }] };
   const result = applyAnnouncements([start, clear, zero], new Set(['1', '2']));
   expect(result.get('a')).toMatchObject([{ status: 'score', score: 0.5 }, { status: 'banned' }]);
-  expect(result.get('b')).toMatchObject([{ previousScore: 0.5, score: 0 }, { previous: 'banned', status: 'legal' }]);
+  expect(result.get('b')).toMatchObject([{ previousScore: 0.5, status: 'legal' }, { previous: 'banned', status: 'legal' }]);
   expect(result.get('c')).toEqual([]);
+});
+
+test('zero points are saved as legal, including Trinity releases', () => {
+  for (const format of ['ocg-genesys', 'tcg-genesys', 'trinity']) {
+    const row = { ...first, format, items: [{ ...first.items[0], status: 'score', score: 0 }] };
+    const parsed = announcement.parse(row);
+    expect(parsed.items[0]).toMatchObject({ status: 'legal', score: null });
+    expect(announcement.parse(parsed)).toEqual(parsed);
+  }
+  expect(announcement.safeParse({ ...first, items: [{ ...first.items[0], status: 'score', score: 0 }] }).success).toBe(false);
+});
+
+test('reopening a zero-point notice preserves eight-digit card codes with leading zeros', () => {
+  const notice = { ...first, format: 'ocg-genesys', items: [{ ...first.items[0], cardId: '00039015', status: 'score', score: 0 }] };
+  expect(announcement.parse(notice).items[0]).toMatchObject({ cardId: '00039015', status: 'legal' });
+  expect(announcement.safeParse({ ...notice, items: [{ ...notice.items[0], cardId: '00000000' }] }).success).toBe(false);
 });

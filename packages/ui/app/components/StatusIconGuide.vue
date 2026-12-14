@@ -13,11 +13,13 @@
             </dt>
             <dd class="mt-1 text-sm leading-relaxed text-muted">
               {{ $t(`${statusKey(status)}.description`) }}
-              <ul v-if="status === 'score'" class="mt-2 flex flex-wrap items-center gap-2">
-                <li v-for="score in 10" :key="score" class="flex">
-                  <StatusIcon :game="game" status="score" :score="score" :label="$t('statusGuide.scoreValue', { score })" />
-                </li>
-              </ul>
+              <slot v-if="status === 'score'" name="scores">
+                <ul class="mt-2 flex flex-wrap items-center gap-2">
+                  <li v-for="score in 10" :key="score" class="flex">
+                    <StatusIcon :game="game" status="score" :score="score" :label="$t('statusGuide.scoreValue', { score })" />
+                  </li>
+                </ul>
+              </slot>
             </dd>
           </div>
         </dl>

@@ -217,7 +217,7 @@
 </template>
 
 <script setup lang="ts">
-import { isGenesys, noticeFormat, noticeSource, trinityStatus } from '@tcg-cards/model/yugioh/schema/announcement';
+import { isGenesys, noticeFormat, noticeSource, trinityStatus, zeroPointCard } from '@tcg-cards/model/yugioh/schema/announcement';
 import { formatName } from '@tcg-cards/model/yugioh/schema/format';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useToast } from '@nuxt/ui/composables';
@@ -354,7 +354,7 @@ const applyEnabled = computed(() => props.apply ?? false);
 const statusOptionsFor = (type: string, cardId: string) => [
   ...(props.game === 'magic' && cardId.startsWith('#{clone:') ? [{ label: '沿用来源状态', value: '' }] : []),
   ...statusOptionsOfType(type, props.config)
-    .filter(status => !props.config.fields.ocg || (trinity.value ? trinityStatus.safeParse(status).success : status !== 'score'))
+    .filter(status => !props.config.fields.ocg || (trinity.value ? status !== 'legal' && trinityStatus.safeParse(status).success : status !== 'score'))
     .map(s => ({ label: props.statusLabels[s] ?? s, value: s })),
 ];
 
@@ -410,24 +410,27 @@ function fillForm(row: any) {
   form.lastVersion = row.lastVersion ?? null;
   form.name = row.name;
   form.link = Array.isArray(row.link) ? row.link.map((l: any) => ({ url: String(l?.url ?? ''), label: String(l?.label ?? '') })) : [];
-  form.items = (row.items ?? []).map((i: any): ItemRow => ({
-    _key:          nextItemKey(),
-    type:          String(i.type ?? ''),
-    status:        normalizeItemStatus(String(i.type ?? ''), i.status == null ? '' : String(i.status), props.config, i.cardId ?? ''),
-    effectiveDate: i.effectiveDate ?? '',
-    format:        i.format ?? '',
-    group:         i.group ?? '',
-    prevVersion:   i.prevVersion ?? '',
-    version:       i.version ?? null,
-    lastVersion:   i.lastVersion ?? null,
-    cardId:        i.cardId ?? '',
-    setId:         i.setId ?? '',
-    ruleId:        i.ruleId ?? '',
-    relatedCards:  Array.isArray(i.relatedCards) ? i.relatedCards.join(', ') : '',
-    score:         i.score ?? null,
-    delta:         i.delta != null ? JSON.stringify(i.delta, null, 2) : '',
-    glow:          i.glow != null ? JSON.stringify(i.glow, null, 2) : '',
-  }));
+  form.items = (row.items ?? []).map((i: any): ItemRow => {
+    const zero = props.config.fields.ocg && zeroPointCard(form.format, i.status);
+    return {
+      _key:          nextItemKey(),
+      type:          String(i.type ?? ''),
+      status:        zero ? 'score' : normalizeItemStatus(String(i.type ?? ''), i.status == null ? '' : String(i.status), props.config, i.cardId ?? ''),
+      effectiveDate: i.effectiveDate ?? '',
+      format:        i.format ?? '',
+      group:         i.group ?? '',
+      prevVersion:   i.prevVersion ?? '',
+      version:       i.version ?? null,
+      lastVersion:   i.lastVersion ?? null,
+      cardId:        i.cardId ?? '',
+      setId:         i.setId ?? '',
+      ruleId:        i.ruleId ?? '',
+      relatedCards:  Array.isArray(i.relatedCards) ? i.relatedCards.join(', ') : '',
+      score:         zero ? 0 : i.score ?? null,
+      delta:         i.delta != null ? JSON.stringify(i.delta, null, 2) : '',
+      glow:          i.glow != null ? JSON.stringify(i.glow, null, 2) : '',
+    };
+  });
   isCreating.value = false;
   isYamlMode.value = false;
   yamlErrors.value = [];

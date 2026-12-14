@@ -48,7 +48,7 @@
             >{{ link.label }}</a>
           </div>
         </div>
-        <AnnouncementEntries v-if="entries.length" :items="entries" />
+        <AnnouncementEntries v-if="entries.length" :format="format" :items="entries" />
         <p v-else-if="format === 'domain' && selected === today" class="text-sm">目前没有禁卡</p>
         <p v-else class="text-sm text-muted">该日期暂无记录</p>
       </UCard>
@@ -70,7 +70,7 @@
           <NuxtLink :to="'/announcement/' + id" class="mb-3 inline-block text-sm text-primary hover:underline">
             {{ items[0]?.title }}
           </NuxtLink>
-          <AnnouncementEntries :items="items" />
+          <AnnouncementEntries :format="format" :items="items" />
         </div>
       </UCard>
     </template>

@@ -46,18 +46,13 @@ export function applyAnnouncements(rows: (Announcement & { id: string })[], card
           cardId,
           effectiveDate: date,
           previous:      before?.status ?? 'legal',
-          status:        item?.status ?? 'legal',
+          status:        item?.score === 0 ? 'legal' : item?.status ?? 'legal',
         };
-        // A full list omission releases the previous restriction in its original unit.
-        if (!item && before?.status === 'score') {
-          change.status = 'score';
-        }
-        if (before?.status === 'score' || (!before && change.status === 'score')) {
-          change.previous = 'score';
-          change.previousScore = before?.score ?? 0;
+        if (before?.status === 'score') {
+          change.previousScore = before.score;
         }
         if (change.status === 'score') {
-          change.score = item?.score ?? 0;
+          change.score = item?.score ?? undefined;
         } else if (formatId === 'tcg-traditional' && change.status === 'banned') {
           // Compare after mapping so a ban replacing a limit produces no Traditional event.
           change.status = 'limited';
@@ -67,7 +62,7 @@ export function applyAnnouncements(rows: (Announcement & { id: string })[], card
           continue;
         }
         results.get(row.id)!.push(change);
-        if (change.status === 'legal' || change.score === 0) {
+        if (change.status === 'legal') {
           state.delete(cardId);
         } else {
           state.set(cardId, change);

@@ -148,15 +148,15 @@
             </div>
             <ul class="grid grid-cols-[max-content_minmax(0,1fr)_max-content] gap-x-2.5 gap-y-1 text-base/5">
               <li
-                v-for="change in card.history"
+                v-for="change in historyEntries"
                 :key="change.formatId + change.announcementId + change.effectiveDate"
                 class="col-span-3 grid grid-cols-subgrid items-center"
               >
-                <UTooltip :text="changeLabel(change)">
-                  <span class="inline-flex items-center gap-1" role="img" :aria-label="changeLabel(change)">
-                    <StatusIcon game="yugioh" :status="restrictionIcons[change.previous]" :score="change.previousScore" />
+                <UTooltip :text="change.label">
+                  <span class="inline-flex items-center gap-1" role="img" :aria-label="change.label">
+                    <StatusIcon game="yugioh" :status="change.before.icon" :score="change.before.score" :score-scale="change.before.scale" />
                     <UIcon name="lucide:arrow-right" class="size-3.5 text-muted" aria-hidden="true" />
-                    <StatusIcon game="yugioh" :status="restrictionIcons[change.status]" :score="change.score" />
+                    <StatusIcon game="yugioh" :status="change.after.icon" :score="change.after.score" :score-scale="change.after.scale" />
                   </span>
                 </UTooltip>
                 <NuxtLink :to="'/format/' + change.formatId" class="min-w-0 text-muted wrap-anywhere hover:underline">
@@ -198,16 +198,9 @@
 </template>
 
 <script setup lang="ts">
-import { restrictionIcons, valueLabel } from '~/utils/banlist';
-import type { RestrictionChange } from '@tcg-cards/model/yugioh/schema/announcement';
+import { displayRestriction } from '~/utils/banlist';
 import type { YugiohConfig, YugiohLocale } from '@tcg-cards/model/user-config';
 import { yugiohDefaultSourceOrders, yugiohLocale } from '@tcg-cards/model/user-config';
-
-/** Describes both icons as one transition for tooltips and screen readers. */
-function changeLabel(change: RestrictionChange) {
-  const previous = valueLabel(change.previous, change.previousScore, true);
-  return previous + ' → ' + valueLabel(change.status, change.score);
-}
 
 const randomAction = getYugiohRandomAction();
 
@@ -246,6 +239,11 @@ onMounted(() => {
 });
 
 const { data: card, error } = await useFetch(path, { query: requestQuery });
+const historyEntries = computed(() => card.value?.history.map(change => {
+  const before = displayRestriction(change.formatId, change.previous, change.previousScore, true);
+  const after = displayRestriction(change.formatId, change.status, change.score);
+  return { ...change, before, after, label: before.label + ' → ' + after.label };
+}));
 const requestEvent = useRequestEvent();
 
 if (requestEvent && error.value) {
