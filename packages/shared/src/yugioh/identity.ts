@@ -56,6 +56,20 @@ function distinctCids(evidence: CidEvidence[]) {
   return [...new Set(evidence.map(item => item.cid))].sort((left, right) => left - right);
 }
 
+/** Groups the two swapped TCG passwords under their Japanese codes while retaining the original evidence. */
+function japaneseCode({ code, cid }: CidEvidence) {
+  // Artmage Academic Arcane Arts Acropolis and Theorealize use opposite passwords in Japan.
+  if (cid === 21465 && code === '48739627') {
+    return '74733322';
+  }
+
+  if (cid === 21466 && code === '74733322') {
+    return '48739627';
+  }
+
+  return code;
+}
+
 /** Resolves candidate card identities and holds ambiguous records for review. */
 export function projectIdentities(input: BabelRecord[], evidence: CidEvidence[]) {
   const records = input.filter(record => !record.prerelease);
@@ -64,7 +78,7 @@ export function projectIdentities(input: BabelRecord[], evidence: CidEvidence[])
   const byCode = new Map(Object.entries(groupBy(records, record => correctionApplies && isTiamite(record)
     ? tiamiteCorrection.correctedValue
     : record.code)));
-  const evidenceByCode = new Map(Object.entries(groupBy(evidence, item => item.code)));
+  const evidenceByCode = new Map(Object.entries(groupBy(evidence, japaneseCode)));
   const conflicts: Conflict[] = [];
   const blocked = new Set<string>();
   const mainCodesByCid = new Map<number, string[]>();

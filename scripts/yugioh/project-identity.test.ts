@@ -28,6 +28,7 @@ test('previews traceable identities from read-only source snapshots', () => {
       [46986414, 0], [36996508, 46986414], [36996509, 46986414],
       [10000001, 0], [10000002, 0], [10000003, 0], [10000004, 89913287],
       [89913287, 0], [123, 0],
+      [74733322, 0], [48739627, 0],
     ]);
     writeDatabase(join(dir, 'release-betb.cdb'), [[89913287, 0]]);
     writeDatabase(join(dir, 'cards-skills.cdb'), [[300101001, 0]]);
@@ -42,10 +43,14 @@ test('previews traceable identities from read-only source snapshots', () => {
       ambiguousTiamiteAlias: { id: 10000004, cid: 23363 },
       conflicting:           { id: 10000001, cid: 5000 },
       duplicate:             { id: 10000002, cid: 5002 },
+      acropolis:             { id: 74733322, cid: 21465 },
+      theorealize:           { id: 48739627, cid: 21466 },
     }));
     writeFileSync(ygoprodeck, JSON.stringify({ data: [
       { id: 10000001, misc_info: [{ konami_id: 5001 }] },
       { id: 10000003, misc_info: [{ konami_id: 5002 }] },
+      { id: 48739627, misc_info: [{ konami_id: 21465 }] },
+      { id: 74733322, misc_info: [{ konami_id: 21466 }] },
     ] }));
 
     const args = [
@@ -67,6 +72,14 @@ test('previews traceable identities from read-only source snapshots', () => {
       expect.objectContaining({
         cardId:  '46986414', cid:     4041,
         aliases: [expect.objectContaining({ sourceRecordId: '36996508' })],
+      }),
+      expect.objectContaining({
+        cardId:   '48739627', cid:      21466,
+        evidence: expect.arrayContaining([expect.objectContaining({ source: 'ygoprodeck', code: '74733322' })]),
+      }),
+      expect.objectContaining({
+        cardId:   '74733322', cid:      21465,
+        evidence: expect.arrayContaining([expect.objectContaining({ source: 'ygoprodeck', code: '48739627' })]),
       }),
       expect.objectContaining({
         cardId:  '89813287', cid:     23363,
