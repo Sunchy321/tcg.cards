@@ -3,10 +3,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import type { BabelRecord, CidEvidence } from './identity';
+import type { CdbRecord, CidEvidence } from './identity';
 
-/** Card facts stored directly in one BabelCDB data and text record. */
-export interface BabelFacts {
+/** Card facts stored directly in one SQLite data and text record. */
+export interface CdbFacts {
   ot:          number;
   setcode:     bigint;
   type:        number;
@@ -22,7 +22,7 @@ export interface BabelFacts {
 /** Rejects source integers that cannot fit the card fact's JS number representation. */
 function readNumber(value: unknown) {
   if (typeof value !== 'bigint' || !Number.isSafeInteger(Number(value))) {
-    throw new Error('BabelCDB contains an invalid integer');
+    throw new Error('Card database contains an invalid integer');
   }
   return Number(value);
 }
@@ -30,7 +30,7 @@ function readNumber(value: unknown) {
 /** Keeps the complete signed SQLite bitfield without losing JS number precision. */
 function readSetcode(value: unknown) {
   if (typeof value !== 'bigint') {
-    throw new Error('BabelCDB contains an invalid set code');
+    throw new Error('Card database contains an invalid set code');
   }
   return value;
 }
@@ -43,7 +43,7 @@ interface Snapshot {
   sha256:  string;
 }
 
-/** Formats a BabelCDB number while preserving leading zeroes on card passwords. */
+/** Formats a card number while preserving leading zeroes on card passwords. */
 function cardCode(value: number) {
   return String(value).padStart(8, '0');
 }
@@ -58,16 +58,10 @@ function snapshot(source: string, path: string, records: number, bytes = readFil
   };
 }
 
-/** Reads identity rows from the released card and skill snapshots. */
-export function readBabel(dir: string) {
-  const datasets = readdirSync(dir).filter(name => /^(cards(?:-skills)?|release-.+)\.cdb$/.test(name)).sort();
-
-  if (!datasets.includes('cards.cdb')) {
-    throw new Error(`Missing cards.cdb in ${dir}`);
-  }
-
-  const records: BabelRecord[] = [];
-  const facts = new Map<BabelRecord, BabelFacts>();
+/** Reads the requested SQLite files and keeps each record tied to its own source. */
+function readDatabases(source: CdbRecord['source'], dir: string, datasets: string[]) {
+  const records: CdbRecord[] = [];
+  const facts = new Map<CdbRecord, CdbFacts>();
   const sources = datasets.map(dataset => {
     const path = join(dir, dataset);
     const bytes = readFileSync(path);
@@ -81,7 +75,7 @@ export function readBabel(dir: string) {
     const rows = statement.all();
 
     if (rows.length === 0) {
-      throw new Error(`Empty BabelCDB snapshot: ${dataset}`);
+      throw new Error(`Empty ${source} snapshot: ${dataset}`);
     }
 
     for (const row of rows) {
@@ -93,7 +87,8 @@ export function readBabel(dir: string) {
         throw new Error(`Invalid identity row in ${dataset}: ${id}`);
       }
 
-      const record: BabelRecord = {
+      const record: CdbRecord = {
+        source,
         dataset,
         sourceRecordId: String(id),
         code:           cardCode(id),
@@ -116,13 +111,37 @@ export function readBabel(dir: string) {
     }
 
     if (!readFileSync(path).equals(bytes)) {
-      throw new Error(`BabelCDB snapshot changed while being read: ${dataset}`);
+      throw new Error(`${source} snapshot changed while being read: ${dataset}`);
     }
 
-    return snapshot('babelcdb', path, rows.length, bytes);
+    return snapshot(source, path, rows.length, bytes);
   });
 
   return { records, sources, facts };
+}
+
+/** Uses YGOPRO for ordinary cards and BabelCDB for Skills and matching English fallback text. */
+export function readCardSnapshots(ygoproDir: string, babelDir: string) {
+  const ordinary = readDatabases('ygopro', join(ygoproDir, 'locales', 'en-US'), ['cards.cdb']);
+  const skills = readDatabases('babelcdb', babelDir, ['cards-skills.cdb']);
+  const files = readdirSync(babelDir).filter(name => /^(cards|release-.+)\.cdb$/.test(name)).sort();
+  const fallback = readDatabases('babelcdb', babelDir, files);
+  const english = new Map<string, CdbFacts>();
+
+  for (const [record, facts] of [...fallback.facts, ...skills.facts]) {
+    // Only the original BETB translation needs the reviewed Tiamite correction.
+    const code = record.dataset === 'release-betb.cdb' && record.code === '89913287' ? '89813287' : record.code;
+    if (!record.prerelease && record.alias === null && facts.name && !english.has(code)) {
+      english.set(code, facts);
+    }
+  }
+
+  return {
+    records: [...ordinary.records, ...skills.records],
+    facts:   new Map([...ordinary.facts, ...skills.facts]),
+    sources: [...ordinary.sources, ...skills.sources, ...fallback.sources],
+    english,
+  };
 }
 
 /** Validates the shape of a JSON source record before reading its identity fields. */

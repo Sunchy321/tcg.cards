@@ -380,7 +380,10 @@ A name for the same Yu-Gi-Oh! card in the same language from a distinct translat
 The official Simplified Chinese translation of a card's name and text. The game's Chinese card database provides official translations separately from the CNOCG community translations.
 
 ### card code (卡牌码)
-The canonical decimal ID of a Yu-Gi-Oh! card, supplied by its released BabelCDB main record or a reviewed correction. A card code can be a printed password or a simulator code.
+The canonical decimal ID of a Yu-Gi-Oh! card, supplied by YGOPRO for ordinary cards and BabelCDB for Skills, subject to reviewed corrections. A card code can be a printed password or a simulator code.
+
+### rules namesake (规则同名卡)
+A distinct card that shares a name with another card under the game rules. A shared rules name does not imply a shared Konami CID or card code.
 
 ### card password (八位卡密)
 The 8-digit decimal code associated with a Yu-Gi-Oh! card, stored as a fixed-width string. It is an external fact, unique when present and absent when the source value is 0 or out of range. It is not the card's identity.

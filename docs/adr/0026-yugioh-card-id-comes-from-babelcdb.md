@@ -1,5 +1,7 @@
 # A Yu-Gi-Oh! card ID comes from the released BabelCDB main record
 
+Superseded by [ADR 0028](0028-yugioh-ordinary-card-codes-come-from-ygopro.md).
+
 A released BabelCDB main record supplies the canonical decimal card code. The local projector stores the code as text to preserve leading zeroes and simulator codes, including nine-digit Skill codes. The official Konami CID links source records to that identity. An alias requires matching CID evidence before joining the main record. A reviewed source correction may change the candidate code while preserving the original dataset and row key. A conflicting CID or established source mapping is held for review.
 
 **Why**

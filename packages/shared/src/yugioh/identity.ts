@@ -1,7 +1,8 @@
 import { groupBy } from 'lodash-es';
 
-/** Keeps BabelCDB's original dataset and row key alongside its identity fields. */
-export interface BabelRecord {
+/** Keeps each card database's original dataset and row key alongside its identity fields. */
+export interface CdbRecord {
+  source:         'ygopro' | 'babelcdb';
   dataset:        string;
   sourceRecordId: string;
   code:           string;
@@ -23,7 +24,7 @@ interface Conflict {
   reason:   string;
   codes:    string[];
   cids:     number[];
-  records:  BabelRecord[];
+  records:  CdbRecord[];
   evidence: CidEvidence[];
 }
 
@@ -31,25 +32,40 @@ interface Conflict {
 interface Card {
   cardId:   string;
   cid:      number | null;
-  records:  BabelRecord[];
-  aliases:  BabelRecord[];
+  records:  CdbRecord[];
+  aliases:  CdbRecord[];
   evidence: CidEvidence[];
 }
 
-const tiamiteCorrection = {
-  source:         'babelcdb',
-  dataset:        'release-betb.cdb',
-  sourceRecordId: '89913287',
-  field:          'datas.id',
-  expectedValue:  '89913287',
-  correctedValue: '89813287',
-  evidence:       ['https://www.ygocdb.com/card/89813287', 'https://www.card-museum.com/?pid=192676849'],
-};
+// This Normal Monster has a simulator code and an official CID but no printed password.
+export const normalBlackLusterSoldier = { code: '05405695', alias: '05405694', cid: 19092 };
 
-/** Returns the approved correction only for its original BabelCDB row. */
-function isTiamite(record: BabelRecord) {
-  return record.dataset === tiamiteCorrection.dataset && record.sourceRecordId === tiamiteCorrection.sourceRecordId;
-}
+// These YGOPRO aliases share a rules name but have their own reviewed Konami identities.
+// Keep the original alias in the source evidence and require the exact code, target and CID.
+const separateCards = new Map<string, { alias: string, cid: number }>([
+  ['00295517', { alias: '22702055', cid: 5387 }],
+  ['02819435', { alias: '22702055', cid: 12970 }],
+  ['03294539', { alias: '80321197', cid: 22546 }],
+  [normalBlackLusterSoldier.code, normalBlackLusterSoldier],
+  ['06218704', { alias: '13331639', cid: 19172 }],
+  ['13857930', { alias: '17732278', cid: 7441 }],
+  ['19832229', { alias: '01295111', cid: 23873 }],
+  ['26534688', { alias: '22702055', cid: 15293 }],
+  ['27927359', { alias: '76812113', cid: 6187 }],
+  ['28306253', { alias: '30243636', cid: 21440 }],
+  ['30933452', { alias: '67712104', cid: 24018 }],
+  ['34103656', { alias: '22702055', cid: 10279 }],
+  ['54415063', { alias: '76812113', cid: 6188 }],
+  ['59128241', { alias: '41463181', cid: 23859 }],
+  ['68679595', { alias: '56840427', cid: 16421 }],
+  ['73819701', { alias: '68468459', cid: 22127 }],
+  ['74335036', { alias: '24094653', cid: 11504 }],
+  ['75402014', { alias: '56840427', cid: 16000 }],
+  ['78734254', { alias: '17955766', cid: 7174 }],
+  ['80316585', { alias: '76812113', cid: 5239 }],
+  ['82616239', { alias: '85066822', cid: 21623 }],
+  ['91932350', { alias: '76812113', cid: 6186 }],
+]);
 
 /** Deduplicates and sorts CIDs from the supplied evidence. */
 function distinctCids(evidence: CidEvidence[]) {
@@ -71,39 +87,31 @@ function japaneseCode({ code, cid }: CidEvidence) {
 }
 
 /** Resolves candidate card identities and holds ambiguous records for review. */
-export function projectIdentities(input: BabelRecord[], evidence: CidEvidence[]) {
+export function projectIdentities(input: CdbRecord[], evidence: CidEvidence[]) {
   const records = input.filter(record => !record.prerelease);
-  const correctionRecord = records.find(isTiamite);
-  const correctionApplies = correctionRecord?.alias === null;
-  const byCode = new Map(Object.entries(groupBy(records, record => correctionApplies && isTiamite(record)
-    ? tiamiteCorrection.correctedValue
-    : record.code)));
+  const byCode = new Map(Object.entries(groupBy(records, record => record.code)));
   const evidenceByCode = new Map(Object.entries(groupBy(evidence, japaneseCode)));
   const conflicts: Conflict[] = [];
   const blocked = new Set<string>();
+  const mainCodes = new Set<string>();
   const mainCodesByCid = new Map<number, string[]>();
   const cards = new Map<string, Card>();
   const codes = [...byCode.keys()].sort();
 
   /** Collects records and CID evidence for a review item. */
-  function report(reason: string, codes: string[], records: BabelRecord[]) {
+  function report(reason: string, codes: string[], records: CdbRecord[]) {
     const evidence = [...new Set(codes)].flatMap(code => evidenceByCode.get(code) ?? []);
     conflicts.push({ reason, codes, cids: distinctCids(evidence), records, evidence });
-  }
-
-  if (correctionRecord && !correctionApplies) {
-    blocked.add(correctionRecord.code);
-    report('correction-target-changed', [correctionRecord.code], [correctionRecord]);
   }
 
   for (const code of codes) {
     const sources = byCode.get(code)!;
     const aliases = new Set(sources.map(record => record.alias));
 
-    // A corrected code may not take over an independently observed BabelCDB record.
-    if (aliases.size > 1 || new Set(sources.map(record => record.sourceRecordId)).size > 1) {
+    // A Skill and an ordinary card must never silently share an identity.
+    if (new Set(sources.map(record => record.source)).size > 1 || aliases.size > 1 || new Set(sources.map(record => record.sourceRecordId)).size > 1) {
       blocked.add(code);
-      report('babel-code-collision', [code], sources);
+      report('card-code-collision', [code], sources);
     }
 
     const cids = distinctCids(evidenceByCode.get(code) ?? []);
@@ -113,7 +121,10 @@ export function projectIdentities(input: BabelRecord[], evidence: CidEvidence[])
       report('code-multiple-cids', [code], sources);
     }
 
-    if (aliases.has(null)) {
+    const record = sources[0]!;
+    const reviewed = record.source === 'ygopro' ? separateCards.get(code) : undefined;
+    if (aliases.has(null) || (reviewed && reviewed.alias === record.alias && cids.length === 1 && reviewed.cid === cids[0])) {
+      mainCodes.add(code);
       for (const cid of cids) {
         const codes = mainCodesByCid.get(cid) ?? [];
         codes.push(code);
@@ -132,7 +143,7 @@ export function projectIdentities(input: BabelRecord[], evidence: CidEvidence[])
   for (const code of codes) {
     const sources = byCode.get(code)!;
 
-    if (!blocked.has(code) && sources[0]!.alias === null) {
+    if (!blocked.has(code) && mainCodes.has(code)) {
       const evidence = evidenceByCode.get(code) ?? [];
       cards.set(code, { cardId: code, cid: evidence[0]?.cid ?? null, records: sources, aliases: [], evidence: [...evidence] });
     }
@@ -142,25 +153,18 @@ export function projectIdentities(input: BabelRecord[], evidence: CidEvidence[])
     const sources = byCode.get(code)!;
     const alias = sources[0]!.alias;
 
-    if (alias === null || blocked.has(code)) {
+    if (alias === null || mainCodes.has(code) || blocked.has(code)) {
       continue;
     }
 
-    const target = correctionApplies && alias === tiamiteCorrection.expectedValue ? tiamiteCorrection.correctedValue : alias;
-
-    if (target !== alias && byCode.has(alias)) {
-      report('alias-target-ambiguous', [code, alias, target], sources);
-      continue;
-    }
-
-    const card = cards.get(target);
+    const card = cards.get(alias);
     const evidence = evidenceByCode.get(code) ?? [];
     const cid = evidence[0]?.cid;
 
     if (!card) {
-      report('alias-target-unresolved', [code, target], sources);
+      report('alias-target-unresolved', [code, alias], sources);
     } else if (cid === undefined || card.cid === null || card.cid !== cid) {
-      report(cid !== undefined && card.cid !== null ? 'alias-cid-conflict' : 'alias-cid-unverified', [code, target], sources);
+      report(cid !== undefined && card.cid !== null ? 'alias-cid-conflict' : 'alias-cid-unverified', [code, alias], sources);
     } else {
       card.aliases.push(...sources);
       card.evidence.push(...evidence);
@@ -175,8 +179,7 @@ export function projectIdentities(input: BabelRecord[], evidence: CidEvidence[])
       conflicts:             conflicts.length,
       prereleaseRowsSkipped: input.length - records.length,
     },
-    corrections: correctionApplies ? [tiamiteCorrection] : [],
-    cards:       [...cards.values()],
+    cards: [...cards.values()],
     conflicts,
   };
 }

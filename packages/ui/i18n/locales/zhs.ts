@@ -73,6 +73,7 @@ export default {
       sourceItemAriaLabel:  '{source}，当前优先级第 {position}。使用左右方向键调整顺序。',
       sourceStandard:       '标准译文',
       sourceMasterDuel:     'Master Duel',
+      sourceYgopro:         'YGOPRO',
       sourceNwbbs:          'NWBBS',
       sourceCnocg:          'CNOCG',
       sourceBabelcdb:       'BabelCDB',

@@ -121,7 +121,7 @@ const sharedScope = { type: 'yugioh_workflow', key: 'global', snapshot: {} };
 registerSimpleTask({
   taskType:       'yugioh_project',
   label:          '游戏王卡牌数据投影',
-  version:        '2026-12-09:v3',
+  version:        '2026-12-14:v4',
   supportsResume: false,
   scope:          () => sharedScope,
 }, () => ({

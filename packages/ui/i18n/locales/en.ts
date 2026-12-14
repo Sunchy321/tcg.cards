@@ -73,6 +73,7 @@ export default {
       sourceItemAriaLabel:  '{source}, priority {position}. Use the left and right arrow keys to reorder.',
       sourceStandard:       'Standard translation',
       sourceMasterDuel:     'Master Duel',
+      sourceYgopro:         'YGOPRO',
       sourceNwbbs:          'NWBBS',
       sourceCnocg:          'CNOCG',
       sourceBabelcdb:       'BabelCDB',

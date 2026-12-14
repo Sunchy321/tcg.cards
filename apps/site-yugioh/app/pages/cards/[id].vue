@@ -421,6 +421,7 @@ const sourceLabelKeys: Record<string, string> = {
   '':       'yugioh.settings.sourceStandard',
   cnocg:    'yugioh.settings.sourceCnocg',
   md:       'yugioh.settings.sourceMasterDuel',
+  ygopro:   'yugioh.settings.sourceYgopro',
   nwbbs:    'yugioh.settings.sourceNwbbs',
   babelcdb: 'yugioh.settings.sourceBabelcdb',
 };

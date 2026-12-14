@@ -1,10 +1,12 @@
 import { Database } from 'bun:sqlite';
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** Creates the identity columns of a BabelCDB snapshot. */
+import { projectIdentities } from '@tcg-cards/shared/yugioh/identity';
+
+/** Creates the identity columns of a card snapshot. */
 function writeDatabase(path: string, rows: [number, number][]) {
   using database = new Database(path, { create: true });
   database.exec(`
@@ -24,10 +26,13 @@ test('previews traceable identities from read-only source snapshots', () => {
   const dir = mkdtempSync(join(tmpdir(), 'yugioh-identity-'));
 
   try {
-    writeDatabase(join(dir, 'cards.cdb'), [
+    const ygopro = join(dir, 'ygopro-database');
+    mkdirSync(join(ygopro, 'locales', 'en-US'), { recursive: true });
+    writeDatabase(join(dir, 'cards.cdb'), [[77777777, 0]]);
+    writeDatabase(join(ygopro, 'locales', 'en-US', 'cards.cdb'), [
       [46986414, 0], [36996508, 46986414], [36996509, 46986414],
-      [10000001, 0], [10000002, 0], [10000003, 0], [10000004, 89913287],
-      [89913287, 0], [123, 0],
+      [10000001, 0], [10000002, 0], [10000003, 0], [10000004, 89813287],
+      [89813287, 0], [123, 0],
       [74733322, 0], [48739627, 0],
     ]);
     writeDatabase(join(dir, 'release-betb.cdb'), [[89913287, 0]]);
@@ -55,7 +60,7 @@ test('previews traceable identities from read-only source snapshots', () => {
 
     const args = [
       process.execPath, join(import.meta.dir, 'project-identity.ts'),
-      '--babelcdb', dir, '--ygocdb', ygocdb, '--ygoprodeck', ygoprodeck,
+      '--ygopro', ygopro, '--babelcdb', dir, '--ygocdb', ygocdb, '--ygoprodeck', ygoprodeck,
     ];
     const result = Bun.spawnSync(args);
     expect(result.stderr.toString()).toBe('');
@@ -68,7 +73,10 @@ test('previews traceable identities from read-only source snapshots', () => {
         cardId:  '00000123', cid:     null,
         records: [expect.objectContaining({ sourceRecordId: '123' })],
       }),
-      expect.objectContaining({ cardId: '300101001', cid: null }),
+      expect.objectContaining({
+        cardId:  '300101001', cid:     null,
+        records: [expect.objectContaining({ source: 'babelcdb', dataset: 'cards-skills.cdb' })],
+      }),
       expect.objectContaining({
         cardId:  '46986414', cid:     4041,
         aliases: [expect.objectContaining({ sourceRecordId: '36996508' })],
@@ -83,16 +91,14 @@ test('previews traceable identities from read-only source snapshots', () => {
       }),
       expect.objectContaining({
         cardId:  '89813287', cid:     23363,
-        aliases: [],
-        records: [expect.objectContaining({ sourceRecordId: '89913287', dataset: 'release-betb.cdb' })],
+        aliases: [expect.objectContaining({ sourceRecordId: '10000004' })],
+        records: [expect.objectContaining({ source: 'ygopro', sourceRecordId: '89813287', dataset: 'cards.cdb' })],
       }),
-      expect.objectContaining({ cardId: '89913287', cid: null }),
     ]);
     expect(preview.conflicts).toEqual(expect.arrayContaining([
       expect.objectContaining({ reason: 'alias-cid-unverified', codes: ['36996509', '46986414'] }),
       expect.objectContaining({ reason: 'code-multiple-cids', codes: ['10000001'], cids: [5000, 5001] }),
       expect.objectContaining({ reason: 'cid-multiple-main-codes', codes: ['10000002', '10000003'], cids: [5002] }),
-      expect.objectContaining({ reason: 'alias-target-ambiguous', codes: ['10000004', '89913287', '89813287'] }),
     ]));
     expect(preview.sources).toEqual(expect.arrayContaining([
       expect.objectContaining({ dataset: 'cards.cdb', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) }),
@@ -100,4 +106,25 @@ test('previews traceable identities from read-only source snapshots', () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('separates reviewed namesakes and keeps unreviewed aliases in the preview', () => {
+  const entries: [string, string | null, number][] = [
+    ['73819701', '68468459', 22127], ['68468459', null, 15245],
+    ['05405695', '05405694', 19092], ['05405694', null, 4370],
+    ['05405696', '05405694', 99999], ['03294539', '80321197', 99998], ['80321197', null, 9801],
+  ];
+  const result = projectIdentities(
+    entries.map(([code, alias]) => ({
+      source: 'ygopro', dataset: 'cards.cdb', sourceRecordId: String(Number(code)), code, alias, prerelease: false,
+    })),
+    entries.map(([code, , cid]) => ({
+      source: 'ygocdb', dataset: 'ygocdb.json', sourceRecordId: String(cid), code, cid,
+    })),
+  );
+
+  expect(result.cards.map(card => [card.cardId, card.cid])).toEqual([
+    ['05405694', 4370], ['05405695', 19092], ['68468459', 15245], ['73819701', 22127], ['80321197', 9801],
+  ]);
+  expect(result.conflicts.map(row => row.codes[0])).toEqual(['03294539', '05405696']);
 });

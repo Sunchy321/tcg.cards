@@ -39,7 +39,7 @@ export type YugiohLocale = z.infer<typeof yugiohLocale>;
 export const yugiohDefaultSourceOrders: Record<YugiohLocale, string[]> = {
   ja:  [''],
   en:  ['', 'babelcdb'],
-  zhs: ['', 'nwbbs', 'cnocg', 'md'],
+  zhs: ['ygopro', '', 'nwbbs', 'cnocg', 'md'],
   ae:  [''],
   ko:  [''],
   fr:  [''],

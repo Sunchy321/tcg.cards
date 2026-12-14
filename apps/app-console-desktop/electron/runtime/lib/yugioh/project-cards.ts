@@ -1,20 +1,21 @@
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { count, eq, isNull, sql } from 'drizzle-orm';
+import { count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { groupBy } from 'lodash-es';
 
 import type { CardLocalization } from '@tcg-cards/db/schema/local/yugioh';
 import { Card, CardSource, ImportBatch, ImportFailure } from '@tcg-cards/db/schema/local/yugioh';
-import { projectIdentities } from '@tcg-cards/shared/yugioh/identity';
-import { readBabel, readEvidence } from '@tcg-cards/shared/yugioh/snapshots';
+import { normalBlackLusterSoldier, projectIdentities } from '@tcg-cards/shared/yugioh/identity';
+import { readCardSnapshots, readEvidence } from '@tcg-cards/shared/yugioh/snapshots';
 
 import { createYugiohProjectionProgress, type YugiohProjectionProgress } from '../../../../shared/yugioh-projection-progress';
 import { parseCardsJson } from './cards-source';
 import { loadOfficialLocalizations, writeLocalizations } from './project-localizations';
 import { projectChineseLocalizations } from './localizations';
+import { readYgoproLocalizations } from './ygopro-localizations';
 
 import type { YugiohLocalDb } from './yugioh-local-db';
-import type { BabelFacts } from '@tcg-cards/shared/yugioh/snapshots';
+import type { CdbFacts } from '@tcg-cards/shared/yugioh/snapshots';
 
 /** Reserves known CIDs for their current canonical card and rejects ambiguous writes. */
 export function planCardWrites<T extends { cardId: string, cid: number | null }>(
@@ -46,10 +47,9 @@ function digest(value: unknown) {
     typeof item === 'bigint' ? String(item) : item)).digest('hex');
 }
 
-/** Returns BabelCDB's card-level facts without touching independently managed images. */
-function cardFacts(facts: BabelFacts) {
+/** Leaves print availability and independently managed images untouched. */
+function cardFacts(facts: CdbFacts) {
   return {
-    ot:        facts.ot,
     setcode:   facts.setcode,
     type:      facts.type,
     attack:    facts.attack,
@@ -67,25 +67,28 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
 }) {
   const { signal, onProgress } = options ?? {};
   const progress = createYugiohProjectionProgress(onProgress);
-  await progress('read', 0, 4);
+  await progress('read', 0, 5);
   signal?.throwIfAborted();
-  const babel = readBabel(join(directory, 'BabelCDB'));
-  await progress('read', 1, 4);
+  const snapshots = readCardSnapshots(join(directory, 'ygopro-database'), join(directory, 'BabelCDB'));
+  await progress('read', 1, 5);
   signal?.throwIfAborted();
   const ygocdb = readEvidence('ygocdb', join(directory, 'ygocdb.json'));
-  await progress('read', 2, 4);
+  await progress('read', 2, 5);
   signal?.throwIfAborted();
   const ygoprodeck = readEvidence('ygoprodeck', join(directory, 'ygoprodeck.json'));
-  await progress('read', 3, 4);
+  await progress('read', 3, 5);
   signal?.throwIfAborted();
-  const identity = projectIdentities(babel.records, [...ygocdb.records, ...ygoprodeck.records]);
+  const ygopro = readYgoproLocalizations(directory);
+  await progress('read', 4, 5);
+  signal?.throwIfAborted();
+  const identity = projectIdentities(snapshots.records, [...ygocdb.records, ...ygoprodeck.records]);
   const translations = parseCardsJson(ygocdb.text);
   const translationByCid = groupBy(translations.cards.filter(card => card.cid !== null), card => card.cid);
-  const fingerprints = new Map(babel.sources.map(source => [source.dataset, source.sha256]));
+  const fingerprints = new Map(snapshots.sources.map(source => [`${source.source}:${source.dataset}`, source.sha256]));
   const conflictingFacts: string[] = [];
   const candidates = identity.cards.flatMap(card => {
     const facts = card.records.flatMap(record => {
-      const value = babel.facts.get(record);
+      const value = snapshots.facts.get(record);
       return value ? [value] : [];
     });
 
@@ -102,7 +105,7 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
     throw new Error('没有可整理的卡牌，请核对游戏王数据目录中的资料。');
   }
 
-  await progress('read', 4, 4);
+  await progress('read', 5, 5);
 
   const result = await db.transaction(async tx => {
     signal?.throwIfAborted();
@@ -121,12 +124,12 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
     const existing = await tx.select({ id: Card.id, cid: Card.cid, password: Card.password }).from(Card);
     const passwordOwners = new Map(existing.flatMap(card => card.password == null ? [] : [[card.password, card.id]] as const));
     const plan = planCardWrites(candidates, existing);
-    const sourceMappings = await tx.select().from(CardSource).where(eq(CardSource.source, 'babelcdb'));
-    const mapped = new Map(sourceMappings.map(row => [`${row.dataset}:${row.sourceRecordId}`, row.cardId]));
+    const sourceMappings = await tx.select().from(CardSource).where(inArray(CardSource.source, ['ygopro', 'babelcdb']));
+    const mapped = new Map(sourceMappings.map(row => [`${row.source}:${row.dataset}:${row.sourceRecordId}`, row.cardId]));
     const conflictingMappings: string[] = [];
     const cards = plan.cards.filter(card => {
       const available = [...card.records, ...card.aliases].every(record => {
-        const owner = mapped.get(`${record.dataset}:${record.sourceRecordId}`);
+        const owner = mapped.get(`${record.source}:${record.dataset}:${record.sourceRecordId}`);
         return owner === undefined || owner === card.cardId;
       });
       if (!available) {
@@ -136,10 +139,10 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
     });
     const now = new Date();
     const [batch] = await tx.insert(ImportBatch).values({
-      source:            'babelcdb',
+      source:            'ygopro',
       sourceUrl:         directory,
-      archiveHash:       digest([...babel.sources, ygocdb.source, ygoprodeck.source]),
-      sourceRecordCount: babel.records.length,
+      archiveHash:       digest([...snapshots.sources, ygocdb.source, ygoprodeck.source, ygopro.sha256]),
+      sourceRecordCount: snapshots.records.length,
       status:            'running',
     }).returning({ id: ImportBatch.id });
 
@@ -167,6 +170,11 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
 
     /** Keeps compatibility with image lookups only when the independent source also supplies the exact code. */
     function imagePassword(card: (typeof cards)[number]) {
+      // Normal Black Luster Soldier has a simulator code but no printed password.
+      if (card.cardId === normalBlackLusterSoldier.code && card.cid === normalBlackLusterSoldier.cid) {
+        return null;
+      }
+
       const evidence = card.cid == null ? undefined : translationByCid[card.cid];
       const password = evidence?.length === 1 ? evidence[0]?.password : null;
       if (password !== card.cardId) {
@@ -177,6 +185,9 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
       return owner === undefined || owner === card.cardId ? password : null;
     }
 
+    const nextPassword = sql`case
+      when excluded.id = ${normalBlackLusterSoldier.code} and excluded.cid = ${normalBlackLusterSoldier.cid} then null
+      else coalesce(${Card.password}, excluded.password) end`;
     let changed = 0;
     await progress('cards', 0, cards.length);
     for (let index = 0; index < cards.length; index += 500) {
@@ -188,8 +199,7 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
           target: Card.id,
           set:    {
             cid:       sql`excluded.cid`,
-            password:  sql`coalesce(${Card.password}, excluded.password)`,
-            ot:        sql`excluded.ot`,
+            password:  nextPassword,
             setcode:   sql`excluded.setcode`,
             type:      sql`excluded.type`,
             attack:    sql`excluded.attack`,
@@ -200,19 +210,19 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
             deletedAt: null,
             updatedAt: now,
           },
-          setWhere: sql`(${Card.cid}, ${Card.ot}, ${Card.setcode}, ${Card.type}, ${Card.attack}, ${Card.defense}, ${Card.level}, ${Card.race}, ${Card.attribute})
-            is distinct from (excluded.cid, excluded.ot, excluded.setcode, excluded.type, excluded.attack, excluded.defense, excluded.level, excluded.race, excluded.attribute)
-            or (${Card.password} is null and excluded.password is not null)
+          setWhere: sql`(${Card.cid}, ${Card.setcode}, ${Card.type}, ${Card.attack}, ${Card.defense}, ${Card.level}, ${Card.race}, ${Card.attribute})
+            is distinct from (excluded.cid, excluded.setcode, excluded.type, excluded.attack, excluded.defense, excluded.level, excluded.race, excluded.attribute)
+            or ${Card.password} is distinct from (${nextPassword})
             or ${Card.deletedAt} is not null`,
         }).returning({ id: Card.id });
       changed += written.length;
 
       await tx.insert(CardSource).values(chunk.flatMap(card => [...card.records, ...card.aliases].map(record => ({
-        source:           'babelcdb',
+        source:           record.source,
         dataset:          record.dataset,
         sourceRecordId:   record.sourceRecordId,
         cardId:           card.cardId,
-        sourceHash:       fingerprints.get(record.dataset)!,
+        sourceHash:       fingerprints.get(`${record.source}:${record.dataset}`)!,
         firstSeenBatchId: batch.id,
         lastSeenBatchId:  batch.id,
       })))).onConflictDoUpdate({
@@ -230,8 +240,15 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
     const officialKeys = new Set(official.rows.map(row => `${row.cardId}:${row.locale}`));
     const rows: (typeof CardLocalization.$inferInsert)[] = [...official.rows];
     for (const card of cards) {
-      if (card.facts.name && !officialKeys.has(`${card.cardId}:en`)) {
-        rows.push({ cardId: card.cardId, locale: 'en', source: 'babelcdb', name: card.facts.name, description: card.facts.description });
+      // A simulator code may identify different cards in the two databases.
+      const english = snapshots.english.get(card.cardId);
+      if (english?.name && english.type === card.facts.type && !officialKeys.has(`${card.cardId}:en`)) {
+        rows.push({ cardId: card.cardId, locale: 'en', source: 'babelcdb', name: english.name, description: english.description });
+      }
+
+      const translation = ygopro.rows.get(card.cardId);
+      if (translation) {
+        rows.push(translation);
       }
 
       const community = card.cid == null ? undefined : translationByCid[card.cid];
