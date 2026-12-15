@@ -1,7 +1,15 @@
 import { z } from 'zod';
-import { communityFormat, restriction, type Announcement } from './announcement';
+import { communityFormat, restriction, restrictionScore, type Announcement } from './announcement';
 
 export const formatDate = z.iso.date();
+
+/** One card's current restriction or point cost in a format. */
+export const formatBanlistEntry = z.strictObject({
+  cardId: z.string(),
+  status: restriction.or(z.literal('score')),
+  score:  restrictionScore.nullish(),
+  date:   formatDate,
+});
 
 export const format = z.strictObject({
   formatId:     z.string(),
@@ -9,12 +17,8 @@ export const format = z.strictObject({
     lang: z.string(),
     name: z.string(),
   }).array(),
-  sets:    z.string().array().nullable(),
-  banlist: z.strictObject({
-    cardId: z.string(),
-    status: restriction,
-    date:   formatDate,
-  }).array(),
+  sets:      z.string().array().nullable(),
+  banlist:   formatBanlistEntry.array(),
   birthday:  formatDate.nullable(),
   deathdate: formatDate.nullable(),
   tags:      z.string().array().default([]),
@@ -22,6 +26,9 @@ export const format = z.strictObject({
 
 /** Static format metadata and the latest applied card list. */
 export type Format = z.infer<typeof format>;
+
+/** One materialized entry in a format's current banlist. */
+export type FormatBanlistEntry = z.infer<typeof formatBanlistEntry>;
 
 // Keep the selector order independent of database insertion order.
 export const formatGroups = [

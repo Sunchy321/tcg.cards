@@ -18,11 +18,12 @@ export default defineEventHandler(async event => {
     ...format,
     today: new Date().toISOString().slice(0, 10),
     sets: formatSets(format.sets),
-    banlist: format.banlist.map(({ cardId, date, status }) => ({
+    banlist: format.banlist.map(({ cardId, date, status, score }) => ({
       cardId,
       name: cardName(cardId),
       effectiveDate: date,
       status,
+      ...(score != null ? { score } : {}),
     })),
     changes: format.changes.map(change => ({ ...change, name: cardName(change.cardId) })),
   };

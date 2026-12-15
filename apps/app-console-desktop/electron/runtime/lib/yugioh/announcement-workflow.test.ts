@@ -1,9 +1,12 @@
 import { expect, test } from 'bun:test';
 import { call } from '@orpc/server';
+import { eq } from 'drizzle-orm';
 import { yugiohAnnouncementRouter as router } from '../../orpc/yugioh-announcement';
 import { readLocalDatabaseUrl, setLocalDatabaseUrlOverride } from '../../runtime-config';
 import { createDb } from '@tcg-cards/db';
-import { Card } from '@tcg-cards/db/schema/local/yugioh';
+import { Card, Format } from '@tcg-cards/db/schema/local/yugioh';
+import { Format as RemoteFormat } from '@tcg-cards/db/schema/remote/yugioh';
+import { initialFormats } from '@tcg-cards/model/yugioh/schema/format';
 import { apply, get, list, publish, remove, save } from './announcement-workflow';
 
 // Only disposable databases with the shared schema and fixture cards 1 and 2.
@@ -176,6 +179,84 @@ test.skipIf(!origin)('community publishers and direct Trinity transitions surviv
     }
     await apply(local);
     await publish(local, remote);
+    await Promise.all([local.$client.end(), remote.$client.end()]);
+  }
+});
+
+test.skipIf(!origin)('announcement apply materializes current banlists without changing format publication', async () => {
+  const previous = readLocalDatabaseUrl();
+  setLocalDatabaseUrlOverride(origin + '/local01');
+  const local = createDb(origin + '/local01');
+  const remote = createDb(origin + '/remote01');
+  const ids: string[] = [];
+  const base = {
+    name:          'Points sample',
+    source:        'konami' as const,
+    mode:          'changes' as const,
+    date:          '2026-01-01',
+    effectiveDate: '2026-01-01',
+    link:          [],
+    format:        'trinity' as const,
+  };
+  type FormatRow = typeof Format.$inferSelect;
+  let originalTrinity: FormatRow['banlist'] = [];
+  let originalGoat: FormatRow['banlist'] = [];
+  let remoteTrinity: FormatRow['banlist'] = [];
+  const goatStatic = [{ cardId: '2', status: 'limited' as const, date: '2005-04-01' }];
+  const trinityFilter = eq(Format.formatId, 'trinity');
+  const goatFilter = eq(Format.formatId, 'goat');
+  const remoteTrinityFilter = eq(RemoteFormat.formatId, 'trinity');
+  try {
+    await local.insert(Format).values(initialFormats).onConflictDoNothing();
+    await remote.insert(Format).values(initialFormats).onConflictDoNothing();
+    originalTrinity = (await local.select().from(Format).where(trinityFilter))[0]?.banlist ?? [];
+    originalGoat = (await local.select().from(Format).where(goatFilter))[0]?.banlist ?? [];
+    remoteTrinity = (await remote.select().from(RemoteFormat).where(remoteTrinityFilter))[0]?.banlist ?? [];
+    await local.update(Format).set({ banlist: goatStatic }).where(goatFilter);
+
+    ids.push(await call(router.create, {
+      ...base,
+      items: [
+        { type: 'card_change', cardId: '1', status: 'score', score: 0.5, effectiveDate: null },
+        { type: 'card_change', cardId: '2', status: 'banned', effectiveDate: null },
+      ],
+    }));
+    ids.push(await call(router.create, {
+      ...base,
+      date:          '2026-02-01',
+      effectiveDate: '2026-03-01',
+      items:         [{ type: 'card_change', cardId: '1', status: 'legal', effectiveDate: null }],
+    }));
+    ids.push(await call(router.create, {
+      ...base,
+      date:          '2026-04-01',
+      effectiveDate: '2999-01-01',
+      items:         [{ type: 'card_change', cardId: '2', status: 'score', score: 10, effectiveDate: null }],
+    }));
+
+    await apply(local, '2026-02-01');
+    const february = (await local.select().from(Format).where(trinityFilter))[0]?.banlist ?? [];
+    expect(february).toContainEqual({ cardId: '1', status: 'score', score: 0.5, date: '2026-01-01' });
+    expect(february).toContainEqual({ cardId: '2', status: 'banned', date: '2026-01-01' });
+    expect(february.some(item => item.cardId === '2' && item.status === 'score')).toBe(false);
+
+    await apply(local, '2026-03-02');
+    const march = (await local.select().from(Format).where(trinityFilter))[0]?.banlist ?? [];
+    expect(march).not.toContainEqual(expect.objectContaining({ cardId: '1' }));
+    expect(march).toContainEqual({ cardId: '2', status: 'banned', date: '2026-01-01' });
+
+    expect((await local.select().from(Format).where(goatFilter))[0]?.banlist).toEqual(goatStatic);
+    await publish(local, remote);
+    expect((await remote.select().from(RemoteFormat).where(remoteTrinityFilter))[0]?.banlist).toEqual(remoteTrinity);
+  } finally {
+    setLocalDatabaseUrlOverride(previous);
+    for (const id of ids) {
+      await remove(local, id);
+    }
+    await apply(local, '2026-03-02');
+    await local.update(Format).set({ banlist: originalTrinity }).where(trinityFilter);
+    await local.update(Format).set({ banlist: originalGoat }).where(goatFilter);
+    await remote.update(RemoteFormat).set({ banlist: remoteTrinity }).where(remoteTrinityFilter);
     await Promise.all([local.$client.end(), remote.$client.end()]);
   }
 });

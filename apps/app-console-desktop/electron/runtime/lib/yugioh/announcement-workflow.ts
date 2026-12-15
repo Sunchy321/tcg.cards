@@ -1,8 +1,8 @@
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { Announcement as Notice, AnnouncementItem as Item, Card } from '@tcg-cards/db/schema/shared/yugioh';
+import { Announcement as Notice, AnnouncementItem as Item, Card, Format } from '@tcg-cards/db/schema/shared/yugioh';
 import { affectedFormats, type Announcement } from '@tcg-cards/model/yugioh/schema/announcement';
 import type { YugiohLocalDb as Db } from './yugioh-local-db';
-import { AnnouncementError, applyAnnouncements } from './announcement';
+import { AnnouncementError, applyAnnouncements, replayAnnouncements } from './announcement';
 
 /** Serializes edits, replay and publication of the same announcement stream. */
 async function locked<T>(db: Db, run: (tx: Parameters<Parameters<Db['transaction']>[0]>[0]) => Promise<T>) {
@@ -74,8 +74,8 @@ export function remove(db: Db, id: string) {
   });
 }
 
-/** Rebuilds actual changes across all saved official notices. */
-export function apply(db: Db) {
+/** Rebuilds actual changes and materializes current format banlists across saved notices. */
+export function apply(db: Db, today = new Date().toISOString().slice(0, 10)) {
   return locked(db, async tx => {
     const rows = await tx.select().from(Notice).where(isNull(Notice.deletedAt)).orderBy(asc(Notice.createdAt), Notice.id);
     const items = await tx.select().from(Item).where(isNull(Item.deletedAt)).orderBy(Item.order);
@@ -86,14 +86,17 @@ export function apply(db: Db) {
       groups.set(item.announcementId, group);
     }
     const cards = await tx.select({ id: Card.id }).from(Card).where(isNull(Card.deletedAt));
-    const changes = applyAnnouncements(rows.map(row => ({
+    const replay = replayAnnouncements(rows.map(row => ({
       ...row,
       items: groups.get(row.id) ?? [],
-    })), new Set(cards.map(card => card.id)));
-    for (const [id, projection] of changes) {
+    })), new Set(cards.map(card => card.id)), today);
+    for (const [id, projection] of replay.changes) {
       await tx.update(Notice).set({ projection }).where(eq(Notice.id, id));
     }
     await tx.update(Notice).set({ projection: [] }).where(isNull(Notice.projection));
+    for (const [formatId, banlist] of replay.banlists) {
+      await tx.update(Format).set({ banlist }).where(eq(Format.formatId, formatId));
+    }
     return { formatCount: new Set(rows.flatMap(row => affectedFormats(row.format))).size, warnings: [] };
   });
 }

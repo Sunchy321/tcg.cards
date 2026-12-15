@@ -44,7 +44,7 @@ export function zeroPointCard(format: string | undefined, status: unknown) {
 
 export const genesysScore = z.int32().nonnegative();
 export const trinityStatus = z.enum(['banned', 'legal', 'score']);
-const trinityScore = z.number().nonnegative().multipleOf(0.5).max(Number.MAX_SAFE_INTEGER / 2);
+export const restrictionScore = z.number().nonnegative().multipleOf(0.5).max(Number.MAX_SAFE_INTEGER / 2);
 
 /** Checks the restriction or point scale for an authored card. */
 export function validRestriction(format: string | undefined, status: unknown, score: unknown) {
@@ -56,7 +56,7 @@ export function validRestriction(format: string | undefined, status: unknown, sc
   }
   if (format === 'trinity') {
     return status === 'score'
-      ? trinityScore.safeParse(score).success
+      ? restrictionScore.safeParse(score).success
       : trinityStatus.safeParse(status).success && score == null;
   }
   return restriction.safeParse(status).success && score == null;
@@ -70,7 +70,7 @@ export const announcementItem = z.discriminatedUnion('type', [
     type:          z.literal('card_change'),
     cardId:        z.string().trim().regex(/^(?:[1-9]\d*|0(?!0{7}$)\d{7})$/),
     status:        restriction.or(z.literal('score')),
-    score:         trinityScore.nullish(),
+    score:         restrictionScore.nullish(),
     effectiveDate: z.iso.date().nullable(),
     format:        noticeFormat.nullish(),
   }),

@@ -1,6 +1,6 @@
 import { announcement, validRestriction } from '@tcg-cards/model/yugioh/schema/announcement';
 import { expect, test } from 'bun:test';
-import { applyAnnouncements } from './announcement';
+import { applyAnnouncements, replayAnnouncements } from './announcement';
 
 const first = {
   id:            'a',
@@ -91,4 +91,90 @@ test('reopening a zero-point notice preserves eight-digit card codes with leadin
   const notice = { ...first, format: 'ocg-genesys', items: [{ ...first.items[0], cardId: '00039015', status: 'score', score: 0 }] };
   expect(announcement.parse(notice).items[0]).toMatchObject({ cardId: '00039015', status: 'legal' });
   expect(announcement.safeParse({ ...notice, items: [{ ...notice.items[0], cardId: '00000000' }] }).success).toBe(false);
+});
+
+test('materializes current banlists through today and refreshes them after future changes take effect', () => {
+  const limit = { ...first, id: 'limit' };
+  const ban = {
+    ...first,
+    id:            'ban',
+    date:          '2026-05-10',
+    effectiveDate: '2026-05-01',
+    items:         [
+      { type: 'card_change' as const, cardId: '1', status: 'banned' as const, effectiveDate: null },
+      { type: 'card_change' as const, cardId: '2', status: 'limited' as const, effectiveDate: null },
+    ],
+  };
+  const release = {
+    ...first,
+    id:            'release',
+    date:          '2026-06-10',
+    effectiveDate: '2026-06-01',
+    items:         [{ type: 'card_change' as const, cardId: '1', status: 'legal' as const, effectiveDate: null }],
+  };
+  const future = {
+    ...first,
+    id:            'future',
+    date:          '2026-07-10',
+    effectiveDate: '2026-07-01',
+    items:         [{ type: 'card_change' as const, cardId: '2', status: 'banned' as const, effectiveDate: null }],
+  };
+  const rows = [future, release, ban, limit];
+
+  expect(replayAnnouncements(rows, new Set(['1', '2']), '2026-06-15').banlists.get('ocg')).toEqual([
+    { cardId: '2', status: 'limited', date: '2026-05-01' },
+  ]);
+  expect(replayAnnouncements(rows, new Set(['1', '2']), '2026-07-01').banlists.get('ocg')).toEqual([
+    { cardId: '2', status: 'banned', date: '2026-07-01' },
+  ]);
+});
+
+test('materializes point costs and leaves formats without notices untouched', () => {
+  const trinity = {
+    ...first,
+    id:            'trinity',
+    format:        'trinity' as const,
+    effectiveDate: '2026-01-01',
+    items:         [
+      { type: 'card_change' as const, cardId: '1', status: 'score' as const, score: 0.5, effectiveDate: null },
+      { type: 'card_change' as const, cardId: '2', status: 'score' as const, score: 0, effectiveDate: null },
+      { type: 'card_change' as const, cardId: '3', status: 'banned' as const, effectiveDate: null },
+    ],
+  };
+  const genesys = {
+    ...first,
+    id:            'genesys',
+    format:        'ocg-genesys' as const,
+    effectiveDate: '2026-01-01',
+    items:         [{ type: 'card_change' as const, cardId: '4', status: 'score' as const, score: 26, effectiveDate: null }],
+  };
+
+  const replay = replayAnnouncements([trinity, genesys], new Set(['1', '2', '3', '4']), '2026-02-01');
+
+  expect([...replay.banlists.keys()].sort()).toEqual(['ocg-genesys', 'trinity']);
+  expect(replay.banlists.has('goat')).toBe(false);
+  expect(replay.banlists.has('edison')).toBe(false);
+  expect(replay.banlists.get('trinity')).toEqual([
+    { cardId: '1', status: 'score', score: 0.5, date: '2026-01-01' },
+    { cardId: '3', status: 'banned', date: '2026-01-01' },
+  ]);
+  expect(replay.banlists.get('ocg-genesys')).toEqual([
+    { cardId: '4', status: 'score', score: 26, date: '2026-01-01' },
+  ]);
+});
+
+test('materializes Traditional bans as limits', () => {
+  const advanced = {
+    ...first,
+    id:     'advanced',
+    format: 'tcg-advanced' as const,
+    items:  [{ type: 'card_change' as const, cardId: '1', status: 'banned' as const, effectiveDate: null }],
+  };
+  const replay = replayAnnouncements([advanced], new Set(['1']), '2026-04-01');
+  expect(replay.banlists.get('tcg-advanced')).toEqual([
+    { cardId: '1', status: 'banned', date: '2026-04-01' },
+  ]);
+  expect(replay.banlists.get('tcg-traditional')).toEqual([
+    { cardId: '1', status: 'limited', date: '2026-04-01' },
+  ]);
 });

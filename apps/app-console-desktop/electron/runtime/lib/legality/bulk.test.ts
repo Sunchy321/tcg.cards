@@ -761,4 +761,73 @@ describe('batch legality calculation', () => {
       }).legalities).toEqual(expected);
     }
   });
+
+  test('matches single-card and batch results for Yu-Gi-Oh! materialized announcement points', () => {
+    const formats = ['trinity'];
+    const yugiohConfig: Config = {
+      formats,
+      overallRules: [],
+      rules:        [
+        { id: announcementRuleId, slug: 'announcement', kind: 'announcement' },
+        { id: first, slug: 'allow', formats: [], cardIds: [], status: 'legal', payload: {} },
+      ],
+    };
+    const formatFacts = yugiohFormatFacts([{
+      formatId: 'trinity',
+      sets:     null,
+      banlist:  [
+        { cardId: 'pointed', status: 'score', score: 0.5, date: '2026-01-01' },
+        { cardId: 'banned', status: 'banned', date: '2026-01-01' },
+      ],
+    }]);
+    const cards: BatchCard[] = [
+      {
+        cardId:     'pointed',
+        version:    '',
+        name:       'Pointed',
+        legalities: {},
+        facts:      { id: 'pointed' },
+        prints:     [],
+      },
+      {
+        cardId:     'banned',
+        version:    '',
+        name:       'Banned',
+        legalities: {},
+        facts:      { id: 'banned' },
+        prints:     [],
+      },
+      {
+        cardId:     'ordinary',
+        version:    '',
+        name:       'Ordinary',
+        legalities: {},
+        facts:      { id: 'ordinary' },
+        prints:     [],
+      },
+    ];
+
+    const batch = computeLegalityBatch({
+      game:             'yugioh',
+      config:           yugiohConfig,
+      availableFormats: formats,
+      formatNames:      { trinity: 'Trinity' },
+      formatFacts,
+      cards,
+    });
+
+    expect(batch.cardChanges).toEqual([
+      { cardId: 'pointed', version: '', legalities: { trinity: 'score:0.5' } },
+      { cardId: 'banned', version: '', legalities: { trinity: 'banned' } },
+      { cardId: 'ordinary', version: '', legalities: { trinity: 'legal' } },
+    ]);
+    for (const card of cards) {
+      const change = batch.cardChanges.find(item => item.cardId === card.cardId);
+      expect(computeCard('yugioh', card.cardId, yugiohConfig, formats, {
+        ...formatFacts,
+        card:   card.facts,
+        prints: [],
+      }).legalities).toEqual(change!.legalities);
+    }
+  });
 });
