@@ -189,7 +189,8 @@ import { last } from 'lodash-es';
 
 import type { Format } from '@tcg-cards/model/magic/schema/format';
 import type { Legality } from '@tcg-cards/model/magic/schema/announcement';
-import { banHistory, banlistStatusOrder } from '~/utils/ban-history';
+import { banHistory, historyStatuses } from '~/utils/ban-history';
+import { compareBanlistEntries, compareBanlistGroups, compareBanlistStatuses } from '~/utils/banlist';
 import { statusChartColor } from '@tcg-cards/ui/app/utils/status-colors';
 
 import { birthday as magicBirthday, formatGroups as magicFormatGroups } from '#model/magic/schema/basic';
@@ -227,10 +228,6 @@ interface TimelineNode {
   sets:          { setId: string, status: 'legal' | 'unavailable' }[];
   banlist:       { cardId: string, status: Legality, score?: number, facet?: string, group?: string, copiedFrom?: string[] }[];
 }
-
-// ── Static constants ──────────────────────────────────────────────────────────
-
-const banlistSourceOrder = [null, 'ante', 'legendary', 'conspiracy', 'unfinity', 'offensive'];
 
 // ── Page setup ────────────────────────────────────────────────────────────────
 
@@ -424,16 +421,7 @@ const nodes = computed<TimelineNode[]>(() => {
       return a.setId < b.setId ? -1 : 1;
     });
 
-    v.banlist.sort((a, b) => {
-      if (a.status !== b.status) {
-        return banlistStatusOrder.indexOf(a.status) - banlistStatusOrder.indexOf(b.status);
-      } else if (a.score !== b.score) {
-        return (b.score ?? 0) - (a.score ?? 0);
-      } else if (a.group !== b.group) {
-        return banlistSourceOrder.indexOf(a.group ?? null) - banlistSourceOrder.indexOf(b.group ?? null);
-      }
-      return a.cardId < b.cardId ? -1 : 1;
-    });
+    v.banlist.sort(compareBanlistEntries);
   }
 
   return result;
@@ -495,20 +483,11 @@ const displayBanlist = computed<DisplayBanlistEntry[]>(() => {
   if (expandGroups.value) {
     const items = banlist.value.map(item => ({ _type: 'item' as const, ...item }));
     if (order.value === 'name') {
-      items.sort((a, b) => {
-        if (a.status !== b.status) return banlistStatusOrder.indexOf(a.status) - banlistStatusOrder.indexOf(b.status);
-        if (a.score !== b.score) return (b.score ?? 0) - (a.score ?? 0);
-        if (a.group !== b.group) return banlistSourceOrder.indexOf(a.group ?? null) - banlistSourceOrder.indexOf(b.group ?? null);
-        return a.cardId < b.cardId ? -1 : 1;
-      });
+      items.sort(compareBanlistEntries);
     } else {
-      items.sort((a, b) => {
-        if (a.group !== b.group) return banlistSourceOrder.indexOf(a.group ?? null) - banlistSourceOrder.indexOf(b.group ?? null);
-        if (a.date !== b.date) return a.date < b.date ? -1 : 1;
-        if (a.status !== b.status) return banlistStatusOrder.indexOf(a.status) - banlistStatusOrder.indexOf(b.status);
-        if (a.score !== b.score) return (b.score ?? 0) - (a.score ?? 0);
-        return a.cardId < b.cardId ? -1 : 1;
-      });
+      items.sort((a, b) => compareBanlistGroups(a.group, b.group)
+        || a.date.localeCompare(b.date)
+        || compareBanlistEntries(a, b));
     }
     return items;
   }
@@ -519,11 +498,9 @@ const displayBanlist = computed<DisplayBanlistEntry[]>(() => {
     if (item.group == null || item.copiedFrom != null || groupMap.has(item.group)) continue;
     const groupItems = banlist.value.filter(b => b.group === item.group && b.copiedFrom == null);
     const count = groupItems.length;
-    const status = groupItems.reduce<Legality>((best, cur) => {
-      const bi = banlistStatusOrder.indexOf(best);
-      const ci = banlistStatusOrder.indexOf(cur.status);
-      return ci !== -1 && (bi === -1 || ci < bi) ? cur.status : best;
-    }, groupItems[0]!.status);
+    const status = groupItems.reduce<Legality>((best, cur) =>
+      compareBanlistStatuses(cur.status, best) < 0 ? cur.status : best,
+    groupItems[0]!.status);
     const date = groupItems.reduce((earliest, cur) => cur.date < earliest ? cur.date : earliest, groupItems[0]!.date);
     groupMap.set(item.group, { _type: 'group' as const, group: item.group, count, status, date });
   }
@@ -534,15 +511,9 @@ const displayBanlist = computed<DisplayBanlistEntry[]>(() => {
   const groupEntries = [...groupMap.values()];
 
   if (order.value === 'name') {
-    // Groups always first (in banlistSourceOrder), then individual items
-    groupEntries.sort((a, b) =>
-      banlistSourceOrder.indexOf(a.group) - banlistSourceOrder.indexOf(b.group),
-    );
-    noGroupItems.sort((a, b) => {
-      if (a.status !== b.status) return banlistStatusOrder.indexOf(a.status) - banlistStatusOrder.indexOf(b.status);
-      if (a.score !== b.score) return (b.score ?? 0) - (a.score ?? 0);
-      return a.cardId < b.cardId ? -1 : 1;
-    });
+    // Groups always come first, followed by individual cards.
+    groupEntries.sort((a, b) => compareBanlistGroups(a.group, b.group));
+    noGroupItems.sort(compareBanlistEntries);
     return [...groupEntries, ...noGroupItems];
   } else {
     // date order: mix groups with individual items by their earliest date
@@ -594,7 +565,7 @@ const toNextDate = () => {
 
 const historyEnd = computed(() => date.value && date.value < dateTo.value ? date.value : dateTo.value);
 const history = computed(() => banHistory(changes.value, historyEnd.value));
-const series = computed(() => banlistStatusOrder
+const series = computed(() => historyStatuses
   .filter(id => history.value.some(row => row.counts[id]))
   .map(id => ({
     id,

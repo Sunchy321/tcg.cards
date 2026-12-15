@@ -1,9 +1,12 @@
 import type { Legality } from '@tcg-cards/model/magic/schema/announcement';
 
-export const banlistStatusOrder: Legality[] = [
+export const historyStatuses: Legality[] = [
   'banned', 'banned-in-bo1', 'banned-as-commander', 'banned-as-companion',
-  'restricted', 'suspended', 'score',
+  'restricted', 'suspended', 'score', 'game-changer',
 ];
+
+// The list also shows Game Changers and changes that remove restrictions from a card.
+export const banlistStatusOrder: Legality[] = [...historyStatuses, 'legal', 'unavailable'];
 
 /** Format events already expanded and ordered by effective date. */
 interface Event {
@@ -35,7 +38,7 @@ export function banHistory(events: Event[], cutoff: string) {
         cards.delete(cardId);
       }
 
-      if (status && banlistStatusOrder.includes(status as Legality)) {
+      if (status && historyStatuses.includes(status as Legality)) {
         counts[status] = (counts[status] ?? 0) + 1;
         cards.set(cardId, change);
       }
