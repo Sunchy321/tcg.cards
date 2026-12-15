@@ -41,4 +41,107 @@ export const lang = c
   })
   .done();
 
+export const type = c
+  .simpleSet
+  .alt('t')
+  .logical({
+    expansion: ['typeMain', 'typeSub'],
+  })
+  .done();
+
+export const attribute = c
+  .simple
+  .alt('attr')
+  .logical({
+    expansion: ['attribute'],
+  })
+  .done();
+
+export const race = c
+  .simple
+  .logical({
+    expansion: ['race'],
+  })
+  .done();
+
+export const level = c
+  .number
+  .alt('lv')
+  .logical({
+    expansion: ['level'],
+  })
+  .done();
+
+export const rank = c
+  .number
+  .alt('rk')
+  .logical({
+    expansion: ['level'],
+  })
+  .done();
+
+export const link = c
+  .number
+  .alt('lk')
+  .logical({
+    expansion: ['level'],
+  })
+  .done();
+
+export const scale = c
+  .number
+  .alt('pendulum-scale')
+  .logical({
+    expansion: ['level'],
+  })
+  .done();
+
+export const linkArrow = c
+  .number
+  .id('link-arrow')
+  .alt(['arrow', 'la'])
+  .logical({
+    valueClass:          'set',
+    collectionSemantics: 'contains-all-or-equals',
+    expansion:           ['defense'],
+  })
+  .done();
+
+export const attack = c
+  .number
+  .alt(['atk', 'a'])
+  .logical({
+    expansion: ['attack'],
+  })
+  .done();
+
+export const defense = c
+  .number
+  .alt(['def', 'd'])
+  .logical({
+    expansion: ['defense'],
+  })
+  .done();
+
+export const code = c
+  .simple
+  .logical({
+    expansion: ['cardId'],
+  })
+  .done();
+
+export const password = c
+  .simple
+  .logical({
+    expansion: ['password'],
+  })
+  .done();
+
+export const cid = c
+  .simple
+  .logical({
+    expansion: ['cid'],
+  })
+  .done();
+
 export { ambit } from '#search/index';

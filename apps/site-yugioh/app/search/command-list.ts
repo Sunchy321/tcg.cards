@@ -2,8 +2,17 @@ import { cc as create } from '#search/client/command/builder';
 import * as builtin from '#search/client/command/builtin';
 import { defaultTranslate } from '#search/client/translate';
 
+import type { CommonCommandInput } from '#search/command';
+import type { I18N } from '#search/client/command';
+
 import { yugiohLocale } from '#model/user-config';
 import { model } from '#model/yugioh/search';
+import {
+  isCardTypeToken,
+  parseYugiohLinkArrowValue,
+  yugiohAttributeMasks,
+  yugiohRaceMasks,
+} from '#model/yugioh/search/tokens';
 import { AMBITS } from '#search/ambit';
 import { QueryError } from '#search/command/error';
 
@@ -66,5 +75,195 @@ export const ambit = cc
       '<=': 'less-or-equal',
       '>':  'greater-than',
       '>=': 'greater-or-equal',
+    });
+  });
+
+const numberOperatorMap = {
+  ':':  'is',
+  '!:': 'is-not',
+  '=':  'is',
+  '!=': 'is-not',
+  '>':  'greater-than',
+  '!>': 'not-greater-than',
+  '>=': 'greater-or-equal',
+  '!>=': 'not-greater-or-equal',
+  '<':  'less-than',
+  '!<': 'not-less-than',
+  '<=': 'less-or-equal',
+  '!<=': 'not-less-or-equal',
+};
+
+/** Explains one numeric command value after validating it. */
+function explainNumber(
+  args: CommonCommandInput,
+  i18n: I18N,
+  id: string,
+  allowUnknown = false,
+) {
+  const rawValue = String(args.value);
+
+  if (allowUnknown && rawValue === '?') {
+    if (args.operator !== ':' && args.operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+    return defaultTranslate(
+      { ...args, value: i18n('$.parameter.unknown') },
+      i18n,
+      id,
+      numberOperatorMap,
+    );
+  }
+
+  if (!/^\d+$/.test(rawValue)) {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  return defaultTranslate(args, i18n, id, numberOperatorMap);
+}
+
+export const type = cc
+  .commands.type
+  .explain((args, i18n) => {
+    const tokens = String(args.value).split(',');
+    if (tokens.length === 0 || tokens.some(token => token === '' || !isCardTypeToken(token))) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const value = tokens
+      .map(token => i18n(`$.parameter.type.${token}`))
+      .join(i18n('$.listSeparator'));
+
+    return defaultTranslate({ ...args, value }, i18n, 'type', {
+      ':':  'include',
+      '!:': 'not-include',
+      '=':  'equal',
+      '!=': 'not-equal',
+    });
+  });
+
+/** Explains one mapped token command such as attribute or race. */
+function explainToken(
+  args: CommonCommandInput,
+  i18n: I18N,
+  id: string,
+  tokens: Record<string, number>,
+) {
+  const rawValue = String(args.value);
+  if (!Object.hasOwn(tokens, rawValue)) {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  const value = i18n(`$.parameter.${id}.${rawValue}`);
+  return defaultTranslate({ ...args, value }, i18n, id, {
+    ':':  'is',
+    '!:': 'is-not',
+    '=':  'is',
+    '!=': 'is-not',
+  });
+}
+
+export const attribute = cc
+  .commands.attribute
+  .explain((args, i18n) => explainToken(args, i18n, 'attribute', yugiohAttributeMasks));
+
+export const race = cc
+  .commands.race
+  .explain((args, i18n) => explainToken(args, i18n, 'race', yugiohRaceMasks));
+
+export const level = cc
+  .commands.level
+  .explain((args, i18n) => explainNumber(args, i18n, 'level'));
+
+export const rank = cc
+  .commands.rank
+  .explain((args, i18n) => explainNumber(args, i18n, 'rank'));
+
+export const link = cc
+  .commands.link
+  .explain((args, i18n) => explainNumber(args, i18n, 'link'));
+
+export const scale = cc
+  .commands.scale
+  .explain((args, i18n) => explainNumber(args, i18n, 'scale'));
+
+export const linkArrow = cc
+  .commands.linkArrow
+  .explain((args, i18n) => {
+    const rawValue = String(args.value);
+    const parsed = parseYugiohLinkArrowValue(rawValue);
+    if (parsed == null) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const value = parsed.digits
+      .map(digit => i18n(`$.parameter.link-arrow.${digit}`))
+      .join(i18n('$.listSeparator'));
+
+    return defaultTranslate({ ...args, value }, i18n, 'link-arrow', {
+      ':':   'include',
+      '!:':  'not-include',
+      '>=':  'include',
+      '!>=': 'not-include',
+      '>':   'strict-include',
+      '!>':  'not-strict-include',
+      '=':   'equal',
+      '!=':  'not-equal',
+      '<=':  'subset',
+      '!<=': 'not-subset',
+      '<':   'strict-subset',
+      '!<':  'not-strict-subset',
+    });
+  });
+
+export const attack = cc
+  .commands.attack
+  .explain((args, i18n) => explainNumber(args, i18n, 'attack', true));
+
+export const defense = cc
+  .commands.defense
+  .explain((args, i18n) => explainNumber(args, i18n, 'defense', true));
+
+export const code = cc
+  .commands.code
+  .explain((args, i18n) => {
+    const rawValue = String(args.value);
+    if (!/^\d+$/.test(rawValue)) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+    return defaultTranslate(args, i18n, 'code', {
+      ':':  'is',
+      '!:': 'is-not',
+      '=':  'is',
+      '!=': 'is-not',
+    });
+  });
+
+export const password = cc
+  .commands.password
+  .explain((args, i18n) => {
+    const rawValue = String(args.value);
+    if (!/^\d{8}$/.test(rawValue)) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+    return defaultTranslate(args, i18n, 'password', {
+      ':':  'is',
+      '!:': 'is-not',
+      '=':  'is',
+      '!=': 'is-not',
+    });
+  });
+
+export const cid = cc
+  .commands.cid
+  .explain((args, i18n) => {
+    const rawValue = String(args.value);
+    if (!/^\d+$/.test(rawValue) || Number(rawValue) <= 0 || !Number.isSafeInteger(Number(rawValue))) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+    return defaultTranslate(args, i18n, 'cid', {
+      ':':  'is',
+      '!:': 'is-not',
+      '=':  'is',
+      '!=': 'is-not',
     });
   });

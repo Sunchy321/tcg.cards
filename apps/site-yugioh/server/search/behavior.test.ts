@@ -100,3 +100,115 @@ describePostgres('yu-gi-oh search behavior', () => {
     expect((await find('ambit:full')).ambit).toBe('full');
   });
 });
+
+describePostgres('yu-gi-oh card field search behavior', () => {
+  test('type searches both main and sub categories across result pages', async () => {
+    const monsters = await find('type:monster');
+    expect(monsters.result.length).toBeGreaterThan(0);
+    for (const card of monsters.result) {
+      expect(card.typeMain).toContain('monster');
+    }
+
+    const spells = await find('type:spell');
+    expect(spells.result.length).toBeGreaterThan(0);
+    for (const card of spells.result) {
+      expect(card.typeMain).toContain('spell');
+    }
+
+    const pendulum = await find('type:pendulum');
+    expect(pendulum.result.length).toBeGreaterThan(0);
+    for (const card of pendulum.result) {
+      expect(card.typeSub).toContain('pendulum');
+    }
+
+    expect((await find('name=青眼白龙 type:monster')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=强欲之壶 type:spell')).result.some(card => card.cardId === '55144522')).toBe(true);
+    expect((await find('name=青眼白龙 type:xyz')).result).toHaveLength(0);
+    expect((await find('name=青眼白龙 type:effect')).result).toHaveLength(0);
+    expect((await find('name=青眼白龙 type:normal,effect')).result).toHaveLength(0);
+  });
+
+  test('attribute and race filter monsters by bit masks', async () => {
+    const light = await find('attribute:light');
+    expect(light.result.length).toBeGreaterThan(0);
+    for (const card of light.result) {
+      expect((card.attribute ?? 0) & 16).not.toBe(0);
+    }
+
+    const dragons = await find('race:dragon');
+    expect(dragons.result.length).toBeGreaterThan(0);
+    for (const card of dragons.result) {
+      expect((card.race ?? 0) & 8192).not.toBe(0);
+    }
+
+    expect((await find('name=青眼白龙 attribute:light')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 attribute:dark')).result).toHaveLength(0);
+    expect((await find('name=青眼白龙 race:dragon')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 race:spellcaster')).result).toHaveLength(0);
+  });
+
+  test('level, rank, link rating, and scale match the packed stat fields', async () => {
+    const levels = await find('level:8');
+    expect(levels.result.length).toBeGreaterThan(0);
+    for (const card of levels.result) {
+      expect(card.stats.level).toBe(8);
+    }
+
+    const ranks = await find('rank:4');
+    expect(ranks.result.length).toBeGreaterThan(0);
+    for (const card of ranks.result) {
+      expect(card.stats.rank).toBe(4);
+    }
+    expect((await find('rank:4 level:4')).result).toHaveLength(0);
+
+    const links = await find('link:4');
+    expect(links.result.length).toBeGreaterThan(0);
+    for (const card of links.result) {
+      expect(card.stats.link).toBe(4);
+    }
+
+    expect((await find('name=青眼白龙 level:8')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 level:7')).result).toHaveLength(0);
+    expect((await find('name=异色眼灵摆龙 scale:4')).result.some(card => card.cardId === '16178681')).toBe(true);
+    expect((await find('name=异色眼灵摆龙 scale:5')).result).toHaveLength(0);
+    expect((await find('name=异色眼灵摆龙 scale>=4')).result.some(card => card.cardId === '16178681')).toBe(true);
+  });
+
+  test('attack and defense compare monsters and keep unknown or inapplicable cards out of positives', async () => {
+    expect((await find('name=青眼白龙 attack>=3000')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 attack>=3001')).result).toHaveLength(0);
+    expect((await find('name=青眼白龙 attack:?')).result).toHaveLength(0);
+
+    const unknownAttack = await find('attack:?');
+    expect(unknownAttack.result.length).toBeGreaterThan(0);
+    for (const card of unknownAttack.result) {
+      expect(card.stats.attack).toBe('?');
+    }
+
+    expect((await find('name=强欲之壶 !attack>=2500')).result.some(card => card.cardId === '55144522')).toBe(true);
+    expect((await find('name=访问码语者 defense>=0')).result).toHaveLength(0);
+    expect((await find('name=访问码语者 defense:?')).result).toHaveLength(0);
+  });
+
+  test('code, password, and cid match exactly', async () => {
+    expect((await find('code:89631139')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('code:9631139')).result).toHaveLength(0);
+    expect((await find('password:89631139')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('cid:4007')).result.some(card => card.cardId === '89631139')).toBe(true);
+  });
+
+  test('link arrows compare arrow sets', async () => {
+    const exact = await find('name=访问码语者 arrow=2468');
+    expect(exact.result.some(card => card.cardId === '86066372')).toBe(true);
+    expect((await find('name=访问码语者 arrow=8642')).result.some(card => card.cardId === '86066372')).toBe(true);
+
+    expect((await find('name=访问码语者 arrow:24')).result.some(card => card.cardId === '86066372')).toBe(true);
+    expect((await find('name=访问码语者 arrow>24')).result.some(card => card.cardId === '86066372')).toBe(true);
+    expect((await find('name=访问码语者 arrow>=2468')).result.some(card => card.cardId === '86066372')).toBe(true);
+    expect((await find('name=访问码语者 arrow<=2468')).result.some(card => card.cardId === '86066372')).toBe(true);
+    expect((await find('name=访问码语者 arrow<2468')).result).toHaveLength(0);
+    expect((await find('name=访问码语者 arrow:29')).result).toHaveLength(0);
+    expect((await find('name=访问码语者 arrow!=2468')).result).toHaveLength(0);
+    expect((await find('name=青眼白龙 !arrow:24')).result.some(card => card.cardId === '89631139')).toBe(true);
+  });
+});

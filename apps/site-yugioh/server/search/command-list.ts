@@ -7,11 +7,19 @@ import type { CommandArgType } from '#search/command/types';
 import { parseAmbitValue } from '#search/server/ambit';
 import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
 
-import { not, or, sql } from 'drizzle-orm';
-import type { SQL } from 'drizzle-orm';
+import { and, arrayContains, not, or, sql } from 'drizzle-orm';
+import type { SQL, SQLWrapper } from 'drizzle-orm';
 
 import { yugiohLocale } from '#model/user-config';
 import { model } from '#model/yugioh/search';
+import {
+  cardTypeTokens,
+  isCardTypeToken,
+  parseYugiohLinkArrowValue,
+  yugiohAttributeMasks,
+  yugiohLinkArrowMask,
+  yugiohRaceMasks,
+} from '#model/yugioh/search/tokens';
 
 import { CardSearchView } from './schema';
 
@@ -182,4 +190,308 @@ export const ambit = cs
     }
 
     return sql`${table.ambit} ${sql.raw(comparison)} ${parseAmbitValue(value)}::ambit`;
+  });
+
+/** Applies a logical complement that also includes NULL or non-applicable rows. */
+function withQualifier(qualifier: readonly string[], predicate: SQL): SQL {
+  return qualifier.includes('!')
+    ? sql`not (coalesce(${predicate}, false))`
+    : predicate;
+}
+
+/** Parses one non-negative integer search value or throws an invalid-query error. */
+function nonNegativeInteger(value: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  return parsed;
+}
+
+/** Builds one SQL comparison against a numeric expression. */
+function numericComparison(column: SQLWrapper, operator: string, value: number): SQL {
+  switch (operator) {
+  case ':':
+  case '=':
+    return sql`${column} = ${value}`;
+  case '>':
+    return sql`${column} > ${value}`;
+  case '>=':
+    return sql`${column} >= ${value}`;
+  case '<':
+    return sql`${column} < ${value}`;
+  case '<=':
+    return sql`${column} <= ${value}`;
+  default:
+    throw new QueryError({ type: 'invalid-query' });
+  }
+}
+
+/** Tests whether one card type token appears in either main or sub categories. */
+function hasCardType(table: typeof CardSearchView, token: string): SQL {
+  return or(
+    arrayContains(table.typeMain, [token]),
+    arrayContains(table.typeSub, [token]),
+  )!;
+}
+
+/** Tests whether a card is a monster. */
+function isMonster(table: typeof CardSearchView): SQL {
+  return arrayContains(table.typeMain, ['monster']);
+}
+
+/** Tests whether a card has one subcategory token. */
+function hasTypeSub(table: typeof CardSearchView, token: string): SQL {
+  return arrayContains(table.typeSub, [token]);
+}
+
+/** Matches one card type token or comma-separated token set. */
+export const type = cs
+  .commands.type
+  .handler(({ value, operator, qualifier }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const tokens = value.split(',');
+    if (tokens.length === 0 || tokens.some(token => token === '' || !isCardTypeToken(token))) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const present = and(...tokens.map(token => hasCardType(table, token)))!;
+    const positive = operator === ':'
+      ? present
+      : and(
+          present,
+          ...cardTypeTokens
+            .filter(token => !tokens.includes(token))
+            .map(token => not(hasCardType(table, token))),
+        )!;
+
+    return withQualifier(qualifier, positive);
+  });
+
+/** Matches one attribute token against the stored attribute bitmask. */
+export const attribute = cs
+  .commands.attribute
+  .handler(({ value, operator, qualifier }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    if (!Object.hasOwn(yugiohAttributeMasks, value)) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const mask = yugiohAttributeMasks[value as keyof typeof yugiohAttributeMasks];
+    return withQualifier(qualifier, sql`(${table.attribute} & ${mask}::bigint) <> 0`);
+  });
+
+/** Matches one race token against the stored race bitmask. */
+export const race = cs
+  .commands.race
+  .handler(({ value, operator, qualifier }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    if (!Object.hasOwn(yugiohRaceMasks, value)) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const mask = yugiohRaceMasks[value as keyof typeof yugiohRaceMasks];
+    return withQualifier(qualifier, sql`(${table.race} & ${mask}::bigint) <> 0`);
+  });
+
+/** Matches a monster level from the packed low byte. */
+export const level = cs
+  .commands.level
+  .handler(({ value, operator, qualifier }, { table }) => {
+    const number = nonNegativeInteger(value);
+    const positive = and(
+      isMonster(table),
+      not(hasTypeSub(table, 'xyz')),
+      not(hasTypeSub(table, 'link')),
+      numericComparison(sql`(${table.level} & 255)`, operator, number),
+    )!;
+
+    return withQualifier(qualifier, positive);
+  });
+
+/** Matches an Xyz monster rank from the packed low byte. */
+export const rank = cs
+  .commands.rank
+  .handler(({ value, operator, qualifier }, { table }) => {
+    const number = nonNegativeInteger(value);
+    const positive = and(
+      isMonster(table),
+      hasTypeSub(table, 'xyz'),
+      numericComparison(sql`(${table.level} & 255)`, operator, number),
+    )!;
+
+    return withQualifier(qualifier, positive);
+  });
+
+/** Matches a Link monster rating from the packed low byte. */
+export const link = cs
+  .commands.link
+  .handler(({ value, operator, qualifier }, { table }) => {
+    const number = nonNegativeInteger(value);
+    const positive = and(
+      isMonster(table),
+      hasTypeSub(table, 'link'),
+      numericComparison(sql`(${table.level} & 255)`, operator, number),
+    )!;
+
+    return withQualifier(qualifier, positive);
+  });
+
+/** Matches either Pendulum Scale against the requested numeric comparison. */
+export const scale = cs
+  .commands.scale
+  .handler(({ value, operator, qualifier }, { table }) => {
+    const number = nonNegativeInteger(value);
+    const left = sql`((${table.level} >> 24) & 255)`;
+    const right = sql`((${table.level} >> 16) & 255)`;
+    const positive = and(
+      isMonster(table),
+      hasTypeSub(table, 'pendulum'),
+      or(
+        numericComparison(left, operator, number),
+        numericComparison(right, operator, number),
+      )!,
+    )!;
+
+    return withQualifier(qualifier, positive);
+  });
+
+/** Matches Link Arrow sets using Konami keypad digits and bit masks. */
+export const linkArrow = cs
+  .commands.linkArrow
+  .handler(({ value, operator, qualifier }, { table }) => {
+    const parsed = parseYugiohLinkArrowValue(value);
+    if (parsed == null) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const requested = parsed.mask;
+    const arrowSet = sql`(case when ${hasTypeSub(table, 'link')} then (coalesce(${table.defense}, 0) & ${yugiohLinkArrowMask}) else 0 end)`;
+    let positive: SQL;
+
+    switch (operator) {
+    case ':':
+    case '>=':
+      positive = sql`(${arrowSet} & ${requested}) = ${requested}`;
+      break;
+    case '>':
+      positive = sql`((${arrowSet} & ${requested}) = ${requested} and ${arrowSet} <> ${requested})`;
+      break;
+    case '=':
+      positive = sql`${arrowSet} = ${requested}`;
+      break;
+    case '<=':
+      positive = sql`(${arrowSet} | ${requested}) = ${requested}`;
+      break;
+    case '<':
+      positive = sql`((${arrowSet} | ${requested}) = ${requested} and ${arrowSet} <> ${requested})`;
+      break;
+    default:
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    return withQualifier(qualifier, positive);
+  });
+
+/** Matches one monster attack value, including the printed unknown marker. */
+export const attack = cs
+  .commands.attack
+  .handler(({ value, operator, qualifier }, { table }) => {
+    const positive = (() => {
+      if (value === '?') {
+        if (operator !== ':' && operator !== '=') {
+          throw new QueryError({ type: 'invalid-query' });
+        }
+        return and(isMonster(table), sql`${table.attack} < 0`)!;
+      }
+
+      const number = nonNegativeInteger(value);
+      return and(
+        isMonster(table),
+        sql`${table.attack} >= 0`,
+        numericComparison(table.attack, operator, number),
+      )!;
+    })();
+
+    return withQualifier(qualifier, positive);
+  });
+
+/** Matches one monster defense value, excluding Link monsters and unknown markers. */
+export const defense = cs
+  .commands.defense
+  .handler(({ value, operator, qualifier }, { table }) => {
+    const positive = (() => {
+      if (value === '?') {
+        if (operator !== ':' && operator !== '=') {
+          throw new QueryError({ type: 'invalid-query' });
+        }
+        return and(
+          isMonster(table),
+          not(hasTypeSub(table, 'link')),
+          sql`${table.defense} < 0`,
+        )!;
+      }
+
+      const number = nonNegativeInteger(value);
+      return and(
+        isMonster(table),
+        not(hasTypeSub(table, 'link')),
+        sql`${table.defense} >= 0`,
+        numericComparison(table.defense, operator, number),
+      )!;
+    })();
+
+    return withQualifier(qualifier, positive);
+  });
+
+/** Matches the canonical card code exactly. */
+export const code = cs
+  .commands.code
+  .handler(({ value, operator, qualifier }, { table }) => {
+    if ((operator !== ':' && operator !== '=') || !/^\d+$/.test(value)) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    return withQualifier(qualifier, sql`${table.cardId} = ${value}`);
+  });
+
+/** Matches the 8-digit card password exactly. */
+export const password = cs
+  .commands.password
+  .handler(({ value, operator, qualifier }, { table }) => {
+    if ((operator !== ':' && operator !== '=') || !/^\d{8}$/.test(value)) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    return withQualifier(qualifier, sql`${table.password} = ${value}`);
+  });
+
+/** Matches the Konami CID exactly. */
+export const cid = cs
+  .commands.cid
+  .handler(({ value, operator, qualifier }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const parsed = nonNegativeInteger(value);
+    if (parsed <= 0) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    return withQualifier(qualifier, sql`${table.cid} = ${parsed}::bigint`);
   });

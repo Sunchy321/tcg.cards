@@ -1,34 +1,13 @@
 import type { Ambit } from '@tcg-cards/model/ambit';
 
-/** Stable tokens for Yu-Gi-Oh! card main categories. */
-export const cardTypeMainTokens = ['monster', 'spell', 'trap'] as const;
+import {
+  cardTypeMainTokens,
+  cardTypeSubTokens,
+  type CardTypeMain,
+  type CardTypeSub,
+} from '@tcg-cards/model/yugioh/search/tokens';
 
-/** Stable tokens for Yu-Gi-Oh! card subcategories and abilities. */
-export const cardTypeSubTokens = [
-  'special-summon',
-  'normal',
-  'effect',
-  'ritual',
-  'fusion',
-  'synchro',
-  'xyz',
-  'pendulum',
-  'link',
-  'tuner',
-  'flip',
-  'spirit',
-  'union',
-  'gemini',
-  'token',
-  'continuous',
-  'equip',
-  'field',
-  'quick-play',
-  'counter',
-] as const;
-
-export type CardTypeMain = (typeof cardTypeMainTokens)[number];
-export type CardTypeSub = (typeof cardTypeSubTokens)[number];
+export { cardTypeMainTokens, cardTypeSubTokens, type CardTypeMain, type CardTypeSub };
 
 /** Chinese display names for Yu-Gi-Oh! card main categories. */
 export const cardTypeMainLabels: Record<CardTypeMain, string> = {

@@ -320,3 +320,199 @@ describe('yu-gi-oh search contracts', () => {
     expect('timing' in essentialNormalResult.shape).toBe(false);
   });
 });
+
+describe('yu-gi-oh card field commands', () => {
+  test('field command aliases resolve to the same command SQL', () => {
+    for (const [short, full] of [
+      ['t:monster', 'type:monster'],
+      ['attr:dark', 'attribute:dark'],
+      ['lv:4', 'level:4'],
+      ['rk:4', 'rank:4'],
+      ['lk:2', 'link:2'],
+      ['pendulum-scale:4', 'scale:4'],
+      ['arrow:78', 'link-arrow:78'],
+      ['la:78', 'link-arrow:78'],
+      ['atk:3000', 'attack:3000'],
+      ['a:3000', 'attack:3000'],
+      ['def:2500', 'defense:2500'],
+      ['d:2500', 'defense:2500'],
+    ] as const) {
+      expect(compile(short)).toEqual(compile(full));
+    }
+
+    expect(errorType('r:dragon')).toBe('unknown-command');
+  });
+
+  test('type matches both main and sub category arrays and rejects unknown tokens', () => {
+    const query = compile('type:monster,effect');
+    expect(query.sql).toContain('"card_search_view"."type_main" @>');
+    expect(query.sql).toContain('"card_search_view"."type_sub" @>');
+    expect(query.params).toEqual(['{"monster"}', '{"monster"}', '{"effect"}', '{"effect"}']);
+
+    const exact = compile('type=monster,effect');
+    expect(exact.sql).toContain('not');
+    expect(exact.params).toEqual(['{"monster"}', '{"monster"}', '{"effect"}', '{"effect"}', ...exact.params.slice(4)]);
+
+    expect(compile('type:quick-play').params).toContain('{"quick-play"}');
+    expect(compile('type:special-summon').params).toContain('{"special-summon"}');
+    expect(compile('type:token').params).toContain('{"token"}');
+    expect(errorType('type:unknown')).toBe('invalid-query');
+    expect(errorType('type:monster,')).toBe('invalid-query');
+  });
+
+  test('attribute and race validate tokens and compare against bit masks', () => {
+    for (const [token, mask] of [
+      ['earth', 1],
+      ['water', 2],
+      ['fire', 4],
+      ['wind', 8],
+      ['light', 16],
+      ['dark', 32],
+      ['divine', 64],
+    ] as const) {
+      expect(compile(`attribute:${token}`).params).toEqual([mask]);
+    }
+
+    expect(compile('race:dragon').params).toEqual([8192]);
+    expect(compile('race:cyberse').params).toEqual([16777216]);
+    expect(compile('race:illusion').params).toEqual([33554432]);
+    expect(errorType('attribute:shadow')).toBe('invalid-query');
+    expect(errorType('race:god')).toBe('invalid-query');
+  });
+
+  test('level, rank, and link restrict matching by monster subtype', () => {
+    const level = compile('level>=4');
+    expect(level.sql).toContain('"card_search_view"."type_main" @>');
+    expect(level.sql).toContain('not "card_search_view"."type_sub" @>');
+    expect(level.sql).toContain('"card_search_view"."level" & 255');
+    expect(level.params).toEqual(['{"monster"}', '{"xyz"}', '{"link"}', 4]);
+
+    const rank = compile('rank:4');
+    expect(rank.params).toEqual(['{"monster"}', '{"xyz"}', 4]);
+
+    const link = compile('link:2');
+    expect(link.params).toEqual(['{"monster"}', '{"link"}', 2]);
+
+    expect(errorType('level:abc')).toBe('invalid-query');
+    expect(errorType('rank:-1')).toBe('invalid-query');
+  });
+
+  test('scale matches either pendulum scale value', () => {
+    const query = compile('scale>=4');
+    expect(query.sql).toContain('>> 24');
+    expect(query.sql).toContain('>> 16');
+    expect(query.sql).toContain('"card_search_view"."type_sub" @>');
+    expect(query.params).toEqual(['{"monster"}', '{"pendulum"}', 4, 4]);
+  });
+
+  test('attack and defense handle unknown values and logical negation', () => {
+    const unknownAttack = compile('attack:?');
+    expect(unknownAttack.sql).toContain('"card_search_view"."attack" < 0');
+    expect(unknownAttack.params).toEqual(['{"monster"}']);
+
+    const attack = compile('attack>=2500');
+    expect(attack.sql).toContain('"card_search_view"."attack" >= 0');
+    expect(attack.params).toEqual(['{"monster"}', 2500]);
+
+    const unknownDefense = compile('def:?');
+    expect(unknownDefense.sql).toContain('"card_search_view"."defense" < 0');
+    expect(unknownDefense.params).toEqual(['{"monster"}', '{"link"}']);
+
+    const defense = compile('defense<=2000');
+    expect(defense.sql).toContain('"card_search_view"."defense" >= 0');
+    expect(defense.params).toEqual(['{"monster"}', '{"link"}', 2000]);
+
+    const negated = compile('!attack>=2500');
+    expect(negated.sql).toContain('not (coalesce(');
+    expect(negated.params).toEqual(['{"monster"}', 2500]);
+
+    expect(errorType('attack>=?')).toBe('invalid-query');
+    expect(errorType('defense:abc')).toBe('invalid-query');
+  });
+
+  test('code, password, and cid use exact matching and validation', () => {
+    expect(compile('code:89631139')).toMatchObject({
+      sql: '"card_search_view"."id" = $1',
+      params: ['89631139'],
+    });
+    expect(compile('password:89631139')).toMatchObject({
+      sql: '"card_search_view"."password" = $1',
+      params: ['89631139'],
+    });
+    expect(compile('cid:4007')).toMatchObject({
+      sql: '"card_search_view"."cid" = $1::bigint',
+      params: [4007],
+    });
+
+    expect(errorType('code:abc')).toBe('invalid-query');
+    expect(errorType('password:1234567')).toBe('invalid-query');
+    expect(errorType('password:123456789')).toBe('invalid-query');
+    expect(errorType('cid:0')).toBe('invalid-query');
+    expect(errorType('cid:-1')).toBe('invalid-query');
+  });
+
+  test('link-arrow parses Konami keypad digits and supports set comparison operators', () => {
+    const contains = compile('link-arrow:78');
+    expect(contains.sql).toContain('"card_search_view"."type_sub" @>');
+    expect(contains.params).toEqual(['{"link"}', 495, 192, 192]);
+
+    expect(compile('link-arrow>=78')).toEqual(contains);
+    expect(compile('link-arrow=78').params).toEqual(['{"link"}', 495, 192]);
+    expect(compile('link-arrow>78').sql).toContain('<>');
+    expect(compile('link-arrow<=78').sql).toContain('|');
+    expect(compile('link-arrow<78').sql).toContain('<>');
+    expect(compile('link-arrow!=78').sql).toContain('not (coalesce(');
+    expect(compile('!link-arrow:78').sql).toContain('not (coalesce(');
+
+    expect(compile('link-arrow:8642').params).toEqual(compile('link-arrow:2468').params);
+    for (const invalid of ['0', '5', '55', '77', '75', '7a']) {
+      expect(errorType(`link-arrow:${invalid}`)).toBe('invalid-query');
+    }
+    expect(errorType('link-arrow:""')).toBe('invalid-query');
+  });
+
+  test('new card field commands keep the same-record witness', () => {
+    const leaves = resolvedLeaves('type:monster attribute:dark race:dragon level:4 link-arrow:78 attack>=1 code:89631139');
+    expect(leaves.map(leaf => leaf.commandId)).toEqual([
+      'type',
+      'attribute',
+      'race',
+      'level',
+      'link-arrow',
+      'attack',
+      'code',
+    ]);
+    for (const leaf of leaves) {
+      expect(leaf.witness).toContain('same-record');
+    }
+  });
+
+  test('new card field commands negate as logical complements', () => {
+    for (const query of [
+      '!type:monster',
+      '!attribute:dark',
+      '!race:dragon',
+      '!level>=4',
+      '!rank:4',
+      '!link:2',
+      '!scale:4',
+      '!attack>=2500',
+      '!defense<=2000',
+      '!code:89631139',
+      '!password:89631139',
+      '!cid:4007',
+    ]) {
+      expect(compile(query).sql).toContain('not (coalesce(');
+    }
+  });
+
+  test('new card field commands combine with regex text queries', () => {
+    const query = build('text:/破坏/ & type:monster & attribute:dark');
+    const sql = dialect.sqlToQuery(query.query!);
+
+    expect(sql.sql.toLowerCase()).toContain('regexp_like');
+    expect(sql.sql).toContain('"card_search_view"."attribute" &');
+    expect(sql.params).toContain('破坏');
+    expect(sql.params).toContain(32);
+  });
+});
