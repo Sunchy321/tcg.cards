@@ -58,6 +58,7 @@ import { oldSchoolComparisonStatus } from './old-school-comparison';
 import { loadHearthstoneClientMarkers, loadHearthstonePoolFacts } from './hearthstone-pool-facts';
 
 import { appendHearthstoneComparison, emptyHearthstoneComparison, hearthstoneClientPool, hearthstoneComparisonBuilds, readPoolComparisonExceptions } from './hearthstone-comparison';
+import { loadReleaseIndex } from './yugioh-releases';
 import { yugiohFormatFacts } from './yugioh-facts';
 
 const CARD_BATCH_SIZE = 200;
@@ -90,6 +91,8 @@ export type LegalityRun = {
   printsComputed:                   number;
   cardsChanged:                     number;
   printsChanged:                    number;
+  releases?:                        Awaited<ReturnType<typeof loadReleaseIndex>>;
+  missingReleases?:                 BatchCalculation['missingReleases'];
   fallbackWarnings:                 FallbackWarning[];
   fallbackCounts:                   FallbackCount[];
   unusedMechanics?:                 string[];
@@ -117,6 +120,7 @@ export type LegalityReport = {
   printsChanged:               number;
   elapsedMs:                   number;
   databaseCalls:               number;
+  missingReleases?:            BatchCalculation['missingReleases'];
   fallbackWarnings:            FallbackWarning[];
   fallbackCounts:              FallbackCount[];
   unusedMechanics?:            string[];
@@ -239,6 +243,7 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
       banlist:  YugiohFormat.banlist,
     }).from(YugiohFormat).where(inArray(YugiohFormat.formatId, selectedFormats));
     formatFacts = yugiohFormatFacts(rows);
+    run.releases = await loadReleaseIndex(config);
   } else {
     trackQuery(run);
     run.hearthstoneCoreVersions = await loadHearthstoneCoreVersions(database);
@@ -354,6 +359,9 @@ export async function processLegalityPage(run: LegalityRun, cursor: LegalityCurs
   run.printsComputed += cards.reduce((sum, card) => sum + card.prints.length, 0);
   run.cardsChanged += changed.cards;
   run.printsChanged += changed.prints;
+  if (calculation.missingReleases) {
+    (run.missingReleases ??= []).push(...calculation.missingReleases);
+  }
   run.fallbackWarnings.push(...calculation.fallbackWarnings);
   for (const entry of calculation.fallbackCounts) {
     const existing = run.fallbackCounts.find(item => item.formatId === entry.formatId && item.type === entry.type);
@@ -390,6 +398,7 @@ export function finishLegalityRun(run: LegalityRun): LegalityReport {
     printsChanged:              run.printsChanged,
     elapsedMs:                  Math.max(0, Math.round(performance.now() - run.startedAt)),
     databaseCalls:              run.databaseCalls,
+    missingReleases:            run.missingReleases,
     fallbackWarnings:           run.fallbackWarnings,
     fallbackCounts:             run.fallbackCounts,
     unusedMechanics:            run.unusedMechanics,
@@ -686,6 +695,7 @@ async function readYugiohPage(database: LocalDb, run: LegalityRun, cursor: Legal
   trackQuery(run);
   const cards = await database.select({
     id:         YugiohCard.id,
+    cid:        YugiohCard.cid,
     typeMain:   YugiohCard.typeMain,
     typeSub:    YugiohCard.typeSub,
     ot:         YugiohCard.ot,
@@ -699,6 +709,7 @@ async function readYugiohPage(database: LocalDb, run: LegalityRun, cursor: Legal
     cardId:     card.id,
     version:    '',
     name:       card.id,
+    releases:   run.releases?.(card.cid),
     legalities: card.legalities,
     facts:      {
       id:       card.id,
@@ -712,7 +723,7 @@ async function readYugiohPage(database: LocalDb, run: LegalityRun, cursor: Legal
 
 /** Resolves localized names for Yu-Gi-Oh! cards that appear in fallback warnings. */
 async function resolveYugiohReportNames(database: LocalDb, run: LegalityRun, calculation: BatchCalculation) {
-  const entries = calculation.fallbackWarnings;
+  const entries = [...calculation.fallbackWarnings, ...(calculation.missingReleases ?? [])];
   if (entries.length === 0) {
     return;
   }

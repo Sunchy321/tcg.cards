@@ -282,8 +282,8 @@ export function evaluateCondition(node: Condition, facts: Facts, print?: Facts['
   case 'lte': return typeof value === 'string' && typeof node.value === 'string' && value <= node.value;
   case 'gt': return typeof value === 'string' && typeof node.value === 'string' && value > node.value;
   case 'gte': return typeof value === 'string' && typeof node.value === 'string' && value >= node.value;
-  case 'lteToday': return typeof value === 'string' && value <= (facts.today ?? new Date().toISOString().slice(0, 10));
-  case 'gtToday': return typeof value === 'string' && value > (facts.today ?? new Date().toISOString().slice(0, 10));
+  case 'lteToday': return typeof value === 'string' && value <= (facts.todayByField?.[node.field] ?? facts.today ?? new Date().toISOString().slice(0, 10));
+  case 'gtToday': return typeof value === 'string' && value > (facts.todayByField?.[node.field] ?? facts.today ?? new Date().toISOString().slice(0, 10));
   case 'inFormatSets': return !!format && !!facts.formatSets && format in facts.formatSets
     && (facts.formatSets[format] == null || facts.formatSets[format].includes(String(value)));
   case 'notInFormatSets': return !!format && !!facts.formatSets && format in facts.formatSets

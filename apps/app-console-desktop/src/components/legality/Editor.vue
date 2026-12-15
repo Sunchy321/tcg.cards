@@ -256,6 +256,16 @@
           </div>
         </section>
 
+        <section v-if="bulkReport.missingReleases?.length" class="space-y-2">
+          <h4 class="text-sm font-medium">缺少发售资料（{{ bulkReport.missingReleases.length }} 张）</h4>
+          <div class="max-h-64 divide-y divide-default overflow-y-auto rounded-lg border border-default">
+            <div v-for="card in bulkReport.missingReleases" :key="card.cardId" class="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <span>{{ card.cardName }}</span>
+              <UButton label="单卡试算" color="neutral" variant="soft" size="xs" @click="openTrialForCard(card.cardId)" />
+            </div>
+          </div>
+        </section>
+
         <UAlert
           v-if="bulkReport.fallbackWarnings.length > 0"
           color="warning"
@@ -320,6 +330,15 @@
                 <p class="mt-1 text-xs text-muted">整体规则优先；各组内按顺序判断。</p>
               </div>
               <div class="flex flex-wrap gap-2">
+                <UButton
+                  v-if="game === 'yugioh' && pendingReleaseRules.length"
+                  label="添加地区发售规则"
+                  icon="i-lucide-calendar-plus"
+                  color="neutral"
+                  variant="soft"
+                  size="sm"
+                  @click="addReleaseRules"
+                />
                 <UButton label="添加整体规则" icon="i-lucide-plus" color="warning" size="sm" @click="addOverallRule" />
                 <UButton label="添加赛制规则" icon="i-lucide-plus" color="info" size="sm" @click="addRule" />
               </div>
@@ -754,6 +773,7 @@ import { battlegroundsMechanics } from '@tcg-cards/model/hearthstone/schema/anno
 import type { PoolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
+import { releaseRules } from '@tcg-cards/shared/yugioh/releases';
 import { zeroPointCard } from '@tcg-cards/model/yugioh/schema/announcement';
 import { cardTypeLabel } from '@tcg-cards/shared/yugioh/card-type';
 import { classificationPoolMissingMessage, derivationConditionMessage } from '@tcg-cards/shared/legality/condition';
@@ -802,6 +822,7 @@ type BulkReport = {
   printsChanged:               number;
   elapsedMs:                   number;
   databaseCalls:               number;
+  missingReleases?:            { cardId: string, cardName: string }[];
   fallbackWarnings:            BulkFallbackWarning[];
   unusedMechanics?:            string[];
   missingDerivationRelations?: MissingDerivationRelation[];
@@ -1559,6 +1580,23 @@ function canMoveRule(event: MoveEvent) {
   }
 
   return false;
+}
+
+const pendingReleaseRules = computed(() => {
+  if (props.game !== 'yugioh') {
+    return [];
+  }
+  const existing = new Set([...form.overallRules, ...form.rules].map(rule => rule.id));
+  const slugs = configuredRuleSlugs();
+  return releaseRules().filter(rule => !existing.has(rule.id)).map(rule => ({
+    ...rule,
+    slug: slugs.includes(rule.slug) ? uniqueRuleSlug(rule.id, slugs) : rule.slug,
+  }));
+});
+
+/** Inserts editable regional exclusions ahead of the default grant and announcement. */
+function addReleaseRules() {
+  form.rules.unshift(...pendingReleaseRules.value);
 }
 
 /** Adds a rule applying to all cards and formats. */

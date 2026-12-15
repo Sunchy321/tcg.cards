@@ -1,3 +1,4 @@
+import type { ReleaseFacts } from './yugioh-releases';
 import { encodeLegality } from '@tcg-cards/model/magic/schema/legality';
 import type { Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
 import { createLegalityCalculator, type LegalityCalculatorOptions, type PrintLegalities } from '@tcg-cards/shared/legality/compute';
@@ -33,6 +34,7 @@ export type BatchCard = {
   cardVariants?:          Facts[];
   hearthstoneClientPool?: Partial<Record<ComparisonFormat, boolean | undefined>>;
   scryfallLegalities?:    Record<string, string> | null;
+  releases?:              ReleaseFacts;
   facts:                  Facts['card'];
   formatFactsByFormat?:   Record<string, Facts>;
   prints:                 BatchPrint[];
@@ -69,6 +71,7 @@ export type BatchCalculation = {
   processedCards:         number;
   cardChanges:            CardLegalityChange[];
   printChanges:           PrintLegalityChange[];
+  missingReleases?:       { cardId: string, cardName: string }[];
   fallbackWarnings:       FallbackWarning[];
   fallbackCounts:         FallbackCount[];
   comparison:             ComparisonReport;
@@ -288,7 +291,8 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
     for (const card of cards) {
       const facts: Facts = {
         ...input.formatFacts,
-        card:                  card.facts,
+        card:                  card.releases ? { ...card.facts, ...card.releases.card } : card.facts,
+        todayByField:          card.releases?.todayByField,
         prints:                card.prints.map(print => print.facts),
         classificationPoolIds: card.classificationPoolIds,
         cardVariants:          card.cardVariants,
@@ -373,6 +377,12 @@ export function createLegalityBatchCalculator(input: BatchCalculatorInput): Batc
         result.comparison.same += comparison.same;
         result.comparison.explained.push(...comparison.explained);
         result.comparison.unresolved.push(...comparison.unresolved);
+      }
+
+      // Tokens and Skills have no physical constructed pool to investigate.
+      if (card.releases && Object.keys(card.releases.card).length === 0 && card.facts.skill !== true
+        && !(Array.isArray(card.facts.typeSub) && card.facts.typeSub.includes('token'))) {
+        (result.missingReleases ??= []).push({ cardId: card.cardId, cardName: card.name });
       }
 
       if (!sameLegalities(card.legalities, legalities)) {

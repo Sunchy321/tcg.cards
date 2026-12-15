@@ -9,6 +9,8 @@ import type { TaskDefinition, TaskRegistration, TaskStageContext } from './regis
 import { importYugiohCards } from '../runtime/lib/yugioh/cards-import';
 import { publishYugiohCards } from '../runtime/lib/yugioh/cards-publish';
 import { importYugiohImages } from '../runtime/lib/yugioh/image-import';
+import { regions } from '@tcg-cards/model/yugioh/schema/release';
+import { calendarDays, refreshBirthdays } from '../runtime/lib/yugioh/konami/birthdays';
 import { resolvePath } from '../runtime/lib/game-paths';
 import { projectYugiohCards } from '../runtime/lib/yugioh/project-cards';
 import { getYugiohLocalDb } from '../runtime/lib/yugioh/yugioh-local-db';
@@ -117,6 +119,32 @@ function registerSimpleTask(
 }
 
 const sharedScope = { type: 'yugioh_workflow', key: 'global', snapshot: {} };
+
+registerSimpleTask({
+  taskType:       'yugioh_birthdays',
+  label:          '游戏王各地区首发日期',
+  version:        '2026-12-15:v1',
+  supportsResume: false,
+  scope:          () => sharedScope,
+}, () => ({
+  stages: () => [{
+    key:          'birthdays',
+    label:        '更新各地区首发日期',
+    total:        calendarDays.length * regions.length,
+    progressMode: 'bounded',
+    async run(context) {
+      const directory = resolvePath('yugioh.data');
+      if (!directory) {
+        throw new Error('请先在游戏王设置中选择数据目录。');
+      }
+      const counts = await refreshBirthdays(directory, {
+        signal:   context.signal,
+        progress: update => context.progress(update),
+      });
+      await context.saveResult(counts);
+    },
+  }],
+}));
 
 registerSimpleTask({
   taskType:       'yugioh_project',

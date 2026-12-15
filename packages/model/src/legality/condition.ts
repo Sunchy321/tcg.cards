@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { regions, releaseField, releaseRegions } from '../yugioh/schema/release';
 import type { Game } from './config';
 
 /** The patch-derived trinket list available to Hearthstone rule authors. */
@@ -63,6 +64,12 @@ export const fields: Record<Game, Field[]> = {
     { id: 'card.id', label: '卡牌', scope: 'card', type: 'text' },
     { id: 'card.typeMain', label: '主类别', scope: 'card', type: 'list' },
     { id: 'card.typeSub', label: '附属类别', scope: 'card', type: 'list' },
+    ...regions.map((region): Field => ({
+      id:    releaseField(region),
+      label: releaseRegions[region].label + '首发日期',
+      scope: 'card',
+      type:  'date',
+    })),
     { id: 'card.skill', label: '技能卡', scope: 'card', type: 'boolean' },
   ],
 };
@@ -100,6 +107,7 @@ export const condition: z.ZodType<Condition> = z.lazy(() => z.discriminatedUnion
 export type Facts = {
   card:                   Record<string, string | string[] | number | boolean | null>;
   prints:                 Array<Record<string, string | string[] | number | boolean | null>>;
+  todayByField?:          Readonly<Record<string, string>>;
   today?:                 string;
   formatSets?:            Record<string, string[] | null>;
   formatBanlist?:         Record<string, Record<string, string>>;

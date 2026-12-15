@@ -64,6 +64,7 @@ const output = z.strictObject({
   printsChanged:              z.number().int().nonnegative(),
   elapsedMs:                  z.number().int().nonnegative(),
   databaseCalls:              z.number().int().nonnegative(),
+  missingReleases:            z.array(fallbackWarning.pick({ cardId: true, cardName: true })).optional(),
   fallbackWarnings:           z.array(fallbackWarning),
   fallbackCounts:             z.array(fallbackCount),
   unusedMechanics:            z.array(z.string()).optional(),

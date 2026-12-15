@@ -1,9 +1,8 @@
 import { KONAMI_INDEX_TIMEOUT_MS, KONAMI_UA, sleep } from './common';
 
 /**
- * Neuron card-index page access: the official card-search list (rp=100 rows
- * per page, sorted listing) is the shared card universe for all Konami
- * crawlers — CNOCG coverage is a subset, so the index always comes from here.
+ * Neuron's Japanese index drives the legacy card-detail crawlers. Regional
+ * release calendars are independent because some cards debut outside Japan.
  * The page-by-page walk itself lives in the importing task (it checkpoints per
  * batch and feeds the progress bar); this module only fetches and parses.
  */
@@ -57,7 +56,7 @@ export function parseNeuronIndexCids(html: string): number[] {
  */
 export function parseNeuronIndexTotal(html: string): number | null {
   const m = /検索結果\s*([\d,]+)件中/.exec(html);
-  if (!m) return null;
+  if (!m?.[1]) return null;
   return Number(m[1].replace(/,/g, ''));
 }
 

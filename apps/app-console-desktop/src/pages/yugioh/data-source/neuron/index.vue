@@ -8,7 +8,7 @@
             <h1 class="text-xl font-semibold">Neuron 官方库爬取</h1>
           </div>
           <p class="mt-1 text-sm text-muted">
-            从游戏王官方卡片数据库（Neuron）逐卡抓取各语言卡文与收录数据，缓存于本地。
+            从游戏王官方卡片数据库（Neuron）更新卡文、收录信息和各地区首发日期。
           </p>
         </div>
       </div>
@@ -26,13 +26,14 @@
       <TaskController
         ref="controller"
         title="Neuron 官方库爬取"
-        :operations="[operation]"
+        :operations="[]"
+        :multi-task="operations"
         @completed="onCompleted"
         @failed="onFailed"
         @create-error="onCreateError"
         @snapshot="onSnapshot"
       >
-        <template #params="{ disabled }">
+        <template #neuron="{ disabled }">
           <div class="grid gap-4 pt-4 xl:grid-cols-4">
             <UFormField label="级别" orientation="horizontal" class="flex-1" :ui="formFieldUi">
               <USelect v-model="form.level" :items="levelItems" :disabled="disabled" class="w-full" />
@@ -48,9 +49,12 @@
             </UFormField>
           </div>
         </template>
+        <template #birthdays>
+          <p class="text-sm text-muted">更新日本、简中、亚洲英文、韩国和 TCG 的首次发售日期。</p>
+        </template>
       </TaskController>
 
-      <TaskResultCard :result="taskResult" />
+      <TaskResultCard :result="taskResult" :labels="{ ja: '日本', cn: '简中', ae: '亚洲英文', ko: '韩国', en: 'TCG' }" />
     </div>
   </div>
 </template>
@@ -123,6 +127,8 @@ const taskResult = ref<Record<string, unknown> | null>(null);
 const controller = ref<{ attach(snapshot: TaskPageSnapshot): void } | null>(null);
 const taskStore = useTasks();
 const TASK_TYPE = 'yugioh_neuron_import';
+const BIRTHDAYS = 'yugioh_birthdays';
+const taskTypes = [TASK_TYPE, BIRTHDAYS];
 const TASK_KEY = 'console-desktop-yugioh-neuron-import-task';
 
 const operation = computed<TaskOperation>(() => ({
@@ -139,6 +145,22 @@ const operation = computed<TaskOperation>(() => ({
   }),
 }));
 
+const operations = computed(() => [
+  { key: 'neuron', label: '卡牌资料', taskType: TASK_TYPE, operation: operation.value },
+  {
+    key:       'birthdays',
+    label:     '首发日期',
+    taskType:  BIRTHDAYS,
+    operation: {
+      key:      'birthdays',
+      taskType: BIRTHDAYS,
+      label:    '更新首发日期',
+      disabled: taskStore.active.value.some(task => task.taskType.startsWith('yugioh_') && task.taskType !== BIRTHDAYS),
+      create:   () => startDesktopTask(BIRTHDAYS, {}),
+    },
+  },
+]);
+
 function onCompleted(snap: TaskPageSnapshot) {
   taskResult.value = (snap.result as Record<string, unknown> | undefined) ?? null;
 }
@@ -148,23 +170,23 @@ function onCreateError(_opKey: string, message: string) {
 }
 
 function onSnapshot(snapshot: TaskPageSnapshot) {
-  if (snapshot.pageTask.kind === 'attached' && snapshot.pageTask.taskType === TASK_TYPE) {
+  if (snapshot.pageTask.kind === 'attached' && taskTypes.includes(snapshot.pageTask.taskType)) {
     window.localStorage.setItem(TASK_KEY, snapshot.pageTask.taskRunId);
   }
 }
 
 async function restoreTask() {
-  await taskStore.refresh([TASK_TYPE]);
+  await taskStore.refresh(taskTypes);
   const storedId = window.localStorage.getItem(TASK_KEY);
   if (storedId) {
     const snapshot = await getDesktopTaskSnapshot(storedId).catch(() => null);
-    if (snapshot?.pageTask.kind === 'attached' && snapshot.pageTask.taskType === TASK_TYPE) {
+    if (snapshot?.pageTask.kind === 'attached' && taskTypes.includes(snapshot.pageTask.taskType)) {
       controller.value?.attach(snapshot);
       return;
     }
     window.localStorage.removeItem(TASK_KEY);
   }
-  const task = taskStore.taskOfType(TASK_TYPE);
+  const task = taskStore.taskOfType(BIRTHDAYS) ?? taskStore.taskOfType(TASK_TYPE);
   if (task?.pageSnapshot) controller.value?.attach(task.pageSnapshot);
 }
 

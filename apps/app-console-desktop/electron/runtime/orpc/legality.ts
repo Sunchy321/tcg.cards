@@ -40,6 +40,7 @@ import { attachHearthstoneCoreFacts, loadHearthstoneCoreFacts, loadHearthstoneCo
 import { latestImportedBuildNumber, unusedBattlegroundsMechanics } from '../lib/legality/hearthstone-history';
 import { classificationPoolValidationError, updateExistingClassificationPoolName } from '../lib/legality/classification-pool-rpc';
 import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
+import { loadReleaseIndex } from '../lib/legality/yugioh-releases';
 import { yugiohFormatFacts } from '../lib/legality/yugioh-facts';
 import { loadPennySnapshot } from '../lib/legality/penny';
 import { magicFormatKeywordMap } from '../lib/magic/announcement/data/format-keywords';
@@ -147,6 +148,7 @@ async function readFacts(
   cardId: string,
   buildNumber?: number,
   flags: HearthstoneCardFlags = {},
+  releases?: Awaited<ReturnType<typeof loadReleaseIndex>>,
 ): Promise<CardFactSnapshot> {
   const db = getLocalDb();
   if (game === 'magic') {
@@ -201,6 +203,7 @@ async function readFacts(
   if (game === 'yugioh') {
     const cards = await db.select({
       id:       YugiohCard.id,
+      cid:      YugiohCard.cid,
       typeMain: YugiohCard.typeMain,
       typeSub:  YugiohCard.typeSub,
       ot:       YugiohCard.ot,
@@ -210,9 +213,12 @@ async function readFacts(
     if (!card) {
       throw new Error('找不到这张卡牌');
     }
+    const regional = releases?.(card.cid);
     return {
       facts: {
-        card: {
+        todayByField: regional?.todayByField,
+        card:         {
+          ...regional?.card,
           id:       cardId,
           typeMain: card.typeMain,
           typeSub:  card.typeSub,
@@ -976,7 +982,8 @@ function createBaseLegalityRouter(game: Game) {
         battlegroundsSkin:         battlegroundsSkinIds?.has(input.cardId) === true,
         coinSkin:                  coinSkinIds?.has(input.cardId) === true,
       };
-      const factSnapshot = await readFacts(game, input.cardId, history?.latestImportedBuildNumber, mercenary);
+      const releases = game === 'yugioh' ? await loadReleaseIndex(validatedConfig) : undefined;
+      const factSnapshot = await readFacts(game, input.cardId, history?.latestImportedBuildNumber, mercenary, releases);
       const facts = factSnapshot.facts;
       const usesPennyList = validatedConfig.rules.some(rule => !('kind' in rule) && conditionReferencesPennyList(rule.payload.condition));
       const pennySnapshot = game === 'magic' && usesPennyList && validatedConfig.formats.includes('penny')
