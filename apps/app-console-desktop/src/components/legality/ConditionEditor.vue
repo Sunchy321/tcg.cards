@@ -6,8 +6,8 @@
         <option value="and">并且</option>
         <option value="or">或者</option>
         <option value="not">排除</option>
-        <option v-if="scope === 'card'" value="anyPrint">存在符合条件的印张</option>
-        <option v-if="scope === 'card'" value="allPrint">每个印张都符合</option>
+        <option v-if="scope === 'card' && printAllowed" value="anyPrint">存在符合条件的印张</option>
+        <option v-if="scope === 'card' && printAllowed" value="allPrint">每个印张都符合</option>
         <option v-if="scope === 'card' && formatStatusAllowed && formats.length > 0" value="formatStatus">其他赛制状态</option>
         <option v-if="scope === 'card' && (classificationPools.length > 0 || modelValue.kind === 'poolMember')" value="poolMember">卡牌名单</option>
         <option v-if="(scope === 'card' && mechanicAllowed) || modelValue.kind === 'mechanicEnabled'" value="mechanicEnabled">战棋机制已开启</option>
@@ -148,6 +148,7 @@
         :scope="scope"
         :format-allowed="formatAllowed"
         :format-status-allowed="formatStatusAllowed"
+        :print-allowed="printAllowed"
         :penny-list-allowed="pennyListAllowed"
         :classification-pools="classificationPools"
         :mechanic-allowed="mechanicAllowed"
@@ -169,6 +170,7 @@
       :scope="modelValue.kind === 'anyPrint' || modelValue.kind === 'allPrint' ? 'print' : scope"
       :format-allowed="formatAllowed"
       :format-status-allowed="formatStatusAllowed"
+      :print-allowed="printAllowed"
       :penny-list-allowed="pennyListAllowed"
       :classification-pools="classificationPools"
       :mechanic-allowed="mechanicAllowed"
@@ -209,6 +211,7 @@ const props = withDefaults(defineProps<{
   scope?:               'card' | 'print';
   formatAllowed?:       boolean;
   formatStatusAllowed?: boolean;
+  printAllowed?:        boolean;
   pennyListAllowed?:    boolean;
   classificationPools?: ClassificationPoolOption[];
   mechanicAllowed?:     boolean;
@@ -218,7 +221,7 @@ const props = withDefaults(defineProps<{
   removable?:           boolean;
   search:               (query: string, format: string) => Promise<CardSearchResult[]>;
   resolve:              (ids: string[]) => Promise<ResolvedCardName[]>;
-}>(), { scope: 'card', formatAllowed: true, formatStatusAllowed: false, pennyListAllowed: false, classificationPools: () => [], formats: () => [], statuses: () => [], removable: false });
+}>(), { scope: 'card', formatAllowed: true, formatStatusAllowed: false, printAllowed: true, pennyListAllowed: false, classificationPools: () => [], formats: () => [], statuses: () => [], removable: false });
 
 const emit = defineEmits<{
   'update:modelValue': [value: Condition];
@@ -296,7 +299,7 @@ function changeKind(kind: string) {
     emit('update:modelValue', { kind, children: [starter()] });
   } else if (kind === 'not') {
     emit('update:modelValue', { kind, child: starter() });
-  } else if (kind === 'anyPrint' || kind === 'allPrint') {
+  } else if ((kind === 'anyPrint' || kind === 'allPrint') && props.scope === 'card' && props.printAllowed) {
     emit('update:modelValue', { kind, child: starter('print') });
   } else if (kind === 'formatStatus' && props.formatStatusAllowed && props.formats.length > 0 && props.statuses.length > 0) {
     const status = props.statuses.find(item => item.value === 'unavailable') ?? props.statuses[0]!;

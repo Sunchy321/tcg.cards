@@ -6,7 +6,7 @@ import { condition } from './condition';
 import { ruleSlug } from './slug';
 
 /** Games supported by the first legality editor. */
-export const game = z.enum(['magic', 'hearthstone']);
+export const game = z.enum(['magic', 'hearthstone', 'yugioh']);
 
 /** Shared legality states, available to every game. */
 export const baseStatus = z.enum(['legal', 'banned', 'unavailable']);
@@ -27,6 +27,14 @@ export const formatKeywordList = z.array(formatKeyword);
 export const statuses = {
   magic:       magicLegality.options,
   hearthstone: hearthstoneLegality.options,
+  yugioh:      ['banned', 'limited', 'semi-limited', 'legal', 'score', 'unavailable'],
+} as const;
+
+/** Statuses that authored rules and overall rules may produce. */
+export const ruleStatuses = {
+  magic:       magicLegality.options,
+  hearthstone: hearthstoneLegality.options,
+  yugioh:      ['banned', 'limited', 'semi-limited', 'legal', 'unavailable'],
 } as const;
 
 /** One rule assigns an overall card state before format rules run. */

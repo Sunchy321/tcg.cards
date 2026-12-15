@@ -59,6 +59,9 @@ export const fields: Record<Game, Field[]> = {
     { id: 'print.rarity', label: '版本稀有度', scope: 'print', type: 'text' },
     { id: 'print.releaseDate', label: '发行日期', scope: 'print', type: 'date' },
   ],
+  yugioh: [
+    { id: 'card.id', label: '卡牌', scope: 'card', type: 'text' },
+  ],
 };
 
 /** A recursively nested condition over one card and its printings. */

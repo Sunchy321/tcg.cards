@@ -307,6 +307,55 @@ function cases(game: Game, extension: string) {
 
 cases('magic', 'restricted');
 cases('hearthstone', 'minor');
+cases('yugioh', 'limited');
+
+test('Yu-Gi-Oh! rules allow restriction states but never author points', () => {
+  const formats = ['ocg', 'ocg-genesys'];
+  const base: Config = {
+    formats,
+    overallRules: [],
+    rules:        [
+      { id: first, slug: 'limited', formats: ['ocg'], cardIds: ['card-a'], status: 'limited', payload: {} },
+      { id: second, slug: 'semi-limited', formats: ['ocg'], cardIds: ['card-b'], status: 'semi-limited', payload: {} },
+    ],
+  };
+  expect(parseConfig(base, 'yugioh', formats).rules).toContainEqual(expect.objectContaining({ status: 'limited' }));
+  expect(() => parseConfig({
+    ...base,
+    rules: [{ ...asRule(base.rules[0]!), status: 'score' }],
+  }, 'yugioh', formats)).toThrow();
+  expect(() => parseConfig({
+    ...base,
+    overallRules: [{ id: first, slug: 'overall-score', cardIds: [], status: 'score', payload: {} }],
+  }, 'yugioh', formats)).toThrow();
+});
+
+test('Yu-Gi-Oh! announcement rule reads encoded points and card facts match card ids', () => {
+  const format = 'ocg-genesys';
+  const config: Config = {
+    formats:      [format],
+    overallRules: [],
+    rules:        [
+      { id: announcementRuleId, slug: 'announcement', kind: 'announcement' },
+      {
+        id:      second,
+        slug:    'pendulum-link',
+        formats: [format],
+        cardIds: [],
+        status:  'unavailable',
+        payload: { condition: { kind: 'compare', field: 'card.id', operator: 'eq', value: 'card-a' } },
+      },
+      { id: first, slug: 'allow', formats: [], cardIds: [], status: 'legal', payload: {} },
+    ],
+  };
+  const facts = {
+    card:          { id: 'card-b' },
+    prints:        [],
+    formatBanlist: { [format]: { 'card-b': 'score:1.5' } },
+  };
+  expect(computeCard('yugioh', 'card-b', config, [format], facts).legalities).toEqual({ [format]: 'score:1.5' });
+  expect(computeCard('yugioh', 'card-a', config, [format], facts).legalities).toEqual({ [format]: 'unavailable' });
+});
 
 test('a card absent at a format cutoff stays unavailable unless an overall rule matches', () => {
   const format = 'classic';

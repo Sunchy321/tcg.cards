@@ -6,6 +6,7 @@ import { yugiohCardsSource, yugiohCardsUrl } from '../lib/yugioh/cards-source';
 import { getLatestYugiohImageImportBatch, listYugiohImageImportBatches } from '../lib/yugioh/image-import';
 import { yugiohImageMetadataUrl, yugiohImageSource } from '../lib/yugioh/image-source';
 import { getYugiohPublishTarget } from '../lib/yugioh/publish-target';
+import { createLegalityRouter } from './legality';
 import { yugiohAnnouncementRouter } from './yugioh-announcement';
 import { os } from './index';
 
@@ -105,6 +106,7 @@ const getPublishState = os
 
 /** Local editing and task status procedures for Yu-Gi-Oh!. */
 export const yugiohRouter = {
+  legality:     createLegalityRouter('yugioh'),
   announcement: yugiohAnnouncementRouter,
   sourceInfo,
   imageSourceInfo,

@@ -5,16 +5,18 @@ import { z } from 'zod';
 
 import { Card as MagicCard, CardPart as MagicCardPart, Print as MagicPrint, Format as MagicFormat, LegalityConfig as MagicConfig } from '@tcg-cards/db/schema/local/magic';
 import { Card as HearthstoneCard, Format as HearthstoneFormat, LegalityClassificationPool, LegalityClassificationPoolMember, LegalityConfig as HearthstoneConfig, LegalityDerivationRelation } from '@tcg-cards/db/schema/local/hearthstone';
+import { Card as YugiohCard, Format as YugiohFormat, LegalityConfig as YugiohConfig } from '@tcg-cards/db/schema/local/yugioh';
 import { formats as hearthstoneFormatIds } from '@tcg-cards/model/hearthstone/schema/basic';
 import { poolComparisonException } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import { derivationRelation, missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { comparisonException, comparisonExceptionList } from '@tcg-cards/model/legality/comparison';
 import type { ComparisonException } from '@tcg-cards/model/legality/comparison';
 import { parseComparisonExceptions } from '@tcg-cards/shared/legality/comparison';
-import { config, formatKeywordList, pennyDreadfulNotListedRuleId, payload, printRuleList, statuses } from '@tcg-cards/model/legality/config';
+import { config, formatKeywordList, pennyDreadfulNotListedRuleId, payload, printRuleList, ruleStatuses } from '@tcg-cards/model/legality/config';
 import type { Config, FormatKeyword, Game } from '@tcg-cards/model/legality/config';
 import { parseConfig, parsePrintRules } from '@tcg-cards/shared/legality/config';
 import { formats as magicFormatIds } from '@tcg-cards/model/magic/schema/basic';
+import { formatGroups as yugiohFormatGroups, initialFormats as yugiohInitialFormats } from '@tcg-cards/model/yugioh/schema/format';
 import { computeCardWithPrintRulesAndRuleTrace, computeCardWithRuleTrace } from '@tcg-cards/shared/legality/compute';
 import { fields } from '@tcg-cards/model/legality/condition';
 import type { Condition, Facts } from '@tcg-cards/model/legality/condition';
@@ -37,6 +39,7 @@ import { attachHearthstoneCoreFacts, loadHearthstoneCoreFacts, loadHearthstoneCo
 import { latestImportedBuildNumber, unusedBattlegroundsMechanics } from '../lib/legality/hearthstone-history';
 import { classificationPoolValidationError, updateExistingClassificationPoolName } from '../lib/legality/classification-pool-rpc';
 import { maxCharacteristicManaValue } from '../lib/legality/magic-mana-value';
+import { yugiohFormatFacts } from '../lib/legality/yugioh-facts';
 import { loadPennySnapshot } from '../lib/legality/penny';
 import { magicFormatKeywordMap } from '../lib/magic/announcement/data/format-keywords';
 
@@ -118,6 +121,7 @@ const formatKeywordsId = 'format-keywords';
 const ruleSlugLock = {
   magic:       sql`SELECT pg_advisory_xact_lock(${49102026})`,
   hearthstone: sql`SELECT pg_advisory_xact_lock(${49102027})`,
+  yugioh:      sql`SELECT pg_advisory_xact_lock(${49102028})`,
 };
 const magicRuleKinds = new Set(['overall', 'format', 'print_overall', 'print', 'scryfall_exception']);
 
@@ -193,6 +197,18 @@ async function readFacts(
     };
   }
 
+  if (game === 'yugioh') {
+    const cards = await db.select({ id: YugiohCard.id }).from(YugiohCard)
+      .where(and(eq(YugiohCard.id, cardId), isNull(YugiohCard.deletedAt))).limit(1);
+    if (!cards[0]) {
+      throw new Error('找不到这张卡牌');
+    }
+    return {
+      facts:               { card: { id: cardId }, prints: [] },
+      hearthstoneEntities: [],
+    };
+  }
+
   const cards = await db.select({ cardId: HearthstoneCard.cardId }).from(HearthstoneCard)
     .where(eq(HearthstoneCard.cardId, cardId)).limit(1);
   if (!cards[0]) {
@@ -245,6 +261,27 @@ export async function listFormats(game: Game, tracking?: QueryTracking) {
       ?? row.formatId,
     ]));
     return magicFormatIds.map(formatId => ({ formatId, name: names.get(formatId) ?? formatId }));
+  }
+
+  if (game === 'yugioh') {
+    tracking?.onQuery?.();
+    const rows = await db.select({ formatId: YugiohFormat.formatId, localization: YugiohFormat.localization }).from(YugiohFormat);
+    const names = new Map(rows.map(row => [
+      row.formatId,
+      row.localization.find(name => name.lang === 'zhs')?.name
+      ?? row.localization.find(name => name.lang === 'en')?.name
+      ?? row.formatId,
+    ]));
+    const fallbackNames = new Map(yugiohInitialFormats.map(format => [
+      format.formatId,
+      format.localization.find(name => name.lang === 'zhs')?.name
+      ?? format.localization.find(name => name.lang === 'en')?.name
+      ?? format.formatId,
+    ]));
+    return yugiohFormatGroups.flat().map(formatId => ({
+      formatId,
+      name: names.get(formatId) ?? fallbackNames.get(formatId) ?? formatId,
+    }));
   }
 
   tracking?.onQuery?.();
@@ -360,6 +397,24 @@ export async function readConfig(game: Game, tracking?: QueryTracking): Promise<
       ...row,
       kind: row.kind as RuleRow['kind'],
     })), keywords);
+  }
+
+  if (game === 'yugioh') {
+    tracking?.onQuery?.();
+    tracking?.onQuery?.();
+    const [scope, rows] = await Promise.all([
+      db.select({ content: YugiohConfig.content })
+        .from(YugiohConfig)
+        .where(eq(YugiohConfig.kind, 'format_scope'))
+        .limit(1),
+      db.select({ id: YugiohConfig.id, kind: YugiohConfig.kind, content: YugiohConfig.content })
+        .from(YugiohConfig)
+        .where(inArray(YugiohConfig.kind, ['overall', 'format'])),
+    ]);
+    return toConfig(scope[0], rows.map(row => ({
+      ...row,
+      kind: row.kind as RuleRow['kind'],
+    })), []);
   }
 
   tracking?.onQuery?.();
@@ -538,25 +593,26 @@ async function writeConfig(game: Game, value: Config) {
     return;
   }
 
+  const configTable = game === 'yugioh' ? YugiohConfig : HearthstoneConfig;
   await db.transaction(async tx => {
-    await tx.execute(ruleSlugLock.hearthstone);
-    await tx.insert(HearthstoneConfig).values({
+    await tx.execute(ruleSlugLock[game]);
+    await tx.insert(configTable).values({
       id:      formatScopeId,
       kind:    'format_scope',
       content: { formats: value.formats },
-    }).onConflictDoUpdate({ target: HearthstoneConfig.id, set: { content: { formats: value.formats } } });
+    }).onConflictDoUpdate({ target: configTable.id, set: { content: { formats: value.formats } } });
 
-    const existing = await tx.select({ id: HearthstoneConfig.id }).from(HearthstoneConfig)
-      .where(inArray(HearthstoneConfig.kind, ['overall', 'format']));
+    const existing = await tx.select({ id: configTable.id }).from(configTable)
+      .where(inArray(configTable.kind, ['overall', 'format']));
     const incomingIds = new Set(ruleRows.map(rule => rule.id));
     const removedIds = existing.filter(row => !incomingIds.has(row.id)).map(row => row.id);
     for (const rule of ruleRows) {
-      await tx.insert(HearthstoneConfig).values(rule)
-        .onConflictDoUpdate({ target: HearthstoneConfig.id, set: { kind: rule.kind, content: rule.content } });
+      await tx.insert(configTable).values(rule)
+        .onConflictDoUpdate({ target: configTable.id, set: { kind: rule.kind, content: rule.content } });
     }
     if (removedIds.length > 0) {
       // This current-state configuration intentionally has no soft-delete metadata.
-      await tx.delete(HearthstoneConfig).where(inArray(HearthstoneConfig.id, removedIds));
+      await tx.delete(configTable).where(inArray(configTable.id, removedIds));
     }
   });
 }
@@ -616,8 +672,9 @@ async function writeFormatScope(game: Game, formats: string[]) {
     return;
   }
 
-  await db.insert(HearthstoneConfig).values({ id: formatScopeId, kind: 'format_scope', content })
-    .onConflictDoUpdate({ target: HearthstoneConfig.id, set: { content } });
+  const configTable = game === 'yugioh' ? YugiohConfig : HearthstoneConfig;
+  await db.insert(configTable).values({ id: formatScopeId, kind: 'format_scope', content })
+    .onConflictDoUpdate({ target: configTable.id, set: { content } });
 }
 
 /** Saves only Magic's announcement keyword list without touching rule edits. */
@@ -791,7 +848,7 @@ function createBaseLegalityRouter(game: Game) {
       const value = await readConfig(game);
       return {
         formats,
-        statuses: [...statuses[game]],
+        statuses: [...ruleStatuses[game]],
         fields:   fields[game],
         config:   parseConfig(value, game, formats.map(format => format.formatId)),
       };
@@ -915,6 +972,11 @@ function createBaseLegalityRouter(game: Game) {
           .from(MagicFormat)
           .where(inArray(MagicFormat.formatId, validatedConfig.formats));
         Object.assign(facts, magicFormatFacts(formatRows));
+      } else if (game === 'yugioh') {
+        const formatRows = await db.select({ formatId: YugiohFormat.formatId, sets: YugiohFormat.sets, banlist: YugiohFormat.banlist })
+          .from(YugiohFormat)
+          .where(inArray(YugiohFormat.formatId, validatedConfig.formats));
+        Object.assign(facts, yugiohFormatFacts(formatRows));
       } else if (history != null && coreVersions != null) {
         Object.assign(facts, history.formatFacts);
         const [poolFactsByCard, coreFacts, derivation] = await Promise.all([

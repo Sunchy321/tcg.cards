@@ -1,4 +1,4 @@
-import { announcementRuleId, config, printRuleList, statuses, type AnnouncementRule, type Config, type Game, type PrintRule, type Rule } from '@tcg-cards/model/legality/config';
+import { announcementRuleId, config, printRuleList, ruleStatuses, type AnnouncementRule, type Config, type Game, type PrintRule, type Rule } from '@tcg-cards/model/legality/config';
 import type { Condition } from '@tcg-cards/model/legality/condition';
 import { formatStatusReferences, validateCondition, validatePrintCondition } from './condition';
 import { assertUniqueRuleSlugs } from './slug';
@@ -14,7 +14,7 @@ export function parseConfig(value: unknown, selectedGame: Game, availableFormats
   const normalizedAnnouncementRules = normalized.rules.filter((item): item is AnnouncementRule => 'kind' in item && item.kind === 'announcement');
   assertUniqueRuleSlugs([...normalized.overallRules, ...normalized.rules].map(item => item.slug));
   const allowedFormats = new Set(availableFormats);
-  const allowedStatuses: ReadonlySet<string> = new Set(statuses[selectedGame]);
+  const allowedStatuses: ReadonlySet<string> = new Set(ruleStatuses[selectedGame]);
 
   if (new Set(normalized.formats).size !== normalized.formats.length || normalized.formats.some(format => !allowedFormats.has(format))) {
     throw new Error('Selected formats contain an unknown or duplicate format');

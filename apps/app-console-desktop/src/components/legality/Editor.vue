@@ -68,6 +68,7 @@
           @click="openFormats"
         />
         <UButton
+          v-if="bulkTaskType"
           :label="bulkButtonLabel"
           icon="i-lucide-calculator"
           color="primary"
@@ -411,7 +412,8 @@
                       :model-value="item.rule.payload.condition"
                       :fields="fields"
                       :format-allowed="item.kind === 'format'"
-                      :format-status-allowed="item.kind === 'format'"
+                      :format-status-allowed="game !== 'yugioh' && item.kind === 'format'"
+                      :print-allowed="game !== 'yugioh'"
                       :penny-list-allowed="item.kind === 'format' && item.rule.formats.length === 1 && item.rule.formats[0] === 'penny'"
                       :classification-pools="ruleClassificationPools"
                       :mechanic-allowed="game === 'hearthstone' && item.kind === 'format' && (item.rule.formats.length === 0 || item.rule.formats.includes('battlegrounds'))"
@@ -704,7 +706,7 @@
                   <span class="block text-xs text-muted">{{ previewRuleLabel(result.ruleMatchTrace.formats[String(formatId)]) }}</span>
                 </span>
                 <span class="flex items-center gap-2">
-                  <UBadge :label="statusName(status)" :color="status === 'legal' ? 'success' : status === 'unavailable' ? 'neutral' : 'warning'" variant="soft" />
+                  <UBadge :label="previewStatusName(formatId, status)" :color="status === 'legal' ? 'success' : status === 'unavailable' ? 'neutral' : 'warning'" variant="soft" />
                   <UIcon v-if="result.fallbackFormats.includes(String(formatId))" name="i-lucide-triangle-alert" class="text-amber-600" title="没有规则命中" />
                 </span>
               </div>
@@ -752,6 +754,7 @@ import { battlegroundsMechanics } from '@tcg-cards/model/hearthstone/schema/anno
 import type { PoolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
+import { zeroPointCard } from '@tcg-cards/model/yugioh/schema/announcement';
 import { classificationPoolMissingMessage, derivationConditionMessage } from '@tcg-cards/shared/legality/condition';
 import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
 import type { TaskPageSnapshot, TaskRunStatus } from '@tcg-cards/model/task';
@@ -822,7 +825,7 @@ const props = defineProps<{
   resolve: (ids: string[]) => Promise<ResolvedCardName[]>;
 }>();
 
-const api = computed(() => props.game === 'magic' ? orpc.magic.legality : orpc.hearthstone.legality);
+const api = computed(() => props.game === 'magic' ? orpc.magic.legality : props.game === 'hearthstone' ? orpc.hearthstone.legality : orpc.yugioh.legality);
 const form = reactive<Config>({ formats: [], overallRules: [], rules: [], formatKeywords: [] });
 const orderedRules = computed<OrderedRule[]>({
   get: () => [
@@ -938,6 +941,14 @@ const labels: Record<string, string> = {
   'derived':             '可派生',
   'cosmetic':            '仅外观',
 };
+const yugiohLabels: Record<string, string> = {
+  'banned':       '禁止',
+  'limited':      '限制',
+  'semi-limited': '准限制',
+  'legal':        '无限制',
+  'unavailable':  '不可用',
+  'score':        '积分',
+};
 
 const dirty = computed(() => JSON.stringify(form) !== saved.value);
 
@@ -980,14 +991,14 @@ const comparisonLabels: Record<Extract<Condition, { kind: 'compare' }>['operator
   lteToday:        '已发行', gtToday:         '尚未发行', inFormatSets:    '属于当前赛制', notInFormatSets: '不属于当前赛制',
 };
 
-const bulkTaskType = computed(() => props.game === 'magic' ? 'magic_legality_compute' : 'hearthstone_legality_compute');
+const bulkTaskType = computed<string | null>(() => props.game === 'magic' ? 'magic_legality_compute' : props.game === 'hearthstone' ? 'hearthstone_legality_compute' : null);
 const bulkOperation = computed<TaskOperation>(() => ({
   key:      'compute',
   label:    '全量计算',
   icon:     'i-lucide-calculator',
-  taskType: bulkTaskType.value,
+  taskType: bulkTaskType.value ?? '',
   create:   async () => {
-    return startDesktopTask(bulkTaskType.value, {});
+    return startDesktopTask(bulkTaskType.value ?? '', {});
   },
 }));
 
@@ -1103,7 +1114,23 @@ function statusName(status: string) {
   if (props.game === 'hearthstone' && status === 'banned-in-deck') {
     return '构筑禁用';
   }
+  if (props.game === 'yugioh') {
+    const base = legalityStatus(status);
+    if (base === 'score') {
+      const points = status.split(':')[1];
+      return points ? `${points} 分` : yugiohLabels.score!;
+    }
+    return yugiohLabels[base] ?? status;
+  }
   return labels[legalityStatus(status)] ?? status;
+}
+
+/** Shows unrestricted card status as zero points in Yu-Gi-Oh! points formats. */
+function previewStatusName(formatId: string | number, status: string) {
+  if (props.game === 'yugioh' && zeroPointCard(String(formatId), legalityStatus(status))) {
+    return '0 分';
+  }
+  return statusName(status);
 }
 
 /** Describes the configured rule or default that produced one preview status. */
@@ -1193,7 +1220,7 @@ function onBulkSnapshot(snapshot: TaskPageSnapshot) {
 
 /** Starts a calculation or shows the current progress or report. */
 async function onBulkButtonClick() {
-  if (bulkStarting.value) {
+  if (bulkStarting.value || !bulkTaskType.value) {
     return;
   }
   if (bulkPanelVisible.value) {
@@ -1216,7 +1243,7 @@ async function onBulkButtonClick() {
 
 /** Starts a fresh calculation and shows its controller above the rules. */
 async function startBulkCalculation() {
-  if (bulkStarting.value) {
+  if (bulkStarting.value || !bulkTaskType.value) {
     return;
   }
   setBulkReport(null);
@@ -1243,6 +1270,9 @@ async function startBulkCalculation() {
 
 /** Reattaches the latest game-specific calculation after navigation or a reopen. */
 async function restoreBulkTask(openController = false) {
+  if (!bulkTaskType.value) {
+    return;
+  }
   const taskRunId = window.localStorage.getItem(`console-desktop-legality:${props.game}`);
   if (!taskRunId) {
     return;
