@@ -357,6 +357,24 @@ test('Yu-Gi-Oh! announcement rule reads encoded points and card facts match card
   expect(computeCard('yugioh', 'card-a', config, [format], facts).legalities).toEqual({ [format]: 'unavailable' });
 });
 
+test('Yu-Gi-Oh! skill card facts can exclude non-playable records', () => {
+  const formats = ['ocg'];
+  const config: Config = {
+    formats,
+    overallRules: [{
+      id:      first,
+      slug:    'skill-unavailable',
+      cardIds: [],
+      status:  'unavailable',
+      payload: { condition: { kind: 'compare', field: 'card.skill', operator: 'eq', value: 'true' } },
+    }],
+    rules: [{ id: second, slug: 'allow', formats: [], cardIds: [], status: 'legal', payload: {} }],
+  };
+
+  expect(computeCard('yugioh', 'skill', config, formats, { card: { id: 'skill', skill: true }, prints: [] }).legalities).toBe('unavailable');
+  expect(computeCard('yugioh', 'normal', config, formats, { card: { id: 'normal', skill: false }, prints: [] }).legalities).toEqual({ ocg: 'legal' });
+});
+
 test('a card absent at a format cutoff stays unavailable unless an overall rule matches', () => {
   const format = 'classic';
   const config: Config = {

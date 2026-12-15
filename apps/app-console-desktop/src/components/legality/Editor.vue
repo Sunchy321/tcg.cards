@@ -1015,7 +1015,7 @@ function readableValue(field: string, value: string): string {
   if (field === 'card.id') {
     return cardNames.value[value] ?? '已选卡牌';
   }
-  if (field === 'card.collectible') {
+  if (field === 'card.collectible' || field === 'card.skill') {
     return value === 'true' ? '是' : '否';
   }
   if (field === 'card.banGroup') {

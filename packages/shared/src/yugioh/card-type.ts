@@ -92,12 +92,12 @@ const subTypeBits: Partial<Record<CardTypeSub, number>> = {
   'tuner':          0x1000,
   'synchro':        0x2000,
   'token':          0x4000,
-  'flip':           0x10000,
+  'quick-play':     0x10000,
   'continuous':     0x20000,
   'equip':          0x40000,
   'field':          0x80000,
-  'quick-play':     0x100000,
-  'counter':        0x200000,
+  'counter':        0x100000,
+  'flip':           0x200000,
   'xyz':            0x800000,
   'pendulum':       0x1000000,
   'special-summon': 0x2000000,
@@ -131,6 +131,14 @@ export function deriveYugiohCardTypes(type: number | null | undefined): {
   });
 
   return { typeMain, typeSub };
+}
+
+// YGOPRO / BabelCDB mark Skill Card records with this availability flag.
+const skillCardBit = 0x40;
+
+/** Identifies a card row that comes from the skill card table. */
+export function isYugiohSkillCard(ot: number | null | undefined): boolean {
+  return typeof ot === 'number' && Number.isFinite(ot) && (ot & skillCardBit) !== 0;
 }
 
 /** Resolves a stored category token to its product label for rule summaries. */

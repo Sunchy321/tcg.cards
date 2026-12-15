@@ -24,6 +24,7 @@ import type { ComparisonFormat, PoolAnnouncementSources, PoolComparisonReport } 
 import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { assertClassificationPoolsExist, conditionReferencesPennyList } from '@tcg-cards/shared/legality/condition';
 import { parseConfig } from '@tcg-cards/shared/legality/config';
+import { isYugiohSkillCard } from '@tcg-cards/shared/yugioh/card-type';
 import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
 
@@ -687,6 +688,7 @@ async function readYugiohPage(database: LocalDb, run: LegalityRun, cursor: Legal
     id:         YugiohCard.id,
     typeMain:   YugiohCard.typeMain,
     typeSub:    YugiohCard.typeSub,
+    ot:         YugiohCard.ot,
     legalities: YugiohCard.legalities,
   }).from(YugiohCard)
     .where(where)
@@ -702,6 +704,7 @@ async function readYugiohPage(database: LocalDb, run: LegalityRun, cursor: Legal
       id:       card.id,
       typeMain: card.typeMain,
       typeSub:  card.typeSub,
+      skill:    isYugiohSkillCard(card.ot),
     },
     prints: [],
   }));

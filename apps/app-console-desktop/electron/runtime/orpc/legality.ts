@@ -21,6 +21,7 @@ import { computeCardWithPrintRulesAndRuleTrace, computeCardWithRuleTrace } from 
 import { fields } from '@tcg-cards/model/legality/condition';
 import type { Condition, Facts } from '@tcg-cards/model/legality/condition';
 import { assertClassificationPoolsExist, conditionReferencesPennyList, derivationConditionMessage } from '@tcg-cards/shared/legality/condition';
+import { isYugiohSkillCard } from '@tcg-cards/shared/yugioh/card-type';
 import { ruleSlug } from '@tcg-cards/model/legality/slug';
 import { assertUniqueRuleSlugs, defaultRuleSlug, RuleSlugValidationError } from '@tcg-cards/shared/legality/slug';
 
@@ -202,6 +203,7 @@ async function readFacts(
       id:       YugiohCard.id,
       typeMain: YugiohCard.typeMain,
       typeSub:  YugiohCard.typeSub,
+      ot:       YugiohCard.ot,
     }).from(YugiohCard)
       .where(and(eq(YugiohCard.id, cardId), isNull(YugiohCard.deletedAt))).limit(1);
     const card = cards[0];
@@ -214,6 +216,7 @@ async function readFacts(
           id:       cardId,
           typeMain: card.typeMain,
           typeSub:  card.typeSub,
+          skill:    isYugiohSkillCard(card.ot),
         },
         prints: [],
       },

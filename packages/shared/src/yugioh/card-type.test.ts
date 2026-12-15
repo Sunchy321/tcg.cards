@@ -5,6 +5,7 @@ import {
   cardTypeMainOptions,
   cardTypeSubOptions,
   deriveYugiohCardTypes,
+  isYugiohSkillCard,
 } from './card-type';
 
 test('returns empty card categories when the type bitmask is missing', () => {
@@ -48,7 +49,7 @@ test('derives monster abilities and token markers', () => {
     typeMain: ['monster'],
     typeSub:  ['normal', 'tuner'],
   });
-  expect(deriveYugiohCardTypes(0x1 | 0x20 | 0x10000 | 0x200 | 0x400 | 0x800 | 0x4000)).toEqual({
+  expect(deriveYugiohCardTypes(0x1 | 0x20 | 0x200000 | 0x200 | 0x400 | 0x800 | 0x4000)).toEqual({
     typeMain: ['monster'],
     typeSub:  ['effect', 'flip', 'spirit', 'union', 'gemini', 'token'],
   });
@@ -58,12 +59,23 @@ test('derives normal and typed spell/trap categories', () => {
   expect(deriveYugiohCardTypes(0x2)).toEqual({ typeMain: ['spell'], typeSub: ['normal'] });
   expect(deriveYugiohCardTypes(0x4)).toEqual({ typeMain: ['trap'], typeSub: ['normal'] });
   expect(deriveYugiohCardTypes(0x2 | 0x80)).toEqual({ typeMain: ['spell'], typeSub: ['ritual'] });
-  expect(deriveYugiohCardTypes(0x2 | 0x100000)).toEqual({ typeMain: ['spell'], typeSub: ['quick-play'] });
+  expect(deriveYugiohCardTypes(0x2 | 0x10000)).toEqual({ typeMain: ['spell'], typeSub: ['quick-play'] });
   expect(deriveYugiohCardTypes(0x2 | 0x20000)).toEqual({ typeMain: ['spell'], typeSub: ['continuous'] });
   expect(deriveYugiohCardTypes(0x2 | 0x40000)).toEqual({ typeMain: ['spell'], typeSub: ['equip'] });
   expect(deriveYugiohCardTypes(0x2 | 0x80000)).toEqual({ typeMain: ['spell'], typeSub: ['field'] });
   expect(deriveYugiohCardTypes(0x4 | 0x20000)).toEqual({ typeMain: ['trap'], typeSub: ['continuous'] });
-  expect(deriveYugiohCardTypes(0x4 | 0x200000)).toEqual({ typeMain: ['trap'], typeSub: ['counter'] });
+  expect(deriveYugiohCardTypes(0x4 | 0x100000)).toEqual({ typeMain: ['trap'], typeSub: ['counter'] });
+});
+
+test('identifies skill card records from the ot flag', () => {
+  expect(isYugiohSkillCard(64)).toBe(true);
+  expect(isYugiohSkillCard(4160)).toBe(true);
+  expect(isYugiohSkillCard(1)).toBe(false);
+  expect(isYugiohSkillCard(2)).toBe(false);
+  expect(isYugiohSkillCard(3)).toBe(false);
+  expect(isYugiohSkillCard(0)).toBe(false);
+  expect(isYugiohSkillCard(null)).toBe(false);
+  expect(isYugiohSkillCard(undefined)).toBe(false);
 });
 
 test('provides Chinese category labels while keeping stable option values', () => {

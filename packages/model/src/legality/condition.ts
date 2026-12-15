@@ -63,6 +63,7 @@ export const fields: Record<Game, Field[]> = {
     { id: 'card.id', label: '卡牌', scope: 'card', type: 'text' },
     { id: 'card.typeMain', label: '主类别', scope: 'card', type: 'list' },
     { id: 'card.typeSub', label: '附属类别', scope: 'card', type: 'list' },
+    { id: 'card.skill', label: '技能卡', scope: 'card', type: 'boolean' },
   ],
 };
 
