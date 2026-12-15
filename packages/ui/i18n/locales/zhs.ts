@@ -62,6 +62,8 @@ export default {
   yugioh: {
     detail: {
       changeHistory:     '禁限变更记录',
+      formatLegality:    '赛制可用性',
+      allFormats:        '所有赛制',
       cardLanguage:      '卡牌语言',
       translationSource: '译文来源',
     },

@@ -4,7 +4,7 @@ import { Card, CardLocalization } from '@tcg-cards/db/schema/remote/yugioh';
 import { yugiohLocale, yugiohSourceOrderFor } from '@tcg-cards/model/user-config';
 import type { YugiohLocale } from '@tcg-cards/model/user-config';
 
-import { readCardHistory } from '../../../utils/formats';
+import { readCardHistory, readFormatNames } from '../../../utils/formats';
 import { getCardDb } from '../../../utils/card-db';
 import { cardStats, normalizeCardText, pickCardLocalization } from '../../../utils/card-display';
 
@@ -31,6 +31,7 @@ export default defineEventHandler(async event => {
         imageDeletedAt:     Card.primaryImageDeletedAt,
         race:               Card.race,
         attribute:          Card.attribute,
+        legalities:         Card.legalities,
       },
       localization: {
         locale:              CardLocalization.locale,
@@ -71,6 +72,10 @@ export default defineEventHandler(async event => {
 
     return [{ locale, sources }];
   });
+  const [formatNames, history] = await Promise.all([
+    readFormatNames(db, preferred),
+    readCardHistory(db, id, preferred),
+  ]);
 
   return {
     id:        card.id,
@@ -91,7 +96,9 @@ export default defineEventHandler(async event => {
     pendulumText: localization ? normalizeCardText(localization.pendulumText) : null,
     localizationOptions,
     stats: cardStats(card),
-    history: await readCardHistory(db, id, preferred),
+    legalities: card.legalities,
+    formatNames: Object.fromEntries(formatNames),
+    history,
   };
 });
 

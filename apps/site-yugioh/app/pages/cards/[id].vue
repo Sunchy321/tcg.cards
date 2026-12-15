@@ -71,6 +71,36 @@
             class="whitespace-pre-line rounded-md border-l-2 border-primary bg-elevated p-4 leading-relaxed"
           >{{ card.text }}</p>
           <p v-if="!card.text && !card.pendulumText" class="text-sm text-muted">暂无卡文</p>
+
+          <section v-if="legalityRows.length" aria-labelledby="card-legality-title">
+            <h2 id="card-legality-title" class="mb-2 font-semibold">{{ t('yugioh.detail.formatLegality') }}</h2>
+            <div class="grid grid-cols-1 gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+              <div
+                v-for="entry in legalityRows"
+                :key="entry.formatId"
+                class="flex items-center justify-between gap-2"
+              >
+                <NuxtLink
+                  v-if="entry.formatId !== 'all-formats'"
+                  :to="'/format/' + entry.formatId"
+                  class="min-w-0 truncate text-muted hover:underline"
+                >{{ entry.formatLabel }}</NuxtLink>
+                <span v-else class="min-w-0 truncate text-muted">{{ entry.formatLabel }}</span>
+                <span
+                  class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"
+                  :style="{ color: entry.color }"
+                >
+                  <StatusIcon
+                    game="yugioh"
+                    :status="entry.display.icon"
+                    :score="entry.display.score"
+                    :score-scale="entry.display.scale"
+                  />
+                  <span>{{ entry.display.label }}</span>
+                </span>
+              </div>
+            </div>
+          </section>
         </div>
       </UCard>
 
@@ -199,6 +229,9 @@
 
 <script setup lang="ts">
 import { displayRestriction } from '~/utils/banlist';
+import { legalityEntries } from '~/utils/legality';
+import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
+import { statusCopyLimit } from '@tcg-cards/ui/app/utils/status-digits';
 import type { YugiohConfig, YugiohLocale } from '@tcg-cards/model/user-config';
 import { yugiohDefaultSourceOrders, yugiohLocale } from '@tcg-cards/model/user-config';
 
@@ -243,6 +276,14 @@ const historyEntries = computed(() => card.value?.history.map(change => {
   const before = displayRestriction(change.formatId, change.previous, change.previousScore, true);
   const after = displayRestriction(change.formatId, change.status, change.score);
   return { ...change, before, after, label: before.label + ' → ' + after.label };
+}));
+const legalityRows = computed(() => legalityEntries(card.value?.legalities, card.value?.formatNames ?? {}).map(entry => {
+  const { icon, score, scale } = entry.display;
+  return {
+    ...entry,
+    formatLabel: entry.formatId === 'all-formats' ? t('yugioh.detail.allFormats') : entry.formatName,
+    color: statusColors(icon, score, statusCopyLimit('yugioh', icon), scale).ink,
+  };
 }));
 const requestEvent = useRequestEvent();
 

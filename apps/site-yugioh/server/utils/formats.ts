@@ -10,7 +10,7 @@ import { readChanges } from './announcements';
 type Db = ReturnType<typeof createDb>;
 
 /** Keeps the selector and card history on the same localized names. */
-async function formatNames(db: Db, locale: YugiohLocale) {
+export async function readFormatNames(db: Db, locale: YugiohLocale) {
   const rows = await db.select({
     formatId: Format.formatId,
     localization: Format.localization,
@@ -33,7 +33,7 @@ export async function readFormat(db: Db, formatId: string, locale: YugiohLocale)
   }
 
   const [names, changes] = await Promise.all([
-    formatNames(db, locale),
+    readFormatNames(db, locale),
     readChanges(db, undefined, formatId),
   ]);
   const groups = formatGroups.map(group => group.flatMap(value => {
@@ -60,7 +60,7 @@ export async function readCardHistory(db: Db, cardId: string, locale: YugiohLoca
     return [];
   }
 
-  const names = await formatNames(db, locale);
+  const names = await readFormatNames(db, locale);
   return changes.map(change => ({
     ...change,
     formatName: names.get(change.formatId) ?? change.formatId,

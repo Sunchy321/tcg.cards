@@ -62,6 +62,8 @@ export default {
   yugioh: {
     detail: {
       changeHistory:     'Restriction history',
+      formatLegality:    'Format legality',
+      allFormats:        'All formats',
       cardLanguage:      'Card language',
       translationSource: 'Translation source',
     },
