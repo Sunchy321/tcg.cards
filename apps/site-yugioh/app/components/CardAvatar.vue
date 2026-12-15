@@ -43,7 +43,7 @@ const route = useRoute();
 const locale = useGameLocale();
 const { config } = useUserConfig<YugiohConfig>();
 const { public: { assetBaseUrl } } = useRuntimeConfig();
-const path = computed(() => `/cards/${encodeURIComponent(props.cardId)}`);
+const path = computed(() => `/card/${encodeURIComponent(props.cardId)}`);
 const linked = computed(() => !props.noLink && route.path !== path.value);
 const open = ref(false);
 const failedImage = ref<string | null>(null);

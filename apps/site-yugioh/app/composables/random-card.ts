@@ -23,7 +23,7 @@ export function useYugiohRandomAction() {
         const id = await $fetch('/api/yugioh/random-card');
 
         if (router.currentRoute.value === currentRoute) {
-          await router.push(`/cards/${encodeURIComponent(id)}`);
+          await router.push(`/card/${encodeURIComponent(id)}`);
         }
       } catch {
         if (router.currentRoute.value === currentRoute) {

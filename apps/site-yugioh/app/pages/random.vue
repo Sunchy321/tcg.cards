@@ -23,6 +23,6 @@ setActions([useYugiohRandomAction()]);
 const { data: id } = await useFetch('/api/yugioh/random-card');
 
 if (id.value) {
-  await navigateTo(`/cards/${encodeURIComponent(id.value)}`, { replace: true, redirectCode: 302 });
+  await navigateTo(`/card/${encodeURIComponent(id.value)}`, { replace: true, redirectCode: 302 });
 }
 </script>
