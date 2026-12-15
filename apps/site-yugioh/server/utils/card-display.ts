@@ -6,9 +6,10 @@ type CardLocalizationRow = {
   locale:              string;
   source:              string;
   name:                string | null;
-  typesText?:          string | null;
-  description?:        string | null;
-  pendulumDescription?: string | null;
+  rubyName?:           string | null;
+  typeline?:           string | null;
+  text?:               string | null;
+  pendulumText?:       string | null;
 };
 
 /** Holds the user's preferred source sequence for supported card languages. */
@@ -53,7 +54,7 @@ export function pickCardLocalization(
       name:   pickText('name') as string,
     };
 
-    for (const field of ['typesText', 'description', 'pendulumDescription'] as const) {
+    for (const field of ['rubyName', 'typeline', 'text', 'pendulumText'] as const) {
       if (localeRows.some(row => field in row)) {
         result[field] = pickText(field) as string | null;
       }
@@ -86,17 +87,17 @@ const linkArrowMasks = [
 
 /** Decodes monster stats and Link arrows without treating arrow masks as defense. */
 export function cardStats(card: {
-  type: number | null;
-  level: number | null;
-  attack: number | null;
-  defense: number | null;
+  typeMain: readonly string[] | null;
+  typeSub:  readonly string[] | null;
+  level:    number | null;
+  attack:   number | null;
+  defense:  number | null;
 }) {
-  const type = card.type ?? 0;
-
-  if ((type & 0x1) === 0) {
+  if (!card.typeMain?.includes('monster')) {
     return {};
   }
 
+  const typeSub = card.typeSub ?? [];
   const stats: {
     attack?: number | string;
     defense?: number | string;
@@ -106,7 +107,7 @@ export function cardStats(card: {
     linkArrows?: Array<(typeof linkArrowMasks)[number]['direction']>;
     scales?: [number, number];
   } = {};
-  const isLink = (type & 0x4000000) !== 0;
+  const isLink = typeSub.includes('link');
 
   if (card.attack != null) {
     stats.attack = card.attack < 0 ? '?' : card.attack;
@@ -125,13 +126,13 @@ export function cardStats(card: {
       stats.linkArrows = linkArrowMasks
         .filter(({ mask }) => ((card.defense ?? 0) & mask) !== 0)
         .map(({ direction }) => direction);
-    } else if ((type & 0x800000) !== 0) {
+    } else if (typeSub.includes('xyz')) {
       stats.rank = value;
     } else {
       stats.level = value;
     }
 
-    if ((type & 0x1000000) !== 0) {
+    if (typeSub.includes('pendulum')) {
       stats.scales = [(card.level >>> 24) & 0xff, (card.level >>> 16) & 0xff];
     }
   }

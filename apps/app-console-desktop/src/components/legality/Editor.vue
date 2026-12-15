@@ -755,6 +755,7 @@ import type { PoolComparisonReport } from '@tcg-cards/model/hearthstone/schema/l
 import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 import { legalityStatus } from '@tcg-cards/model/magic/schema/legality';
 import { zeroPointCard } from '@tcg-cards/model/yugioh/schema/announcement';
+import { cardTypeLabel } from '@tcg-cards/shared/yugioh/card-type';
 import { classificationPoolMissingMessage, derivationConditionMessage } from '@tcg-cards/shared/legality/condition';
 import { assertUniqueRuleSlugs, uniqueRuleSlug } from '@tcg-cards/shared/legality/slug';
 import type { TaskPageSnapshot, TaskRunStatus } from '@tcg-cards/model/task';
@@ -1019,6 +1020,9 @@ function readableValue(field: string, value: string): string {
   }
   if (field === 'card.banGroup') {
     return magicBanGroupLabels[value] ?? '已选禁牌类别';
+  }
+  if (field === 'card.typeMain' || field === 'card.typeSub') {
+    return cardTypeLabel(field, value);
   }
   return valueLabels[value] ?? value;
 }

@@ -36,6 +36,17 @@
           @update:model-value="changeValue($event)"
         />
         <USelectMenu
+          v-else-if="modelValue.field === 'card.typeMain' || modelValue.field === 'card.typeSub'"
+          :model-value="typeof modelValue.value === 'string' ? modelValue.value : undefined"
+          :items="modelValue.field === 'card.typeMain' ? cardTypeMainOptions : cardTypeSubOptions"
+          value-key="value"
+          :aria-label="selectedField?.label"
+          :placeholder="`选择${selectedField?.label ?? '类别'}`"
+          size="xs"
+          class="min-w-40 flex-1"
+          @update:model-value="changeValue($event ?? '')"
+        />
+        <USelectMenu
           v-else-if="modelValue.field === 'card.banGroup' && Array.isArray(modelValue.value)"
           :model-value="modelValue.value.filter(Boolean)"
           :items="banGroupOptions"
@@ -190,6 +201,7 @@ import { computed, ref, watch } from 'vue';
 import { magicBanGroupLabels, type Condition, type Field } from '@tcg-cards/model/legality/condition';
 import { battlegroundsMechanics } from '@tcg-cards/model/hearthstone/schema/announcement';
 import type { Types as HearthstoneType } from '@tcg-cards/model/hearthstone/schema/basic';
+import { cardTypeMainOptions, cardTypeSubOptions } from '@tcg-cards/shared/yugioh/card-type';
 import CardSearchSelect from '~/components/hearthstone/CardSearchSelect.vue';
 import { hearthstoneTypeOptions, type ClassificationPoolOption } from './pool-condition';
 

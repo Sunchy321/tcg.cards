@@ -34,13 +34,12 @@ export function planOfficialLocalizations({ cards, neuron, chinese }: Inputs) {
     const language = locale === 'cn' ? 'zhs' : locale;
     rows.set(`${cardId}:${language}`, {
       cardId,
-      locale:              language,
-      source:              '',
-      name:                data.name,
-      nameRuby:            data.ruby ?? null,
-      typesText:           data.typeText ?? null,
-      description:         data.text ?? null,
-      pendulumDescription: data.pendulumText ?? null,
+      locale:       language,
+      source:       '',
+      name:         data.name,
+      rubyName:     data.ruby ?? null,
+      text:         data.text ?? null,
+      pendulumText: data.pendulumText ?? null,
     });
   }
 
@@ -59,13 +58,12 @@ export function planOfficialLocalizations({ cards, neuron, chinese }: Inputs) {
     const fallback = rows.get(key);
     rows.set(key, {
       cardId,
-      locale:              'zhs',
-      source:              '',
-      name:                data.cardName,
-      nameRuby:            fallback?.nameRuby ?? null,
-      typesText:           fallback?.typesText ?? null,
-      description:         data.cardText ?? fallback?.description ?? null,
-      pendulumDescription: data.pendulumText ?? fallback?.pendulumDescription ?? null,
+      locale:       'zhs',
+      source:       '',
+      name:         data.cardName,
+      rubyName:     fallback?.rubyName ?? null,
+      text:         data.cardText ?? fallback?.text ?? null,
+      pendulumText: data.pendulumText ?? fallback?.pendulumText ?? null,
     });
   }
 
@@ -109,16 +107,16 @@ export async function writeLocalizations(
       .onConflictDoUpdate({
         target: [CardLocalization.cardId, CardLocalization.locale, CardLocalization.source],
         set:    {
-          name:                sql`excluded.name`,
-          nameRuby:            sql`coalesce(excluded.name_ruby, ${CardLocalization.nameRuby})`,
-          typesText:           sql`coalesce(excluded.types_text, ${CardLocalization.typesText})`,
-          description:         sql`coalesce(excluded.description, ${CardLocalization.description})`,
-          pendulumDescription: sql`coalesce(excluded.pendulum_description, ${CardLocalization.pendulumDescription})`,
-          deletedAt:           null,
-          updatedAt:           now,
+          name:         sql`excluded.name`,
+          rubyName:     sql`coalesce(excluded.ruby_name, ${CardLocalization.rubyName})`,
+          typeline:     sql`coalesce(excluded.typeline, ${CardLocalization.typeline})`,
+          text:         sql`coalesce(excluded.text, ${CardLocalization.text})`,
+          pendulumText: sql`coalesce(excluded.pendulum_text, ${CardLocalization.pendulumText})`,
+          deletedAt:    null,
+          updatedAt:    now,
         },
-        setWhere: sql`(${CardLocalization.name}, ${CardLocalization.nameRuby}, ${CardLocalization.typesText}, ${CardLocalization.description}, ${CardLocalization.pendulumDescription})
-            is distinct from (excluded.name, coalesce(excluded.name_ruby, ${CardLocalization.nameRuby}), coalesce(excluded.types_text, ${CardLocalization.typesText}), coalesce(excluded.description, ${CardLocalization.description}), coalesce(excluded.pendulum_description, ${CardLocalization.pendulumDescription}))
+        setWhere: sql`(${CardLocalization.name}, ${CardLocalization.rubyName}, ${CardLocalization.typeline}, ${CardLocalization.text}, ${CardLocalization.pendulumText})
+            is distinct from (excluded.name, coalesce(excluded.ruby_name, ${CardLocalization.rubyName}), coalesce(excluded.typeline, ${CardLocalization.typeline}), coalesce(excluded.text, ${CardLocalization.text}), coalesce(excluded.pendulum_text, ${CardLocalization.pendulumText}))
           or ${CardLocalization.deletedAt} is not null`,
       })
       .returning({ cardId: CardLocalization.cardId });

@@ -685,6 +685,8 @@ async function readYugiohPage(database: LocalDb, run: LegalityRun, cursor: Legal
   trackQuery(run);
   const cards = await database.select({
     id:         YugiohCard.id,
+    typeMain:   YugiohCard.typeMain,
+    typeSub:    YugiohCard.typeSub,
     legalities: YugiohCard.legalities,
   }).from(YugiohCard)
     .where(where)
@@ -696,8 +698,12 @@ async function readYugiohPage(database: LocalDb, run: LegalityRun, cursor: Legal
     version:    '',
     name:       card.id,
     legalities: card.legalities,
-    facts:      { id: card.id },
-    prints:     [],
+    facts:      {
+      id:       card.id,
+      typeMain: card.typeMain,
+      typeSub:  card.typeSub,
+    },
+    prints: [],
   }));
 }
 

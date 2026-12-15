@@ -94,7 +94,7 @@ if (import.meta.client) {
       return;
     }
 
-    fetchedName.value = card.text?.name ?? card.password;
+    fetchedName.value = card.name ?? card.password;
     if (card.image) {
       const base = assetBaseUrl.replace(/\/+$/, '');
       const version = card.image.version ? `?v=${card.image.version}` : '';

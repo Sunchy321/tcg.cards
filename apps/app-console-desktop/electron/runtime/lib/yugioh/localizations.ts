@@ -1,10 +1,10 @@
 /** Card text and names independently attributable to their Chinese sources. */
 interface ChineseTranslations {
   official: {
-    name:                 string;
-    typesText?:           string | null;
-    description?:         string | null;
-    pendulumDescription?: string | null;
+    name:          string;
+    typeline?:     string | null;
+    text?:         string | null;
+    pendulumText?: string | null;
   } | null;
   nwbbs: string | null;
   cnocg: string | null;

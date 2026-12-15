@@ -371,7 +371,8 @@ const remoteConflictValues = {
   password:                sql`excluded.password`,
   ot:                      sql`excluded.ot`,
   setcode:                 sql`excluded.setcode`,
-  type:                    sql`excluded.type`,
+  typeMain:                sql`excluded.type_main`,
+  typeSub:                 sql`excluded.type_sub`,
   attack:                  sql`excluded.attack`,
   defense:                 sql`excluded.defense`,
   level:                   sql`excluded.level`,
@@ -394,17 +395,17 @@ const remoteConflictValues = {
 /** Localized rows copied to remote while preserving their composite identity. */
 function buildRemoteLocalizationValues(card: PublishCardRow) {
   return card.localizations.map(localization => ({
-    cardId:              localization.cardId,
-    locale:              localization.locale,
-    source:              localization.source,
-    name:                localization.name,
-    nameRuby:            localization.nameRuby,
-    typesText:           localization.typesText,
-    pendulumDescription: localization.pendulumDescription,
-    description:         localization.description,
-    createdAt:           localization.createdAt,
-    updatedAt:           localization.updatedAt,
-    deletedAt:           localization.deletedAt,
+    cardId:       localization.cardId,
+    locale:       localization.locale,
+    source:       localization.source,
+    name:         localization.name,
+    rubyName:     localization.rubyName,
+    typeline:     localization.typeline,
+    pendulumText: localization.pendulumText,
+    text:         localization.text,
+    createdAt:    localization.createdAt,
+    updatedAt:    localization.updatedAt,
+    deletedAt:    localization.deletedAt,
   }));
 }
 
@@ -422,14 +423,14 @@ function buildRemoteNameVariantValues(card: PublishCardRow) {
 }
 
 const remoteLocalizationConflictValues = {
-  name:                sql`excluded.name`,
-  nameRuby:            sql`excluded.name_ruby`,
-  typesText:           sql`excluded.types_text`,
-  pendulumDescription: sql`excluded.pendulum_description`,
-  description:         sql`excluded.description`,
-  createdAt:           sql`excluded.created_at`,
-  updatedAt:           sql`excluded.updated_at`,
-  deletedAt:           sql`excluded.deleted_at`,
+  name:         sql`excluded.name`,
+  rubyName:     sql`excluded.ruby_name`,
+  typeline:     sql`excluded.typeline`,
+  pendulumText: sql`excluded.pendulum_text`,
+  text:         sql`excluded.text`,
+  createdAt:    sql`excluded.created_at`,
+  updatedAt:    sql`excluded.updated_at`,
+  deletedAt:    sql`excluded.deleted_at`,
 };
 
 const remoteNameVariantConflictValues = {

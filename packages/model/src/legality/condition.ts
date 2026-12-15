@@ -61,6 +61,8 @@ export const fields: Record<Game, Field[]> = {
   ],
   yugioh: [
     { id: 'card.id', label: '卡牌', scope: 'card', type: 'text' },
+    { id: 'card.typeMain', label: '主类别', scope: 'card', type: 'list' },
+    { id: 'card.typeSub', label: '附属类别', scope: 'card', type: 'list' },
   ],
 };
 

@@ -6,12 +6,12 @@ import { projectChineseLocalizations } from './localizations';
 
 test('keeps the official and community Chinese names in separate localizations', () => {
   expect(projectChineseLocalizations({
-    official: { name: '官方译名', description: '官方卡文' },
+    official: { name: '官方译名', text: '官方卡文' },
     nwbbs:    'NW 译名',
     cnocg:    'CNOCG 译名',
     md:       '官方译名',
   })).toEqual([
-    { locale: 'zhs', source: '', name: '官方译名', description: '官方卡文' },
+    { locale: 'zhs', source: '', name: '官方译名', text: '官方卡文' },
     { locale: 'zhs', source: 'nwbbs', name: 'NW 译名' },
     { locale: 'zhs', source: 'cnocg', name: 'CNOCG 译名' },
     { locale: 'zhs', source: 'md', name: '官方译名' },
@@ -33,6 +33,7 @@ test('uses the official Chinese card text without assigning the aggregate text t
       sc_name: '转载的官方译名',
       nwbbs_n: 'NW 译名',
       text:    { desc: '来源不明的卡文' },
+      data:    { type: 0x2000021, race: 8 },
     },
   }));
   const [card] = cards;
@@ -47,7 +48,7 @@ test('uses the official Chinese card text without assigning the aggregate text t
     cardText: '官方卡文',
     packList: [],
   })).toEqual([
-    { cardId: '1', locale: 'zhs', source: '', name: '官方译名', description: '官方卡文' },
-    { cardId: '1', locale: 'zhs', source: 'nwbbs', name: 'NW 译名' },
+    { cardId: '1', locale: 'zhs', source: '', name: '官方译名', text: '官方卡文', typeline: '恶魔族／特殊召唤／效果' },
+    { cardId: '1', locale: 'zhs', source: 'nwbbs', name: 'NW 译名', typeline: '恶魔族／特殊召唤／效果' },
   ]);
 });

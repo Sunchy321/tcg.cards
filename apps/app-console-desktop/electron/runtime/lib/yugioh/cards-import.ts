@@ -23,6 +23,7 @@ import {
   yugiohCardsSource,
   yugiohCardsUrl,
 } from './cards-source';
+import { formatYugiohTypeline } from '@tcg-cards/shared/yugioh/card-text';
 import { projectChineseLocalizations } from './localizations';
 import { getYugiohLocalDb } from './yugioh-local-db';
 
@@ -114,37 +115,39 @@ export function resolveCardIdentity(candidates: CardIdentityCandidates): CardIde
 
 /** Projects localized cards while keeping each Chinese translation attributable. */
 export function projectCardLocalizations(card: NormalizedCard, cardId: string, official: CnocgCachedCardData | null = null) {
+  const typelineFor = (locale: 'zhs' | 'ja' | 'en') => formatYugiohTypeline(card, locale);
+
   return [
     ...projectChineseLocalizations({
       official: official
-        ? { name: official.cardName, description: official.cardText, pendulumDescription: official.pendulumText }
+        ? { name: official.cardName, text: official.cardText, pendulumText: official.pendulumText }
         : card.scName ? { name: card.scName } : null,
       nwbbs: card.nwbbsName,
       cnocg: card.cnocgName,
       md:    card.mdName,
-    }).map(localization => ({ cardId, ...localization })),
+    }).map(localization => ({ cardId, ...localization, typeline: typelineFor('zhs') })),
     ...(card.jpName != null || card.jpRuby != null
       ? [{
         cardId,
-        locale:              'ja' as const,
-        source:              '',
-        name:                card.jpName,
-        nameRuby:            card.jpRuby,
-        typesText:           null,
-        pendulumDescription: null,
-        description:         null,
+        locale:       'ja' as const,
+        source:       '',
+        name:         card.jpName,
+        rubyName:     card.jpRuby,
+        typeline:     typelineFor('ja'),
+        pendulumText: null,
+        text:         null,
       }]
       : []),
     ...(card.enName != null
       ? [{
         cardId,
-        locale:              'en' as const,
-        source:              '',
-        name:                card.enName,
-        nameRuby:            null,
-        typesText:           null,
-        pendulumDescription: null,
-        description:         null,
+        locale:       'en' as const,
+        source:       '',
+        name:         card.enName,
+        rubyName:     null,
+        typeline:     typelineFor('en'),
+        pendulumText: null,
+        text:         null,
       }]
       : []),
   ];
@@ -169,13 +172,13 @@ async function replaceCardContent(
     .onConflictDoUpdate({
       target: [CardLocalization.cardId, CardLocalization.locale, CardLocalization.source],
       set:    {
-        name:                sql`coalesce(excluded.name, ${CardLocalization.name})`,
-        nameRuby:            sql`coalesce(excluded.name_ruby, ${CardLocalization.nameRuby})`,
-        typesText:           sql`coalesce(excluded.types_text, ${CardLocalization.typesText})`,
-        pendulumDescription: sql`coalesce(excluded.pendulum_description, ${CardLocalization.pendulumDescription})`,
-        description:         sql`coalesce(excluded.description, ${CardLocalization.description})`,
-        deletedAt:           null,
-        updatedAt:           now,
+        name:         sql`coalesce(excluded.name, ${CardLocalization.name})`,
+        rubyName:     sql`coalesce(excluded.ruby_name, ${CardLocalization.rubyName})`,
+        typeline:     sql`coalesce(excluded.typeline, ${CardLocalization.typeline})`,
+        pendulumText: sql`coalesce(excluded.pendulum_text, ${CardLocalization.pendulumText})`,
+        text:         sql`coalesce(excluded.text, ${CardLocalization.text})`,
+        deletedAt:    null,
+        updatedAt:    now,
       },
     });
 }

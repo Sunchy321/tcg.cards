@@ -16,8 +16,8 @@ test('matches official card text by CID and keeps the preferred Chinese source',
   });
 
   expect(output.rows).toEqual([
-    expect.objectContaining({ cardId: '7', locale: 'ja', source: '', name: 'ブラック・マジシャン', description: '日文卡文' }),
-    expect.objectContaining({ cardId: '7', locale: 'zhs', source: '', name: '黑魔术师', description: '官方简中卡文' }),
+    expect.objectContaining({ cardId: '7', locale: 'ja', source: '', name: 'ブラック・マジシャン', text: '日文卡文' }),
+    expect.objectContaining({ cardId: '7', locale: 'zhs', source: '', name: '黑魔术师', text: '官方简中卡文' }),
   ]);
   expect(output.unmatched).toBe(1);
 });

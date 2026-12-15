@@ -11,8 +11,8 @@ function splitText(raw: string) {
   const parts = /^←\d+ 【灵摆】 \d+→\n(?:([\s\S]*?)\n)?【怪兽(?:效果|描述)】\n([\s\S]*)$/.exec(text);
 
   return {
-    description:         (parts ? parts[2].trim() : text) || null,
-    pendulumDescription: parts?.[1]?.trim() || null,
+    text:         (parts ? parts[2].trim() : text) || null,
+    pendulumText: parts?.[1]?.trim() || null,
   };
 }
 
@@ -26,7 +26,7 @@ export function readYgoproLocalizations(directory: string) {
 
   const bytes = readFileSync(path);
   using db = new DatabaseSync(path, { readOnly: true });
-  for (const { id, name, description } of db.prepare('SELECT id, name, desc AS description FROM texts').all()) {
+  for (const { id, name, desc } of db.prepare('SELECT id, name, desc FROM texts').all()) {
     if (typeof name !== 'string' || !name.trim()) {
       continue;
     }
@@ -37,7 +37,7 @@ export function readYgoproLocalizations(directory: string) {
       locale: 'zhs',
       source: 'ygopro',
       name:   name.trim(),
-      ...splitText(typeof description === 'string' ? description : ''),
+      ...splitText(typeof desc === 'string' ? desc : ''),
     });
   }
 

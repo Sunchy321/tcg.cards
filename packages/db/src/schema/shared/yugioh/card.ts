@@ -37,7 +37,8 @@ export const Card = schema.table('cards', {
 
   ot:        integer('ot'),
   setcode:   bigint('setcode', { mode: 'bigint' }),
-  type:      bigint('type', { mode: 'number' }),
+  typeMain:  text('type_main').array().notNull().default([]),
+  typeSub:   text('type_sub').array().notNull().default([]),
   attack:    integer('attack'),
   defense:   integer('defense'),
   level:     integer('level'),
@@ -100,11 +101,11 @@ export const CardLocalization = schema.table('card_localizations', {
   locale: locale('locale').notNull(),
   source: text('source').notNull().default(''),
 
-  name:                text('name'),
-  nameRuby:            text('name_ruby'),
-  typesText:           text('types_text'),
-  pendulumDescription: text('pendulum_description'),
-  description:         text('description'),
+  name:         text('name'),
+  rubyName:     text('ruby_name'),
+  typeline:     text('typeline'),
+  pendulumText: text('pendulum_text'),
+  text:         text('text'),
 
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true })

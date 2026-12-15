@@ -9,7 +9,7 @@
           class="mx-auto h-auto w-full max-w-72 rounded-md"
           @error="failedImage = imageUrl"
         >
-        <div v-else class="mx-auto flex aspect-[59/86] w-full max-w-72 flex-col items-center justify-center gap-2 rounded-md bg-elevated px-4 text-center text-sm text-muted">
+        <div v-else class="mx-auto flex aspect-59/86 w-full max-w-72 flex-col items-center justify-center gap-2 rounded-md bg-elevated px-4 text-center text-sm text-muted">
           <UIcon name="lucide:image-off" class="size-7" />
           <span>暂无卡图</span>
         </div>
@@ -61,16 +61,16 @@
             </div>
           </dl>
 
-          <section v-if="card.text?.pendulumDescription">
+          <section v-if="card.pendulumText">
             <h2 class="mb-2 font-semibold">灵摆效果</h2>
-            <p :lang="contentLang" class="whitespace-pre-line rounded-md border-l-2 border-primary bg-elevated p-4 leading-relaxed">{{ card.text.pendulumDescription }}</p>
+            <p :lang="contentLang" class="whitespace-pre-line rounded-md border-l-2 border-primary bg-elevated p-4 leading-relaxed">{{ card.pendulumText }}</p>
           </section>
           <p
-            v-if="card.text?.description"
+            v-if="card.text"
             :lang="contentLang"
             class="whitespace-pre-line rounded-md border-l-2 border-primary bg-elevated p-4 leading-relaxed"
-          >{{ card.text.description }}</p>
-          <p v-if="!card.text?.description && !card.text?.pendulumDescription" class="text-sm text-muted">暂无卡文</p>
+          >{{ card.text }}</p>
+          <p v-if="!card.text && !card.pendulumText" class="text-sm text-muted">暂无卡文</p>
         </div>
       </UCard>
 
@@ -250,49 +250,16 @@ if (requestEvent && error.value) {
   setResponseStatus(requestEvent, error.value.statusCode ?? 500);
 }
 
-const name = computed(() => card.value?.text?.name ?? card.value?.password ?? card.value?.id ?? '卡牌详情');
+const name = computed(() => card.value?.name ?? card.value?.password ?? card.value?.id ?? '卡牌详情');
 const fallbackLocale = computed(() => {
-  const actual = card.value?.text?.locale;
+  const actual = card.value?.locale ?? undefined;
   return actual && actual !== locale.value ? actual : undefined;
 });
-const displayedLocale = computed(() => card.value?.text?.locale ?? locale.value);
+const displayedLocale = computed(() => card.value?.locale ?? locale.value);
 const metadataLocale = computed((): 'zhs' | 'en' | 'ja' => {
-  const actual = card.value?.text?.locale ?? locale.value;
+  const actual = card.value?.locale ?? locale.value;
   return actual === 'en' || actual === 'ja' ? actual : 'zhs';
 });
-const typeLabels = {
-  zhs: ['怪兽', '效果', '通常', '魔法卡', '陷阱卡', '怪兽'],
-  en:  ['Monster', 'Effect', 'Normal', 'Spell Card', 'Trap Card', ' Monster'],
-  ja:  ['モンスター', '効果', '通常', '魔法カード', '罠カード', 'モンスター'],
-} as const;
-const raceBits = [
-  [1, '战士族', 'Warrior', '戦士族'],
-  [2, '魔法师族', 'Spellcaster', '魔法使い族'],
-  [4, '天使族', 'Fairy', '天使族'],
-  [8, '恶魔族', 'Fiend', '悪魔族'],
-  [16, '不死族', 'Zombie', 'アンデット族'],
-  [32, '机械族', 'Machine', '機械族'],
-  [64, '水族', 'Aqua', '水族'],
-  [128, '炎族', 'Pyro', '炎族'],
-  [256, '岩石族', 'Rock', '岩石族'],
-  [512, '鸟兽族', 'Winged Beast', '鳥獣族'],
-  [1024, '植物族', 'Plant', '植物族'],
-  [2048, '昆虫族', 'Insect', '昆虫族'],
-  [4096, '雷族', 'Thunder', '雷族'],
-  [8192, '龙族', 'Dragon', 'ドラゴン族'],
-  [16384, '兽族', 'Beast', '獣族'],
-  [32768, '兽战士族', 'Beast-Warrior', '獣戦士族'],
-  [65536, '恐龙族', 'Dinosaur', '恐竜族'],
-  [131072, '鱼族', 'Fish', '魚族'],
-  [262144, '海龙族', 'Sea Serpent', '海竜族'],
-  [524288, '爬虫类族', 'Reptile', '爬虫類族'],
-  [1048576, '念动力族', 'Psychic', 'サイキック族'],
-  [2097152, '幻神兽族', 'Divine-Beast', '幻神獣族'],
-  [4194304, '创造神族', 'Creator God', '創造神族'],
-  [8388608, '幻龙族', 'Wyrm', '幻竜族'],
-  [16777216, '电子界族', 'Cyberse', 'サイバース族'],
-  [33554432, '幻想魔族', 'Illusion', '幻想魔族'],
-] as const;
 const attributeBits: Record<number, readonly [string, string, string, string]> = {
   1:  ['earth', '地属性', 'EARTH', '地属性'],
   2:  ['water', '水属性', 'WATER', '水属性'],
@@ -302,37 +269,7 @@ const attributeBits: Record<number, readonly [string, string, string, string]> =
   32: ['dark', '暗属性', 'DARK', '闇属性'],
   64: ['divine', '神属性', 'DIVINE', '神属性'],
 };
-const cardTypeLine = computed(() => {
-  const type = card.value?.type;
-  const sourceText = card.value?.text?.types?.trim();
-  if (type == null) {
-    return sourceText || null;
-  }
-
-  const labels = typeLabels[metadataLocale.value];
-  if ((type & 0x1) !== 0) {
-    const category = sourceText || ((type & 0x20) !== 0 ? labels[1] : (type & 0x10) !== 0 ? labels[2] : '');
-    if (!category) {
-      return labels[0];
-    }
-
-    return /(怪兽|モンスター|monster)/i.test(category) ? category : `${category}${labels[5]}`;
-  }
-
-  if (sourceText) {
-    return sourceText;
-  }
-
-  return (type & 0x2) !== 0 ? labels[3] : (type & 0x4) !== 0 ? labels[4] : null;
-});
-const raceLabel = computed(() => {
-  const race = card.value?.race ?? 0;
-  return raceBits
-    .filter(([mask]) => (race & mask) !== 0)
-    .map(([, zhs, en, ja]) => metadataLocale.value === 'en' ? en : metadataLocale.value === 'ja' ? ja : zhs)
-    .join(' / ') || null;
-});
-const cardClassification = computed(() => [cardTypeLine.value, raceLabel.value].filter(Boolean).join(' · '));
+const cardClassification = computed(() => card.value?.typeline ?? null);
 const attributeInfo = computed(() => {
   const attribute = card.value?.attribute;
   const data = attribute == null ? undefined : attributeBits[attribute];
@@ -384,11 +321,11 @@ const activeSource = computed(() => {
   if (requested !== undefined && availableSources.value.includes(requested)) {
     return requested;
   }
-  return card.value?.text?.source ?? availableSources.value[0] ?? '';
+  return card.value?.source ?? availableSources.value[0] ?? '';
 });
 const contentLang = computed(() => {
-  const actual = card.value?.text?.locale;
-  return actual === 'zhs' ? 'zh-Hans' : actual;
+  const actual = card.value?.locale;
+  return actual === 'zhs' ? 'zh-Hans' : actual ?? undefined;
 });
 const imageUrl = computed(() => {
   const image = card.value?.image;

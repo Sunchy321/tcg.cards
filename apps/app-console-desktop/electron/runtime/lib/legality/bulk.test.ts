@@ -678,4 +678,87 @@ describe('batch legality calculation', () => {
       formatName: '标准 OCG',
     }]);
   });
+
+  test('matches single-card and batch results for Yu-Gi-Oh! card categories', () => {
+    const formats = ['ocg-genesys'];
+    const yugiohConfig: Config = {
+      formats,
+      overallRules: [],
+      rules:        [
+        {
+          id:      first,
+          slug:    'no-pendulum-or-link',
+          formats,
+          cardIds: [],
+          status:  'unavailable',
+          payload: {
+            condition: {
+              kind:     'and',
+              children: [
+                { kind: 'compare', field: 'card.typeMain', operator: 'contains', value: 'monster' },
+                {
+                  kind:     'or',
+                  children: [
+                    { kind: 'compare', field: 'card.typeSub', operator: 'contains', value: 'pendulum' },
+                    { kind: 'compare', field: 'card.typeSub', operator: 'contains', value: 'link' },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+        { id: second, slug: 'allow', formats: [], cardIds: [], status: 'legal', payload: {} },
+      ],
+    };
+    const cards: BatchCard[] = [
+      {
+        cardId:     'pendulum',
+        version:    '',
+        name:       'Pendulum',
+        legalities: {},
+        facts:      { id: 'pendulum', typeMain: ['monster'], typeSub: ['effect', 'pendulum'] },
+        prints:     [],
+      },
+      {
+        cardId:     'link',
+        version:    '',
+        name:       'Link',
+        legalities: {},
+        facts:      { id: 'link', typeMain: ['monster'], typeSub: ['effect', 'link'] },
+        prints:     [],
+      },
+      {
+        cardId:     'normal',
+        version:    '',
+        name:       'Normal',
+        legalities: {},
+        facts:      { id: 'normal', typeMain: ['monster'], typeSub: ['effect'] },
+        prints:     [],
+      },
+    ];
+
+    const batch = computeLegalityBatch({
+      game:             'yugioh',
+      config:           yugiohConfig,
+      availableFormats: formats,
+      formatNames:      { 'ocg-genesys': 'OCG Genesys' },
+      formatFacts:      {},
+      cards,
+    });
+
+    expect(batch.cardChanges).toEqual([
+      { cardId: 'pendulum', version: '', legalities: { 'ocg-genesys': 'unavailable' } },
+      { cardId: 'link', version: '', legalities: { 'ocg-genesys': 'unavailable' } },
+      { cardId: 'normal', version: '', legalities: { 'ocg-genesys': 'legal' } },
+    ]);
+    expect(batch.fallbackWarnings).toEqual([]);
+    for (const card of cards) {
+      const change = batch.cardChanges.find(item => item.cardId === card.cardId);
+      const expected = change?.legalities ?? card.legalities;
+      expect(computeCard('yugioh', card.cardId, yugiohConfig, formats, {
+        card:   card.facts,
+        prints: [],
+      }).legalities).toEqual(expected);
+    }
+  });
 });

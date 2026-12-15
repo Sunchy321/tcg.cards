@@ -21,14 +21,22 @@ test('falls back to Japanese and English without using Simplified Chinese as a f
 });
 
 test('distinguishes Xyz ranks and Link ratings from monster levels', () => {
-  expect(display.cardStats({ type: 0x800001, level: 4, attack: 0, defense: -2 })).toEqual({
+  expect(display.cardStats({
+    typeMain: ['monster'], typeSub: ['effect', 'xyz'], level: 4, attack: 0, defense: -2,
+  })).toEqual({
     rank: 4, attack: 0, defense: '?',
   });
-  expect(display.cardStats({ type: 0x4000001, level: 3, attack: 2300, defense: 0x85 })).toEqual({
-    link: 3, attack: 2300,
+  expect(display.cardStats({
+    typeMain: ['monster'], typeSub: ['effect', 'link'], level: 3, attack: 2300, defense: 0x85,
+  })).toEqual({
+    link: 3, attack: 2300, linkArrows: ['top', 'bottom-left', 'bottom-right'],
   });
-  expect(display.cardStats({ type: 0x1000001, level: 0x08030004, attack: 1500, defense: 1000 })).toEqual({
+  expect(display.cardStats({
+    typeMain: ['monster'], typeSub: ['effect', 'pendulum'], level: 0x08030004, attack: 1500, defense: 1000,
+  })).toEqual({
     level: 4, attack: 1500, defense: 1000, scales: [8, 3],
   });
-  expect(display.cardStats({ type: 2, level: 0, attack: 0, defense: 0 })).toEqual({});
+  expect(display.cardStats({
+    typeMain: ['spell'], typeSub: ['normal'], level: 0, attack: 0, defense: 0,
+  })).toEqual({});
 });

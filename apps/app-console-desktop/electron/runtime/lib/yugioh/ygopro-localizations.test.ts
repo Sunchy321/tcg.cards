@@ -24,12 +24,12 @@ test('reads zh-CN independently, preserving leading zeros and splitting pendulum
     const { rows, sha256 } = readYgoproLocalizations(root);
     expect(sha256).toHaveLength(64);
     expect(rows.get('05405694')).toEqual({
-      cardId:              '05405694', locale:              'zhs', source:              'ygopro', name:                '混沌战士',
-      description:         '「混沌的仪式」降临。', pendulumDescription: null,
+      cardId:       '05405694', locale:       'zhs', source:       'ygopro', name:         '混沌战士',
+      text:         '「混沌的仪式」降临。', pendulumText: null,
     });
-    expect(rows.get('00041546')).toMatchObject({ pendulumDescription: '灵摆文本', description: '怪兽文本' });
-    expect(rows.get('00000456')).toMatchObject({ pendulumDescription: null, description: '描述' });
-    expect(rows.get('00000123')).toMatchObject({ pendulumDescription: '灵摆文本', description: '描述' });
+    expect(rows.get('00041546')).toMatchObject({ pendulumText: '灵摆文本', text: '怪兽文本' });
+    expect(rows.get('00000456')).toMatchObject({ pendulumText: null, text: '描述' });
+    expect(rows.get('00000123')).toMatchObject({ pendulumText: '灵摆文本', text: '描述' });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

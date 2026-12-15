@@ -21,7 +21,8 @@ export default defineEventHandler(async event => {
       card: {
         id:                 Card.id,
         password:           Card.password,
-        type:               Card.type,
+        typeMain:           Card.typeMain,
+        typeSub:            Card.typeSub,
         level:              Card.level,
         attack:             Card.attack,
         defense:            Card.defense,
@@ -35,9 +36,10 @@ export default defineEventHandler(async event => {
         locale:              CardLocalization.locale,
         source:              CardLocalization.source,
         name:                CardLocalization.name,
-        typesText:           CardLocalization.typesText,
-        description:         CardLocalization.description,
-        pendulumDescription: CardLocalization.pendulumDescription,
+        rubyName:            CardLocalization.rubyName,
+        typeline:            CardLocalization.typeline,
+        text:                CardLocalization.text,
+        pendulumText:        CardLocalization.pendulumText,
       },
     })
     .from(Card)
@@ -73,20 +75,20 @@ export default defineEventHandler(async event => {
   return {
     id:        card.id,
     password:  card.password,
-    type:      card.type,
+    typeMain:  card.typeMain,
+    typeSub:   card.typeSub,
     race:      card.race,
     attribute: card.attribute,
     image:    card.imageKey && card.imageDeletedAt == null
       ? { key: card.imageKey, version: card.imageHash }
       : null,
-    text: localization ? {
-      locale:              localization.locale,
-      source:              localization.source,
-      name:                localization.name,
-      types:               localization.typesText,
-      description:         normalizeCardText(localization.description),
-      pendulumDescription: normalizeCardText(localization.pendulumDescription),
-    } : null,
+    locale:    localization?.locale ?? null,
+    source:    localization?.source ?? null,
+    name:      localization?.name ?? null,
+    rubyName:  localization?.rubyName ?? null,
+    typeline:  localization?.typeline ?? null,
+    text:      localization ? normalizeCardText(localization.text) : null,
+    pendulumText: localization ? normalizeCardText(localization.pendulumText) : null,
     localizationOptions,
     stats: cardStats(card),
     history: await readCardHistory(db, id, preferred),
@@ -130,9 +132,9 @@ function hasText(value: unknown): value is string {
 /** Detects whether a source row contributes any visible card text. */
 function hasLocalizationContent(row: {
   name: string | null;
-  typesText: string | null;
-  description: string | null;
-  pendulumDescription: string | null;
+  typeline: string | null;
+  text: string | null;
+  pendulumText: string | null;
 }) {
-  return [row.name, row.typesText, row.description, row.pendulumDescription].some(hasText);
+  return [row.name, row.typeline, row.text, row.pendulumText].some(hasText);
 }

@@ -3,7 +3,10 @@ import { expect, test } from 'bun:test';
 import { buildCardPublishPlan, buildRemoteCardValues, hashCardRow, type PublishCardRow } from './cards-publish';
 
 /** Builds a complete card bundle so hashing covers every published field. */
-function makeCard(legalities: string | Record<string, string>): PublishCardRow {
+function makeCard(
+  legalities: string | Record<string, string>,
+  categories: { typeMain?: string[], typeSub?: string[] } = {},
+): PublishCardRow {
   return {
     card: {
       id:                      '1',
@@ -12,7 +15,8 @@ function makeCard(legalities: string | Record<string, string>): PublishCardRow {
       ambit:                   'full',
       ot:                      null,
       setcode:                 null,
-      type:                    null,
+      typeMain:                categories.typeMain ?? [],
+      typeSub:                 categories.typeSub ?? [],
       attack:                  null,
       defense:                 null,
       level:                   null,
@@ -57,4 +61,15 @@ test('marks a card as updated when only its legalities change', () => {
     unchangedRowCount: 0,
   });
   expect(plan.rows[0]?.action).toBe('update');
+});
+
+test('includes card categories in the card publish hash and remote values', () => {
+  const effect = makeCard({}, { typeMain: ['monster'], typeSub: ['effect'] });
+  const pendulum = makeCard({}, { typeMain: ['monster'], typeSub: ['effect', 'pendulum'] });
+
+  expect(hashCardRow(effect)).not.toBe(hashCardRow(pendulum));
+  expect(buildRemoteCardValues(effect)).toMatchObject({
+    typeMain: ['monster'],
+    typeSub:  ['effect'],
+  });
 });

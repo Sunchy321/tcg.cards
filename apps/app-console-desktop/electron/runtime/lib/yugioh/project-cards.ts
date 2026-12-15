@@ -5,6 +5,8 @@ import { groupBy } from 'lodash-es';
 
 import type { CardLocalization } from '@tcg-cards/db/schema/local/yugioh';
 import { Card, CardSource, ImportBatch, ImportFailure } from '@tcg-cards/db/schema/local/yugioh';
+import { deriveYugiohCardTypes } from '@tcg-cards/shared/yugioh/card-type';
+import { formatYugiohTypeline } from '@tcg-cards/shared/yugioh/card-text';
 import { normalBlackLusterSoldier, projectIdentities } from '@tcg-cards/shared/yugioh/identity';
 import { readCardSnapshots, readEvidence } from '@tcg-cards/shared/yugioh/snapshots';
 
@@ -51,12 +53,20 @@ function digest(value: unknown) {
 function cardFacts(facts: CdbFacts) {
   return {
     setcode:   facts.setcode,
-    type:      facts.type,
+    ...deriveYugiohCardTypes(facts.type),
     attack:    facts.attack,
     defense:   facts.defense,
     level:     facts.level,
     race:      facts.race,
     attribute: facts.attribute,
+  };
+}
+
+/** Keeps the raw source bitmask alongside the stored card facts for source comparison. */
+function sourceFacts(facts: CdbFacts) {
+  return {
+    ...cardFacts(facts),
+    type: facts.type,
   };
 }
 
@@ -93,7 +103,7 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
     });
 
     // Two released snapshots claiming the same identity must agree before either can update it.
-    if (!facts[0] || facts.some(record => digest(cardFacts(record)) !== digest(cardFacts(facts[0]!)))) {
+    if (!facts[0] || facts.some(record => digest(sourceFacts(record)) !== digest(sourceFacts(facts[0]!)))) {
       conflictingFacts.push(card.cardId);
       return [];
     }
@@ -201,7 +211,8 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
             cid:       sql`excluded.cid`,
             password:  nextPassword,
             setcode:   sql`excluded.setcode`,
-            type:      sql`excluded.type`,
+            typeMain:  sql`excluded.type_main`,
+            typeSub:   sql`excluded.type_sub`,
             attack:    sql`excluded.attack`,
             defense:   sql`excluded.defense`,
             level:     sql`excluded.level`,
@@ -210,8 +221,8 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
             deletedAt: null,
             updatedAt: now,
           },
-          setWhere: sql`(${Card.cid}, ${Card.setcode}, ${Card.type}, ${Card.attack}, ${Card.defense}, ${Card.level}, ${Card.race}, ${Card.attribute})
-            is distinct from (excluded.cid, excluded.setcode, excluded.type, excluded.attack, excluded.defense, excluded.level, excluded.race, excluded.attribute)
+          setWhere: sql`(${Card.cid}, ${Card.setcode}, ${Card.typeMain}, ${Card.typeSub}, ${Card.attack}, ${Card.defense}, ${Card.level}, ${Card.race}, ${Card.attribute})
+            is distinct from (excluded.cid, excluded.setcode, excluded.type_main, excluded.type_sub, excluded.attack, excluded.defense, excluded.level, excluded.race, excluded.attribute)
             or ${Card.password} is distinct from (${nextPassword})
             or ${Card.deletedAt} is not null`,
         }).returning({ id: Card.id });
@@ -243,7 +254,7 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
       // A simulator code may identify different cards in the two databases.
       const english = snapshots.english.get(card.cardId);
       if (english?.name && english.type === card.facts.type && !officialKeys.has(`${card.cardId}:en`)) {
-        rows.push({ cardId: card.cardId, locale: 'en', source: 'babelcdb', name: english.name, description: english.description });
+        rows.push({ cardId: card.cardId, locale: 'en', source: 'babelcdb', name: english.name, text: english.description });
       }
 
       const translation = ygopro.rows.get(card.cardId);
@@ -261,8 +272,13 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
     }
 
     await progress('match', 3, 3);
-    await progress('localizations', 0, rows.length);
-    const written = await writeLocalizations(tx, rows, signal, completed => progress('localizations', completed, rows.length));
+    const factsByCardId = new Map(cards.map(card => [card.cardId, card.facts]));
+    const localizedRows = rows.map(row => {
+      const facts = factsByCardId.get(row.cardId);
+      return { ...row, typeline: facts ? formatYugiohTypeline(facts, row.locale) : null };
+    });
+    await progress('localizations', 0, localizedRows.length);
+    const written = await writeLocalizations(tx, localizedRows, signal, completed => progress('localizations', completed, localizedRows.length));
     const existingIds = new Set(existing.map(card => card.id));
     const added = cards.filter(card => !existingIds.has(card.cardId)).length;
     const conflicts = reviews.length;
@@ -281,7 +297,7 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
     const [total] = await tx.select({ value: count() }).from(Card).where(isNull(Card.deletedAt));
     signal?.throwIfAborted();
 
-    return { cards: total?.value ?? 0, added, updated: changed - added, written, unchanged: rows.length - written, unmatched: official.unmatched, conflicts };
+    return { cards: total?.value ?? 0, added, updated: changed - added, written, unchanged: localizedRows.length - written, unmatched: official.unmatched, conflicts };
   }, { isolationLevel: 'repeatable read' });
   await progress('commit', 1, 1);
   return result;

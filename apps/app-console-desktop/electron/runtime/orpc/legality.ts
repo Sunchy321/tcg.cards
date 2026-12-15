@@ -198,13 +198,25 @@ async function readFacts(
   }
 
   if (game === 'yugioh') {
-    const cards = await db.select({ id: YugiohCard.id }).from(YugiohCard)
+    const cards = await db.select({
+      id:       YugiohCard.id,
+      typeMain: YugiohCard.typeMain,
+      typeSub:  YugiohCard.typeSub,
+    }).from(YugiohCard)
       .where(and(eq(YugiohCard.id, cardId), isNull(YugiohCard.deletedAt))).limit(1);
-    if (!cards[0]) {
+    const card = cards[0];
+    if (!card) {
       throw new Error('找不到这张卡牌');
     }
     return {
-      facts:               { card: { id: cardId }, prints: [] },
+      facts: {
+        card: {
+          id:       cardId,
+          typeMain: card.typeMain,
+          typeSub:  card.typeSub,
+        },
+        prints: [],
+      },
       hearthstoneEntities: [],
     };
   }
