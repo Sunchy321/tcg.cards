@@ -11,6 +11,61 @@ export default {
     total:      'Total {count}',
     first:      'Initial list',
   },
+  search: {
+    error: {
+      'unknown-token':        'unknown token',
+      'unknown-command':      'unknown command {name}',
+      'mixed-separator':      '"{value}" mixes separators — use only one kind of separator per value',
+      'empty-term':           '"{value}" contains an empty item — check for a stray separator (no space is allowed after a separator)',
+      'fallback':             'The query could not be parsed — please review the syntax',
+      'invalid-query':        'The query value is invalid — check the values you entered',
+      'invalid-operator':     'Unsupported operator',
+      'invalid-regex':        'Invalid regular expression',
+      'unknown-action':       'Unknown search type',
+      'empty-input':          'Enter a search query',
+      'not-toplevel-command': 'This command can only be used at the top level',
+      'invalid-command-kind': 'Invalid command kind',
+      'no-raw-command':       'Bare-term search is not supported here',
+      'no-pattern-match':     'The query pattern does not match',
+    },
+
+    separator: {
+      '&': 'and',
+      '|': 'or',
+    },
+
+    operator: {
+      'match':            ' matches ',
+      'has-print':        ' has a print of ',
+      'not-match':        ' doesn\'t match',
+      'not-has-print':    ' has no print of ',
+      'equal':            ' is equal to ',
+      'not-equal':        ' isn\'t equal to ',
+      'less-than':        ' is less than',
+      'less-or-equal':    ' is less than or equal to ',
+      'greater-than':     ' is greater than',
+      'greater-or-equal': ' is greater than or equal to ',
+
+      'include':     ' includes ',
+      'not-include': ' doesn\'t include ',
+      'is':          ' is ',
+      'is-not':      ' isn\'t ',
+
+      'count-is':               ' count is ',
+      'count-is-not':           ' count isn\'t ',
+      'count-greater-than':     ' count is greater than ',
+      'count-greater-or-equal': ' count is greater than or equal to ',
+      'count-less-than':        ' count is less than ',
+      'count-less-or-equal':    ' count is less than or equal to ',
+
+      'fully-match':     ' fully matches',
+      'not-fully-match': ' doesn\'t fully match',
+    },
+
+    qualifier: {
+      '!': 'not',
+    },
+  },
   settings: {
     $self:                  'Settings',
     account:                'Account',
@@ -79,6 +134,48 @@ export default {
       sourceNwbbs:          'NWBBS',
       sourceCnocg:          'CNOCG',
       sourceBabelcdb:       'BabelCDB',
+    },
+    search: {
+      '$self':       'Card search',
+      'emptyQuery':  'Enter a keyword to search cards',
+      'hint':        'Search by card name, card text, or pendulum text.',
+      'noResult':    'No matching cards found.',
+      'failed':      'Search failed. Please try again later.',
+      'resultCount': '{count} cards',
+      'loading':     'Searching…',
+      'previous':    'Previous',
+      'next':        'Next',
+
+      'full-command': {
+        raw: 'Name contains {value}',
+      },
+
+      'command': {
+        'name':          'Name',
+        'text':          'Text',
+        'pendulum-text': 'Pendulum text',
+        'lang':          'Language',
+        'ambit':         'Card pool',
+      },
+      'parameter': {
+        lang: {
+          ja:  'Japanese',
+          en:  'English',
+          zhs: 'Simplified Chinese',
+          ae:  'Asian English',
+          ko:  'Korean',
+          fr:  'French',
+          de:  'German',
+          it:  'Italian',
+          es:  'Spanish',
+          pt:  'Portuguese',
+        },
+        ambit: {
+          primary:    'Standard',
+          additional: 'Additional',
+          full:       'All',
+        },
+      },
     },
   },
 

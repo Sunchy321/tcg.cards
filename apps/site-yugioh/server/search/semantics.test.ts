@@ -1,0 +1,322 @@
+import { describe, expect, test } from 'bun:test';
+
+import { PgDialect } from 'drizzle-orm/pg-core';
+
+import Parser from '#search/parser';
+import { simplify } from '#search/parser/simplify';
+import type { LogicalQuery } from '#search/logical';
+import type { CommonServerCommand } from '#search/server/command';
+import { resolveQueryRequest } from '#search/server/logical';
+import { translate } from '#search/server/translate';
+import type { TranslatedQuery } from '#search/server/translate';
+import { QueryError } from '#search/command/error';
+import { detectAmbit } from '#search/ambit';
+import type { Ambit } from '#search/ambit';
+import { searchWithAmbitCeiling } from '#search/server/ambit';
+import type { AmbitSearchRun } from '#search/server/ambit';
+import { searchInput } from '#search/schema';
+import { searchProcedureInput } from './input';
+
+import { yugiohLocale } from '#model/user-config';
+import {
+  cardSearchItem,
+  essentialCardSearchItem,
+  essentialNormalResult,
+  normalResult,
+} from '#model/yugioh/schema/search';
+
+import * as commandList from './command-list';
+import { CardSearchView } from './schema';
+
+/** Reports whether a namespace export is a finalized server command. */
+function hasCommandInput(value: unknown): boolean {
+  return value != null
+    && typeof value === 'object'
+    && 'options' in value
+    && (value as { options?: { input?: unknown } }).options?.input != null;
+}
+
+// Only finalized commands carry a command input; the namespace also exports the builder itself.
+const commands = Object.values(commandList).filter(hasCommandInput) as unknown as CommonServerCommand[];
+
+const dialect = new PgDialect();
+
+/** Runs a query through the site command pipeline and returns the built SQL. */
+const build = (q: string): TranslatedQuery => {
+  const expr = simplify(new Parser(q).parse());
+  return translate(expr, commands, CardSearchView);
+};
+
+/** Compiles one query into its parameterized PostgreSQL form. */
+const compile = (q: string) => dialect.sqlToQuery(build(q).query!);
+
+/** Returns the QueryError type thrown by invalid query text. */
+function errorType(q: string): string {
+  try {
+    build(q);
+  } catch (error) {
+    if (error instanceof QueryError) {
+      return error.type;
+    }
+    throw error;
+  }
+
+  throw new Error(`expected a query error for ${q}`);
+}
+
+/** Resolved leaves from one query for witness and command assertions. */
+function resolvedLeaves(q: string) {
+  const request = resolveQueryRequest(simplify(new Parser(q).parse()), commands);
+  const leaves: Array<{ commandId: string; witness: string[] }> = [];
+  const walk = (node: LogicalQuery | null | undefined) => {
+    if (node == null) {
+      return;
+    }
+    if (node.kind === 'leaf') {
+      leaves.push({
+        commandId: node.command.commandId,
+        witness:   node.command.descriptor.witness,
+      });
+      return;
+    }
+    if (node.kind === 'not') {
+      walk(node.expr);
+      return;
+    }
+    if (node.kind === 'and' || node.kind === 'or') {
+      node.exprs.forEach(expr => walk(expr));
+    }
+  };
+  walk(request.filter);
+  return leaves;
+}
+
+describe('yu-gi-oh search command vocabulary', () => {
+  test('short aliases resolve to the same command SQL', () => {
+    for (const [short, full] of [
+      ['n:青眼', 'name:青眼'],
+      ['x:破坏', 'text:破坏'],
+      ['px:灵摆', 'pendulum-text:灵摆'],
+      ['l:zhs', 'lang:zhs'],
+    ] as const) {
+      expect(compile(short)).toEqual(compile(full));
+    }
+  });
+
+  test('bare raw terms search only the card name', () => {
+    const query = compile('青眼');
+    expect(query.sql).toContain('"card_search_view"."name"');
+    expect(query.sql).not.toContain('"card_search_view"."text"');
+    expect(query.params).toEqual(['%青眼%']);
+  });
+
+  test('name searches only the localized card name', () => {
+    const query = compile('name:青眼');
+    expect(query.sql).toContain('"card_search_view"."name"');
+    expect(query.sql).not.toContain('"card_search_view"."text"');
+    expect(query.sql).not.toContain('"card_search_view"."pendulum_text"');
+  });
+
+  test('text searches effect text and pendulum text on the same record', () => {
+    const query = compile('text:破坏');
+    expect(query.sql).toContain('"card_search_view"."text"');
+    expect(query.sql).toContain('"card_search_view"."pendulum_text"');
+    expect(query.sql.toLowerCase().match(/ilike/g)).toHaveLength(2);
+    expect(query.params).toEqual(['%破坏%', '%破坏%']);
+  });
+
+  test('pendulum-text searches only pendulum text', () => {
+    const query = compile('px:破坏');
+    expect(query.sql).toContain('"card_search_view"."pendulum_text"');
+    expect(query.sql).not.toContain('"card_search_view"."text"');
+  });
+
+  test('lang accepts every supported Yu-Gi-Oh! locale and rejects unknown codes', () => {
+    for (const locale of yugiohLocale.options) {
+      expect(() => build(`lang:${locale}`)).not.toThrow();
+      expect(compile(`lang:${locale}`).params).toEqual([locale]);
+    }
+
+    expect(errorType('lang:xx')).toBe('invalid-query');
+    expect(errorType('lang:ZH')).toBe('invalid-query');
+  });
+
+  test('lang supports comma lists and negation', () => {
+    const query = compile('lang:zhs,ja');
+    expect(query.params).toEqual(['zhs', 'ja']);
+
+    const negative = compile('!lang:zhs');
+    expect(negative.sql.toLowerCase()).toContain('not');
+    expect(negative.params).toEqual(['zhs']);
+  });
+
+  test('query aliases keep the same-record witness on every leaf', () => {
+    const leaves = resolvedLeaves('name:青眼 text:破坏 px:灵摆 lang:zhs');
+
+    expect(leaves.map(leaf => leaf.commandId)).toEqual(['name', 'text', 'pendulum-text', 'lang']);
+    for (const leaf of leaves) {
+      expect(leaf.witness).toContain('same-record');
+    }
+  });
+
+  test('text negation negates the combined record text match', () => {
+    const query = compile('!text:破坏');
+    expect(query.sql.toLowerCase()).toContain('not');
+    expect(query.sql).toContain('"card_search_view"."text"');
+    expect(query.sql).toContain('"card_search_view"."pendulum_text"');
+  });
+
+  test('localization search never reads ruby names, typelines, or name variants', () => {
+    for (const q of ['青眼', 'name:青眼', 'text:青眼', 'px:青眼']) {
+      const { sql } = compile(q);
+      expect(sql).not.toContain('ruby_name');
+      expect(sql).not.toContain('typeline');
+      expect(sql).not.toContain('card_name_variants');
+    }
+  });
+
+  test('regex values compile on name and text commands', () => {
+    expect(compile('name:/青./').sql.toLowerCase()).toContain('regexp_like');
+    const query = compile('text:/破坏/');
+    expect(query.sql.toLowerCase().match(/regexp_like/g)).toHaveLength(2);
+    expect(query.params).toEqual(['破坏', 'mi', '破坏', 'mi']);
+  });
+});
+
+describe('yu-gi-oh ambit grammar and widening', () => {
+  test('all ladder values and operators compile', () => {
+    for (const q of [
+      'ambit:primary',
+      'ambit:additional',
+      'ambit:full',
+      'ambit=primary',
+      'ambit<additional',
+      'ambit<=additional',
+      'ambit>primary',
+      'ambit>=primary',
+      '[[additional]]',
+      '-ambit:full',
+    ]) {
+      expect(() => build(q)).not.toThrow();
+    }
+  });
+
+  test('unknown ambit values are query errors', () => {
+    expect(errorType('ambit:visible')).toBe('invalid-query');
+    expect(errorType('[[token]]')).toBe('invalid-query');
+  });
+
+  test('detects explicit and pinned ambit commands', () => {
+    expect(detectAmbit('name:青眼')).toEqual({ explicit: false, pinned: null });
+    expect(detectAmbit('name:青眼 ambit:additional')).toEqual({ explicit: true, pinned: 'additional' });
+    expect(detectAmbit('-ambit:full')).toEqual({ explicit: true, pinned: null });
+  });
+
+  test('widens from primary to full only when the previous ceiling is empty', async () => {
+    const calls: Array<Ambit | null> = [];
+    const run: AmbitSearchRun<{ total: number }> = async ceiling => {
+      calls.push(ceiling);
+      return { total: ceiling === 'full' ? 3 : 0 };
+    };
+
+    const { landing, result } = await searchWithAmbitCeiling({ pinned: null, explicit: false, run });
+
+    expect(landing).toBe('full');
+    expect(result.total).toBe(3);
+    expect(calls).toEqual(['primary', 'additional', 'full']);
+  });
+
+  test('an explicit ambit command suppresses widening', async () => {
+    const calls: Array<Ambit | null> = [];
+    const run: AmbitSearchRun<{ total: number }> = async ceiling => {
+      calls.push(ceiling);
+      return { total: 0 };
+    };
+
+    const { landing } = await searchWithAmbitCeiling({
+      pinned: 'additional',
+      explicit: true,
+      start:      'full',
+      run,
+    });
+
+    expect(landing).toBe('additional');
+    expect(calls).toEqual([null]);
+  });
+});
+
+describe('yu-gi-oh search contracts', () => {
+  test('shared search input accepts language, source order, and ambit extensions', () => {
+    expect(searchInput.safeParse({ q: '青眼' }).success).toBe(true);
+    expect(searchInput.safeParse({ q: '青眼', ambit: 'additional' }).success).toBe(true);
+    expect(searchInput.safeParse({ q: '青眼', ambit: 'visible' }).success).toBe(false);
+  });
+
+  test('procedure input carries defaults and accepts all supported languages', () => {
+    const defaults = searchProcedureInput.parse({ q: '青眼' });
+    expect(defaults).toMatchObject({ page: 1, pageSize: 100, lang: 'ja' });
+
+    for (const lang of yugiohLocale.options) {
+      expect(searchProcedureInput.safeParse({ q: '青眼', lang }).success).toBe(true);
+    }
+
+    expect(searchProcedureInput.safeParse({ q: '青眼', lang: 'xx' }).success).toBe(false);
+    expect(searchProcedureInput.safeParse({ q: '' }).success).toBe(false);
+    expect(searchProcedureInput.parse({
+      q: '青眼',
+      lang: 'zhs',
+      sourceOrder: { zhs: ['ygopro'] },
+    }).sourceOrder).toEqual({ zhs: ['ygopro'] });
+  });
+
+  test('essential result item carries identity, image, localization, and stats', () => {
+    const item = {
+      cardId:       '89631139',
+      imageKey:     'yugioh/card/image/zhs/89631139.webp',
+      imageSha256:  'a'.repeat(64),
+      locale:       'zhs',
+      source:       'ygopro',
+      name:         '青眼白龙',
+      typeline:     '龙族／通常',
+      text:         '传说之龙',
+      pendulumText: null,
+      typeMain:     ['monster'],
+      typeSub:      ['normal'],
+      attribute:    16,
+      race:         8192,
+      stats:        { attack: 3000, defense: 2500, level: 8 },
+    };
+
+    expect(essentialCardSearchItem.safeParse(item).success).toBe(true);
+    const basic = cardSearchItem.safeParse({
+      ...item,
+      cid:        4007,
+      password:   '89631139',
+      rubyName:   null,
+      legalities: { ocg: 'legal' },
+    });
+    expect(basic.success).toBe(true);
+
+    const wrapped = {
+      text: 'name:青眼',
+      result: {
+        result: [basic.data!],
+        total: 1,
+        totalPage: 1,
+        page:  1,
+        elapsed: 1,
+        ambit: 'primary',
+      },
+    };
+    expect(searchInput.safeParse({ q: 'name:青眼' }).success).toBe(true);
+    expect(essentialCardSearchItem.safeParse({ ...item, cid: 4007 }).success).toBe(false);
+    expect(normalResult.safeParse(wrapped.result).success).toBe(true);
+    expect(essentialNormalResult.safeParse({ ...wrapped.result, result: [item] }).success).toBe(true);
+  });
+
+  test('search normal results expose the landing ambit', () => {
+    expect('ambit' in normalResult.shape).toBe(true);
+    expect('ambit' in essentialNormalResult.shape).toBe(true);
+    expect('timing' in essentialNormalResult.shape).toBe(false);
+  });
+});

@@ -2,6 +2,12 @@
   "name": "site-yugioh",
   "private": true,
   "type": "module",
+  "imports": {
+    "#search/*": "@tcg-cards/search/src/*",
+    "#model/*": "@tcg-cards/model/*",
+    "#schema/*": "@tcg-cards/db/schema/*",
+    "#db/db": "@tcg-cards/db/db"
+  },
   "scripts": {
     "build": "nuxt build",
     "dev": "nuxt dev",
@@ -22,6 +28,7 @@
     "@tcg-cards/console-api": "workspace:*",
     "@tcg-cards/db": "workspace:*",
     "@tcg-cards/model": "workspace:*",
+    "@tcg-cards/search": "workspace:*",
     "@tcg-cards/shared": "workspace:*",
     "@tcg-cards/ui": "workspace:*",
     "better-auth": "^1.5.5",
@@ -29,9 +36,10 @@
     "nuxt": "^4.3.1",
     "postgres": "^3.4.8",
     "tailwindcss": "^4.2.1",
-    "vue-draggable-plus": "^0.6.1",
     "vue": "^3.5.29",
-    "vue-router": "^5.0.3"
+    "vue-draggable-plus": "^0.6.1",
+    "vue-router": "^5.0.3",
+    "zod": "^4.3.6"
   },
   "devDependencies": {
     "@nuxt/eslint": "^1.15.2",

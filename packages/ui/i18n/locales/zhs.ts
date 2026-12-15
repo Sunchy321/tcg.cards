@@ -11,6 +11,61 @@ export default {
     total:      '共 {count} 张',
     first:      '首期',
   },
+  search: {
+    error: {
+      'unknown-token':        '未知符号',
+      'unknown-command':      '未知命令{name}',
+      'mixed-separator':      '「{value}」里混用了多种分隔符，同一取值内请只使用一种分隔符',
+      'empty-term':           '「{value}」里存在空项，请检查分隔符是否多余（分隔符后不能有空格）',
+      'fallback':             '查询无法解析，请检查写法后重试',
+      'invalid-query':        '查询条件无效，请检查取值',
+      'invalid-operator':     '不支持的运算符',
+      'invalid-regex':        '无效的正则表达式',
+      'unknown-action':       '未知的搜索类型',
+      'empty-input':          '请输入搜索条件',
+      'not-toplevel-command': '该命令只能写在查询最外层',
+      'invalid-command-kind': '命令类型无效',
+      'no-raw-command':       '当前搜索不支持裸词查询',
+      'no-pattern-match':     '查询格式不匹配',
+    },
+
+    separator: {
+      '&': '且',
+      '|': '或',
+    },
+
+    operator: {
+      'match':            '匹配',
+      'has-print':        '存在印刷为',
+      'not-match':        '不匹配',
+      'not-has-print':    '不存在印刷为',
+      'equal':            '等于',
+      'not-equal':        '不等于',
+      'less-than':        '小于',
+      'less-or-equal':    '等于或小于',
+      'greater-than':     '大于',
+      'greater-or-equal': '等于或大于',
+
+      'include':     '包含',
+      'not-include': '不包含',
+      'is':          '是',
+      'is-not':      '不是',
+
+      'count-is':               '数量是',
+      'count-is-not':           '数量不是',
+      'count-greater-than':     '数量大于',
+      'count-greater-or-equal': '数量等于或大于',
+      'count-less-than':        '数量小于',
+      'count-less-or-equal':    '数量等于或小于',
+
+      'fully-match':     '完全匹配',
+      'not-fully-match': '不完全匹配',
+    },
+
+    qualifier: {
+      '!': '并非',
+    },
+  },
   settings: {
     $self:                  '设置',
     account:                '账户',
@@ -79,6 +134,48 @@ export default {
       sourceNwbbs:          'NWBBS',
       sourceCnocg:          'CNOCG',
       sourceBabelcdb:       'BabelCDB',
+    },
+    search: {
+      '$self':       '卡牌搜索',
+      'emptyQuery':  '输入关键词搜索卡牌',
+      'hint':        '可以按卡名、效果文本或灵摆文本搜索。',
+      'noResult':    '没有找到匹配的卡牌。',
+      'failed':      '搜索失败，请稍后重试。',
+      'resultCount': '共 {count} 张卡牌',
+      'loading':     '正在搜索…',
+      'previous':    '上一页',
+      'next':        '下一页',
+
+      'full-command': {
+        raw: '卡名包含{value}',
+      },
+
+      'command': {
+        'name':          '卡名',
+        'text':          '文本',
+        'pendulum-text': '灵摆文本',
+        'lang':          '语言',
+        'ambit':         '收录范围',
+      },
+      'parameter': {
+        lang: {
+          ja:  '日语',
+          en:  '英语',
+          zhs: '简体中文',
+          ae:  '亚洲英文',
+          ko:  '韩语',
+          fr:  '法语',
+          de:  '德语',
+          it:  '意大利语',
+          es:  '西班牙语',
+          pt:  '葡萄牙语',
+        },
+        ambit: {
+          primary:    '常规',
+          additional: '附加',
+          full:       '全部',
+        },
+      },
     },
   },
 
