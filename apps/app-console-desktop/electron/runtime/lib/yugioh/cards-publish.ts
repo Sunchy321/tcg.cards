@@ -369,6 +369,7 @@ export function buildRemoteCardValues(card: PublishCardRow) {
 const remoteConflictValues = {
   cid:                     sql`excluded.cid`,
   password:                sql`excluded.password`,
+  ambit:                   sql`excluded.ambit`,
   ot:                      sql`excluded.ot`,
   setcode:                 sql`excluded.setcode`,
   typeMain:                sql`excluded.type_main`,

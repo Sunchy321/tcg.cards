@@ -4,6 +4,7 @@ import {
   cardTypeLabel,
   cardTypeMainOptions,
   cardTypeSubOptions,
+  deriveYugiohAmbit,
   deriveYugiohCardTypes,
   isYugiohSkillCard,
 } from './card-type';
@@ -76,6 +77,23 @@ test('identifies skill card records from the ot flag', () => {
   expect(isYugiohSkillCard(0)).toBe(false);
   expect(isYugiohSkillCard(null)).toBe(false);
   expect(isYugiohSkillCard(undefined)).toBe(false);
+});
+
+test('classifies ordinary cards as primary and tokens or skills as additional', () => {
+  expect(deriveYugiohAmbit({ typeMain: ['monster'], typeSub: ['normal'] })).toBe('primary');
+  expect(deriveYugiohAmbit({ typeMain: ['monster'], typeSub: ['effect', 'pendulum'] })).toBe('primary');
+  expect(deriveYugiohAmbit({ typeMain: ['monster'], typeSub: ['effect', 'fusion'] })).toBe('primary');
+  expect(deriveYugiohAmbit({ typeMain: ['monster'], typeSub: ['effect', 'synchro'] })).toBe('primary');
+  expect(deriveYugiohAmbit({ typeMain: ['monster'], typeSub: ['effect', 'xyz'] })).toBe('primary');
+  expect(deriveYugiohAmbit({ typeMain: ['monster'], typeSub: ['effect', 'link'] })).toBe('primary');
+  expect(deriveYugiohAmbit({ typeMain: ['spell'], typeSub: ['quick-play'] })).toBe('primary');
+  expect(deriveYugiohAmbit({ typeMain: ['trap'], typeSub: ['counter'] })).toBe('primary');
+  expect(deriveYugiohAmbit({ typeMain: ['monster'], typeSub: ['effect', 'token'] })).toBe('additional');
+  expect(deriveYugiohAmbit({ typeMain: ['monster'], typeSub: ['effect'], ot: 64 })).toBe('additional');
+  expect(deriveYugiohAmbit({ typeMain: ['spell'], typeSub: ['normal'], ot: 4160 })).toBe('additional');
+  expect(deriveYugiohAmbit({ typeMain: [], typeSub: [], ot: 64 })).toBe('additional');
+  expect(deriveYugiohAmbit({ typeMain: [], typeSub: [] })).toBe('full');
+  expect(deriveYugiohAmbit({})).toBe('full');
 });
 
 test('provides Chinese category labels while keeping stable option values', () => {

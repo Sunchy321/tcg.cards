@@ -374,7 +374,10 @@ Measurements of a rule revision's own saved text and structure, distinct from th
 Rush Duel and Duel Links belong to separate game variants, with card models distinct from the shared OCG/TCG card model.
 
 ### card name variant (卡名变体)
-A name for the same Yu-Gi-Oh! card in the same language from a distinct translation source. NW, CNOCG community translations, and Master Duel translations can each provide a searchable Chinese name.
+A name for the same Yu-Gi-Oh! card in the same language from a distinct translation source. NW, CNOCG community translations, and Master Duel translations can each provide an alternative Chinese name. It is not a localization record for search and is not searched.
+
+### localization record (本地化记录)
+One translation source's record for one Yu-Gi-Oh! card in one locale, carrying that source's name, type line, and text fields. A localization record is the witness for Yu-Gi-Oh! search conditions on name, text, pendulum text, and language: localization conditions in one query branch must be satisfied by the same record, and records from different sources are never merged.
 
 ### official Simplified Chinese localization (官方简中本地化)
 The official Simplified Chinese translation of a card's name and text. The game's Chinese card database provides official translations separately from the CNOCG community translations.

@@ -1,18 +1,21 @@
 import { expect, test } from 'bun:test';
 
+import type { Ambit } from '@tcg-cards/model/ambit';
+
 import { buildCardPublishPlan, buildRemoteCardValues, hashCardRow, type PublishCardRow } from './cards-publish';
 
 /** Builds a complete card bundle so hashing covers every published field. */
 function makeCard(
   legalities: string | Record<string, string>,
   categories: { typeMain?: string[], typeSub?: string[] } = {},
+  ambit: Ambit = 'full',
 ): PublishCardRow {
   return {
     card: {
       id:                      '1',
       cid:                     null,
       password:                null,
-      ambit:                   'full',
+      ambit,
       ot:                      null,
       setcode:                 null,
       typeMain:                categories.typeMain ?? [],
@@ -60,6 +63,16 @@ test('marks a card as updated when only its legalities change', () => {
     updatedRowCount:   1,
     unchangedRowCount: 0,
   });
+  expect(plan.rows[0]?.action).toBe('update');
+});
+
+test('includes card ambit in the card publish hash and remote values', () => {
+  const primary = makeCard({}, {}, 'primary');
+  const additional = makeCard({}, {}, 'additional');
+  const plan = buildCardPublishPlan([primary], new Map([[primary.card.id, hashCardRow(additional)]]));
+
+  expect(hashCardRow(primary)).not.toBe(hashCardRow(additional));
+  expect(buildRemoteCardValues(primary).ambit).toBe('primary');
   expect(plan.rows[0]?.action).toBe('update');
 });
 

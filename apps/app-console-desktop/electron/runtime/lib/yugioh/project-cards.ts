@@ -5,7 +5,7 @@ import { groupBy } from 'lodash-es';
 
 import type { CardLocalization } from '@tcg-cards/db/schema/local/yugioh';
 import { Card, CardSource, ImportBatch, ImportFailure } from '@tcg-cards/db/schema/local/yugioh';
-import { deriveYugiohCardTypes } from '@tcg-cards/shared/yugioh/card-type';
+import { deriveYugiohAmbit, deriveYugiohCardTypes } from '@tcg-cards/shared/yugioh/card-type';
 import { formatYugiohTypeline } from '@tcg-cards/shared/yugioh/card-text';
 import { normalBlackLusterSoldier, projectIdentities } from '@tcg-cards/shared/yugioh/identity';
 import { readCardSnapshots, readEvidence } from '@tcg-cards/shared/yugioh/snapshots';
@@ -49,11 +49,13 @@ function digest(value: unknown) {
     typeof item === 'bigint' ? String(item) : item)).digest('hex');
 }
 
-/** Leaves print availability and independently managed images untouched. */
-function cardFacts(facts: CdbFacts) {
+/** Derives stored card fields, including the search ambit, from one source fact record. */
+export function projectCardFacts(facts: CdbFacts) {
+  const types = deriveYugiohCardTypes(facts.type);
   return {
     setcode:   facts.setcode,
-    ...deriveYugiohCardTypes(facts.type),
+    ...types,
+    ambit:     deriveYugiohAmbit({ ot: facts.ot, ...types }),
     attack:    facts.attack,
     defense:   facts.defense,
     level:     facts.level,
@@ -65,7 +67,7 @@ function cardFacts(facts: CdbFacts) {
 /** Keeps the raw source bitmask alongside the stored card facts for source comparison. */
 function sourceFacts(facts: CdbFacts) {
   return {
-    ...cardFacts(facts),
+    ...projectCardFacts(facts),
     type: facts.type,
   };
 }
@@ -204,12 +206,13 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
       signal?.throwIfAborted();
       const chunk = cards.slice(index, index + 500);
       const written = await tx.insert(Card)
-        .values(chunk.map(card => ({ id: card.cardId, cid: card.cid, password: imagePassword(card), ...cardFacts(card.facts) })))
+        .values(chunk.map(card => ({ id: card.cardId, cid: card.cid, password: imagePassword(card), ...projectCardFacts(card.facts) })))
         .onConflictDoUpdate({
           target: Card.id,
           set:    {
             cid:       sql`excluded.cid`,
             password:  nextPassword,
+            ambit:     sql`excluded.ambit`,
             setcode:   sql`excluded.setcode`,
             typeMain:  sql`excluded.type_main`,
             typeSub:   sql`excluded.type_sub`,
@@ -221,8 +224,8 @@ export async function projectYugiohCards(db: YugiohLocalDb, directory: string, o
             deletedAt: null,
             updatedAt: now,
           },
-          setWhere: sql`(${Card.cid}, ${Card.setcode}, ${Card.typeMain}, ${Card.typeSub}, ${Card.attack}, ${Card.defense}, ${Card.level}, ${Card.race}, ${Card.attribute})
-            is distinct from (excluded.cid, excluded.setcode, excluded.type_main, excluded.type_sub, excluded.attack, excluded.defense, excluded.level, excluded.race, excluded.attribute)
+          setWhere: sql`(${Card.cid}, ${Card.ambit}, ${Card.setcode}, ${Card.typeMain}, ${Card.typeSub}, ${Card.attack}, ${Card.defense}, ${Card.level}, ${Card.race}, ${Card.attribute})
+            is distinct from (excluded.cid, excluded.ambit, excluded.setcode, excluded.type_main, excluded.type_sub, excluded.attack, excluded.defense, excluded.level, excluded.race, excluded.attribute)
             or ${Card.password} is distinct from (${nextPassword})
             or ${Card.deletedAt} is not null`,
         }).returning({ id: Card.id });

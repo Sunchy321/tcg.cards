@@ -1,3 +1,5 @@
+import type { Ambit } from '@tcg-cards/model/ambit';
+
 /** Stable tokens for Yu-Gi-Oh! card main categories. */
 export const cardTypeMainTokens = ['monster', 'spell', 'trap'] as const;
 
@@ -139,6 +141,22 @@ const skillCardBit = 0x40;
 /** Identifies a card row that comes from the skill card table. */
 export function isYugiohSkillCard(ot: number | null | undefined): boolean {
   return typeof ot === 'number' && Number.isFinite(ot) && (ot & skillCardBit) !== 0;
+}
+
+/** Derives the search ambit of a Yu-Gi-Oh! card from its categories and availability flags. */
+export function deriveYugiohAmbit(card: {
+  ot?:       number | null;
+  typeMain?: readonly CardTypeMain[] | null;
+  typeSub?:  readonly CardTypeSub[] | null;
+}): Ambit {
+  const typeMain = card.typeMain ?? [];
+  const typeSub = card.typeSub ?? [];
+
+  if (typeSub.includes('token') || isYugiohSkillCard(card.ot)) {
+    return 'additional';
+  }
+
+  return typeMain.length > 0 ? 'primary' : 'full';
 }
 
 /** Resolves a stored category token to its product label for rule summaries. */
