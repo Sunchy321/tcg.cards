@@ -13,6 +13,59 @@
           <UIcon name="lucide:image-off" class="size-7" />
           <span>暂无卡图</span>
         </div>
+        <div v-if="officialLink || ygocdbLink || ygoprodeckLink || jsonCardLink" class="mt-4 space-y-2">
+          <UButton
+            v-if="officialLink"
+            class="w-full"
+            variant="outline"
+            :to="officialLink"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <template #leading>
+              <UIcon name="i-simple-icons-konami" class="size-4" />
+            </template>
+            官方数据库
+          </UButton>
+          <UButton
+            v-if="ygocdbLink"
+            class="w-full"
+            variant="outline"
+            :to="ygocdbLink"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <template #leading>
+              <UIcon name="lucide:book-open" class="size-4" />
+            </template>
+            YGOCDB
+          </UButton>
+          <UButton
+            v-if="ygoprodeckLink"
+            class="w-full"
+            variant="outline"
+            :to="ygoprodeckLink"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <template #leading>
+              <UIcon name="lucide:database" class="size-4" />
+            </template>
+            YGOPRODeck
+          </UButton>
+          <UButton
+            v-if="jsonCardLink"
+            class="w-full"
+            size="sm"
+            variant="outline"
+            :to="jsonCardLink"
+            target="_blank"
+            rel="noopener noreferrer"
+            icon="lucide:braces"
+          >
+            Card JSON
+          </UButton>
+        </div>
       </UCard>
 
       <UCard class="lg:col-span-6">
@@ -87,7 +140,7 @@
                 >{{ entry.formatLabel }}</NuxtLink>
                 <span v-else class="min-w-0 truncate text-muted">{{ entry.formatLabel }}</span>
                 <span
-                  class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"
+                  class="inline-flex w-32 shrink-0 flex-row-reverse items-center justify-start gap-1 whitespace-nowrap text-right scheme-light dark:scheme-dark"
                   :style="{ color: entry.color }"
                 >
                   <StatusIcon
@@ -297,6 +350,42 @@ const fallbackLocale = computed(() => {
   return actual && actual !== locale.value ? actual : undefined;
 });
 const displayedLocale = computed(() => card.value?.locale ?? locale.value);
+
+/** Maps card display locales to the official database's supported request locales. */
+const officialLocale: Record<string, string> = {
+  zhs: 'cn',
+  ja:  'ja',
+  en:  'en',
+  ae:  'en',
+  ko:  'ko',
+  fr:  'fr',
+  de:  'de',
+  it:  'it',
+  es:  'es',
+  pt:  'pt',
+};
+const cardCode = computed(() => card.value?.password ?? card.value?.id);
+const officialLink = computed(() => {
+  const cid = card.value?.cid;
+  if (cid == null) {
+    return null;
+  }
+  const params = new URLSearchParams({
+    ope:            '2',
+    cid:            String(cid),
+    request_locale: officialLocale[displayedLocale.value] ?? 'ja',
+  });
+  return `https://www.db.yugioh-card.com/yugiohdb/card_search.action?${params.toString()}`;
+});
+const ygocdbLink = computed(() => cardCode.value
+  ? `https://ygocdb.com/card/${encodeURIComponent(cardCode.value)}`
+  : null);
+const ygoprodeckLink = computed(() => {
+  const password = card.value?.password;
+  return password
+    ? `https://ygoprodeck.com/card/?search=${encodeURIComponent(password)}`
+    : null;
+});
 const metadataLocale = computed((): 'zhs' | 'en' | 'ja' => {
   const actual = card.value?.locale ?? locale.value;
   return actual === 'en' || actual === 'ja' ? actual : 'zhs';
@@ -363,6 +452,17 @@ const activeSource = computed(() => {
     return requested;
   }
   return card.value?.source ?? availableSources.value[0] ?? '';
+});
+const jsonCardLink = computed(() => {
+  const cardId = card.value?.id;
+  if (!cardId) {
+    return undefined;
+  }
+  const params = new URLSearchParams({
+    locale: displayedLocale.value,
+    source: activeSource.value,
+  });
+  return `/api/yugioh/cards/${encodeURIComponent(cardId)}?${params.toString()}`;
 });
 const contentLang = computed(() => {
   const actual = card.value?.locale;

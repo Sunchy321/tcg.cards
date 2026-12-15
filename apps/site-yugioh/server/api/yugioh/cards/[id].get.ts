@@ -20,6 +20,7 @@ export default defineEventHandler(async event => {
     .select({
       card: {
         id:                 Card.id,
+        cid:                Card.cid,
         password:           Card.password,
         typeMain:           Card.typeMain,
         typeSub:            Card.typeSub,
@@ -79,6 +80,7 @@ export default defineEventHandler(async event => {
 
   return {
     id:        card.id,
+    cid:       card.cid,
     password:  card.password,
     typeMain:  card.typeMain,
     typeSub:   card.typeSub,
