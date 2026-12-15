@@ -63,10 +63,11 @@
 
         <div v-if="n.banlist.length > 0" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           <StatusEntry
-            v-for="{ cardId: id, status, score, group, copiedFrom } in n.banlist"
+            v-for="{ cardId: id, status, score, facet, group, copiedFrom } in n.banlist"
             :key="`${id}-${status}`"
             :status="status"
-            :status-label="statusLabel(status, score)"
+            :status-label="statusLabel(status, score, facet)"
+            :facet="facet"
             :score="score"
             :date="n.date"
           >
@@ -119,7 +120,8 @@
             <StatusEntry
               v-if="item._type === 'item'"
               :status="item.status"
-              :status-label="statusLabel(item.status, item.score)"
+              :status-label="statusLabel(item.status, item.score, item.facet)"
+              :facet="item.facet"
               :score="item.score"
               :date="item.date"
               :date-link="`/announcement/${item.announcementId}`"
@@ -168,7 +170,8 @@
             v-for="card in selectedGroupItems"
             :key="card.cardId"
             :status="card.status"
-            :status-label="statusLabel(card.status, card.score)"
+            :status-label="statusLabel(card.status, card.score, card.facet)"
+            :facet="card.facet"
             :score="card.score"
             :date="card.date"
             :date-link="`/announcement/${card.announcementId}`"
@@ -198,6 +201,7 @@ interface BanlistItem {
   announcementId: string;
   cardId:         string;
   status:         Legality;
+  facet?:         string;
   score?:         number;
   group?:         string;
   copiedFrom?:    string[];
@@ -221,7 +225,7 @@ interface TimelineNode {
   date:          string;
   announcements: { id: string, name: string }[];
   sets:          { setId: string, status: 'legal' | 'unavailable' }[];
-  banlist:       { cardId: string, status: Legality, score?: number, group?: string, copiedFrom?: string[] }[];
+  banlist:       { cardId: string, status: Legality, score?: number, facet?: string, group?: string, copiedFrom?: string[] }[];
 }
 
 // ── Static constants ──────────────────────────────────────────────────────────
@@ -406,6 +410,7 @@ const nodes = computed<TimelineNode[]>(() => {
       node.banlist.push({
         cardId:     c.cardId!,
         status:     c.status as Legality,
+        facet:      c.facet ?? undefined,
         score:      c.score ?? undefined,
         group:      c.group ?? undefined,
         copiedFrom: c.copiedFrom,
@@ -470,6 +475,7 @@ const banlist = computed<BanlistItem[]>(() => {
           announcementId: c.announcementId,
           cardId:         c.cardId!,
           status:         c.status as Legality,
+          facet:          c.facet ?? undefined,
           score:          c.score ?? undefined,
           group:          c.group ?? undefined,
           copiedFrom:     c.copiedFrom,

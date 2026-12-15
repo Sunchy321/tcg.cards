@@ -17,11 +17,14 @@ import { readMagicFormatKeywords } from './legality';
 import { compareOfficialBanlist } from '../lib/magic/banlist-check/compare';
 import { sourceCoverage } from '../lib/magic/banlist-check/sources';
 
+import { facet } from '@tcg-cards/model/magic/schema/legality';
+
 const itemInput = z.object({
   type:          gameChangeType,
   effectiveDate: z.string().nullish(),
   format:        z.string().nullish(),
   status:        changeStatus.nullish(),
+  facet:         facet.nullish(),
   score:         z.number().int().nullish(),
   group:         z.string().nullish(),
   prevVersion:   z.string().nullish(),
@@ -43,6 +46,7 @@ function toItemRow(item: ItemInput, announcementId: string, order: number) {
     effectiveDate: item.effectiveDate ?? null,
     format:        item.format ?? null,
     status:        item.status ?? null,
+    facet:         item.facet ?? null,
     score:         item.score ?? null,
     group:         item.group ?? null,
     prevVersion:   item.prevVersion ?? null,
@@ -323,6 +327,7 @@ const apply = os
             effectiveDate: i.effectiveDate,
             format:        i.format,
             status:        i.status,
+            facet:         i.facet ?? undefined,
             score:         i.score,
             group:         i.group,
             ruleId:        i.ruleId,

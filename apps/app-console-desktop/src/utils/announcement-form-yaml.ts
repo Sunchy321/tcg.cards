@@ -1,3 +1,4 @@
+import { facet } from '@tcg-cards/model/magic/schema/legality';
 import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { isGenesys, noticeFormat, noticeSource, validRestriction, zeroPointCard } from '@tcg-cards/model/yugioh/schema/announcement';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
@@ -43,6 +44,7 @@ export interface AnnouncementFormItemData {
   ruleId:        string;
   relatedCards:  string;
   score:         number | null;
+  facet?:        string;
   delta:         string;
   glow:          string;
 }
@@ -159,6 +161,7 @@ export function announcementToYaml(form: AnnouncementFormData, config: Announcem
         format:        item.format || null,
         status:        normalizeItemStatus(item.type, item.status, config, item.cardId) || null,
         score:         item.score ?? null,
+        ...(fields.platformDates && item.facet ? { facet: item.facet } : {}),
         group:         item.group || null,
         cardId:        item.cardId || null,
         setId:         item.setId || null,
@@ -245,6 +248,11 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
         errors.push(`条目 ${index + 1}: type 非法 (${type || '空'})`);
         return;
       }
+      const category = facet.nullish().safeParse(fields.platformDates ? raw?.facet : undefined);
+      if (!category.success) {
+        errors.push(`第 ${index + 1} 条：细分项无效`);
+        return;
+      }
       const zero = fields.ocg && zeroPointCard(format, raw?.status);
       const status = points ? '' : fields.ocg && (zero || raw?.score != null) ? 'score' : String(inputStatus ?? '');
       const declared = config.statusByType[type]!;
@@ -265,6 +273,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
         setId:         raw?.setId == null ? '' : String(raw.setId),
         ruleId:        raw?.ruleId == null ? '' : String(raw.ruleId),
         relatedCards:  Array.isArray(raw?.relatedCards) ? raw.relatedCards.join(', ') : '',
+        ...(category.data ? { facet: category.data } : {}),
         score:         zero ? 0 : typeof raw?.score === 'number' ? raw.score : null,
         delta:         fields.deltaGlow && raw?.delta != null ? JSON.stringify(raw.delta, null, 2) : '',
         glow:          fields.deltaGlow && raw?.glow != null ? JSON.stringify(raw.glow, null, 2) : '',

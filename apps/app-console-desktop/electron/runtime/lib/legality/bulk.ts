@@ -1,3 +1,4 @@
+import { encodeLegality } from '@tcg-cards/model/magic/schema/legality';
 import type { Config, Game, PrintRule } from '@tcg-cards/model/legality/config';
 import { createLegalityCalculator, type LegalityCalculatorOptions, type PrintLegalities } from '@tcg-cards/shared/legality/compute';
 import { battlegroundsTrinketPool, type Facts } from '@tcg-cards/model/legality/condition';
@@ -187,7 +188,7 @@ export function attachHearthstonePoolFacts(
 export function magicFormatFacts(rows: {
   formatId: string;
   sets:     string[] | null;
-  banlist:  { cardId: string, status: string, score: number | null, group: string | null }[];
+  banlist:  { cardId: string, status: string, facet?: string, score: number | null, group: string | null }[];
 }[]): FormatFacts {
   return {
     formatSets:    Object.fromEntries(rows.map(row => [row.formatId, row.sets])),
@@ -195,7 +196,7 @@ export function magicFormatFacts(rows: {
       row.formatId,
       Object.fromEntries(row.banlist.map(item => [
         item.cardId,
-        item.status === 'score' && item.score != null ? `score-${item.score}` : item.status,
+        encodeLegality(item),
       ])),
     ])),
     formatBanGroups: Object.fromEntries(rows.map(row => [

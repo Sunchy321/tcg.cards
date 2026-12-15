@@ -1,7 +1,7 @@
 import z from 'zod';
 
 import type { ChangeStatusByTypeMap } from '../../game-change';
-import { legality } from './legality';
+import { legality, facet } from './legality';
 import type { Legality } from './legality';
 
 export { legality } from './legality';
@@ -103,6 +103,7 @@ export const projectionCard = z.strictObject({
   formatId:      z.string().optional(),
   status:        z.string().nullable(),
   effectiveDate: z.string().nullable(),
+  facet:         facet.optional(),
   score:         z.int().min(1).nullable().optional(),
   sourceFormat:  z.string().optional(),
   sourceFormats: z.string().array().optional(),
@@ -118,6 +119,7 @@ export const announcementItem = z.strictObject({
   effectiveDate: z.string().nullable(),
   format:        z.string().nullable(),
   status:        changeStatus.nullable(),
+  facet:         facet.nullish(),
   score:         z.int().min(1).nullish(),
   group:         z.string().nullable(),
 

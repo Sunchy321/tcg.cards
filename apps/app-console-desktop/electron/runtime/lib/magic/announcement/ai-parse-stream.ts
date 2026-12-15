@@ -84,7 +84,7 @@ header.effectiveDateArena is the explicitly stated MTG Arena effective date.
 The three platform-specific dates are independently optional. Return null for each date not explicitly stated for that platform. Never copy the general effective date or publication date into missing platform-specific dates, and never infer a general date from a platform-specific date.
 Resolve an explicitly stated relative date (such as "effective today") only against the publication date stated in the article, never the current date. If it cannot be resolved reliably, return null.
 nextDate is a future scheduled review date, never the publication or effective date. Do not infer comparison versions.
-Each item has type, status, effectiveDate, format, cardName, relatedNames (array), setId, ruleId, score.
+Each item has type, status, effectiveDate, format, cardName, relatedNames (array), setId, ruleId, score, facet. Only include one explicitly stated facet as a lowercase kebab-case string, otherwise use null.
 Use separate entries for each affected format, action, card and effective date.
 Types and allowed statuses:
 - card_change: banned-as-commander, banned-as-companion, banned-in-bo1, banned, game-changer, legal, restricted, suspended, unavailable, score.
@@ -92,6 +92,7 @@ Types and allowed statuses:
 - set_change: the card_change statuses plus extend.
 - rule_change, format_birth, format_death, card_split, card_merge: status must be null.
 Unbanning or removal from a restriction means legal. Removal from Game Changers means legal.
+For Game Changers use only explicit category assignments: disruption, tutor, resource-advantage, permanent-fast-mana, combo-piece. Do not infer categories from card effects.
 For score changes use status score and an explicitly stated positive integer score.
 Canonical format identifiers: ${formats.join(', ')}.
 Map human format names to these identifiers (e.g. Duel Commander to duelcommander); never invent a format identifier. Unknown format is null.

@@ -1,9 +1,15 @@
+import { facet } from '@tcg-cards/model/magic/schema/legality';
 import { changeStatusByType } from '@tcg-cards/model/magic/schema/announcement';
 
 import { banlistSourceOrder, banlistStatusOrder } from './data/banlist-order';
 import { magicEternalFormats, magicFormatKeywordMap, magicRotatingFormats } from './data/format-keywords';
 import { cloneSourceFormats, formatKeywordKey, isFormatKeyword, isSentinelCardId, resolveFormatTargets } from './projection';
 import type { FormatTarget } from './projection';
+
+/** Omit the facet when the status has no classification. */
+function details(item: { facet?: string }) {
+  return item.facet ? { facet: facet.parse(item.facet) } : {};
+}
 
 /** A format row the replay needs: identity plus its validity window. */
 export interface ApplyFormatInput {
@@ -25,6 +31,7 @@ export interface ApplyItemInput {
   effectiveDate: string | null;
   format:        string | null;
   status:        string | null;
+  facet?:        string;
   score:         number | null;
   group:         string | null;
   cardId:        string | null;
@@ -66,6 +73,7 @@ export interface ApplyInput {
 export interface ApplyBanlistEntry {
   cardId: string;
   status: string;
+  facet?: string;
   score:  number | null;
   date:   string;
   group:  string | null;
@@ -84,6 +92,7 @@ export interface ApplyProjectionCard {
   formatId?:      string;
   status:         string | null;
   effectiveDate:  string | null;
+  facet?:         string;
   score?:         number | null;
   sourceFormats?: string[];
 }
@@ -130,7 +139,7 @@ interface FormatState {
   sets:     string[] | null;
   banlist:  Map<string, ApplyBanlistEntry>;
   /** Armed sentinel group bans: every future set-in re-bans the group's newly entering cards. */
-  watchers: Map<string, { status: string, score: number | null, itemId: string }>;
+  watchers: Map<string, { facet?: string, status: string, score: number | null, itemId: string }>;
 }
 
 /** Replay position in the target format's effective timeline. */
@@ -398,14 +407,14 @@ export function runApply(input: ApplyInput): ApplyResult {
   };
 
   /** Applies an active group rule at the later of its effective date and card entry date. */
-  const banGroupCard = (fs: FormatState, cardId: string, status: string, score: number | null, group: string, effective: string, itemId: string, formatId: string, sequence: number): string | null => {
+  const banGroupCard = (fs: FormatState, cardId: string, status: string, score: number | null, qualifier: string | undefined, group: string, effective: string, itemId: string, formatId: string, sequence: number): string | null => {
     const entryDate = entryIntoFormat(cardId, fs.sets, effective);
     const date = effective > entryDate ? effective : entryDate;
     const sequenceAtDate = date === effective ? sequence : Number.POSITIVE_INFINITY;
     if (!groupApplies(formatId, itemId, cardId, { date, sequence: sequenceAtDate })) {
       return null;
     }
-    fs.banlist.set(cardId, { cardId, status, score, date, group });
+    fs.banlist.set(cardId, { cardId, status, score, ...details({ facet: qualifier }), date, group });
     return date;
   };
 
@@ -449,7 +458,8 @@ export function runApply(input: ApplyInput): ApplyResult {
             const candidate = candidates.get(entry.cardId);
             if (candidate != null) {
               candidate.sourceFormats.push(sourceId);
-              if (candidate.entry.status !== entry.status || candidate.entry.score !== entry.score) {
+              if (candidate.entry.status !== entry.status || candidate.entry.score !== entry.score
+                || candidate.entry.facet !== entry.facet) {
                 candidate.conflict = true;
               }
               continue;
@@ -464,10 +474,11 @@ export function runApply(input: ApplyInput): ApplyResult {
           }
           const status = item.status ?? entry.status;
           const score = item.score ?? entry.score;
+          const metadata = details(item.facet != null || item.status != null ? item : entry);
           if (status !== 'legal' && status !== 'unavailable') {
-            fs.banlist.set(entry.cardId, { cardId: entry.cardId, status, score, date: effectiveDate, group: entry.group });
+            fs.banlist.set(entry.cardId, { cardId: entry.cardId, status, score, ...metadata, date: effectiveDate, group: entry.group });
           }
-          projected.set(`${formatId}\0${entry.cardId}`, { cardId: entry.cardId, formatId, status, score, effectiveDate, sourceFormats });
+          projected.set(`${formatId}\0${entry.cardId}`, { cardId: entry.cardId, formatId, status, score, ...metadata, effectiveDate, sourceFormats });
         }
         cloneCards.set(item.id, projected);
       } else {
@@ -531,6 +542,7 @@ export function runApply(input: ApplyInput): ApplyResult {
             cardId,
             ...(formatId == null ? {} : { formatId }),
             status: item.status,
+            ...details(item),
             effectiveDate,
           });
         }
@@ -635,7 +647,8 @@ function applySetChange(
           if (!groupCardEligible(input.cardMeta[cardId], formatId)) {
             continue;
           }
-          if (fs.banlist.get(cardId)?.status === watcher.status) {
+          const current = fs.banlist.get(cardId);
+          if (current?.status === watcher.status && current.facet === watcher.facet) {
             continue;
           }
           const entryDate = entryIntoFormat(cardId, fs.sets, effective);
@@ -644,8 +657,8 @@ function applySetChange(
           if (!groupApplies(formatId, watcher.itemId, cardId, { date, sequence: sequenceAtDate })) {
             continue;
           }
-          fs.banlist.set(cardId, { cardId, status: watcher.status, score: watcher.score, date, group });
-          recordSentinelEntry(sentinelAccumulator, watcher.itemId, group, formatId, cardId, watcher.status, date);
+          fs.banlist.set(cardId, { cardId, status: watcher.status, score: watcher.score, ...details(watcher), date, group });
+          recordSentinelEntry(sentinelAccumulator, watcher.itemId, group, formatId, cardId, watcher.status, date, watcher.facet);
         }
       }
     }
@@ -677,7 +690,7 @@ function applySetChange(
 
 function applyCardChange(
   groupMembersInFormat: (group: string, formatId: string, fs: FormatState) => string[],
-  banGroupCard: (fs: FormatState, cardId: string, status: string, score: number | null, group: string, effective: string, itemId: string, formatId: string, sequence: number) => string | null,
+  banGroupCard: (fs: FormatState, cardId: string, status: string, score: number | null, qualifier: string | undefined, group: string, effective: string, itemId: string, formatId: string, sequence: number) => string | null,
   sentinelAccumulator: Map<string, Map<string, ApplyProjectionCard[]>>,
   fs: FormatState,
   formatId: string,
@@ -717,13 +730,13 @@ function applyCardChange(
       }
       return;
     }
-    fs.watchers.set(group, { status, score: item.score ?? null, itemId: item.id });
+    fs.watchers.set(group, { status, score: item.score ?? null, ...details(item), itemId: item.id });
     for (const cardId of groupMembersInFormat(group, formatId, fs)) {
-      const appliedDate = banGroupCard(fs, cardId, status, item.score ?? null, group, effective, item.id, formatId, sequence);
+      const appliedDate = banGroupCard(fs, cardId, status, item.score ?? null, item.facet, group, effective, item.id, formatId, sequence);
       if (appliedDate == null) {
         continue;
       }
-      recordSentinelEntry(sentinelAccumulator, item.id, group, formatId, cardId, status, appliedDate);
+      recordSentinelEntry(sentinelAccumulator, item.id, group, formatId, cardId, status, appliedDate, item.facet);
     }
     return;
   }
@@ -734,6 +747,7 @@ function applyCardChange(
       cardId: item.cardId,
       status,
       score:  item.score ?? null,
+      ...details(item),
       date:   effective,
       group:  item.group ?? null,
     });
@@ -747,6 +761,7 @@ function applyCardChange(
     cardId: item.cardId,
     status,
     score:  item.score ?? null,
+    ...details(item),
     date:   effective,
     group:  item.group ?? null,
   });
@@ -761,12 +776,13 @@ function recordSentinelEntry(
   cardId: string,
   status: string | null,
   date: string,
+  qualifier?: string,
 ): void {
   const groups = sentinelAccumulator.get(itemId) ?? sentinelAccumulator.set(itemId, new Map()).get(itemId)!;
   const cards = groups.get(group) ?? groups.set(group, []).get(group)!;
   const existing = cards.find(c => c.cardId === cardId && c.formatId === formatId);
   if (existing == null) {
-    cards.push({ cardId, formatId, status, effectiveDate: date });
+    cards.push({ cardId, formatId, status, ...details({ facet: qualifier }), effectiveDate: date });
     return;
   }
   existing.status = status;

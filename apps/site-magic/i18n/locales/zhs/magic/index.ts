@@ -5,6 +5,14 @@ export default {
   $self: '万智牌',
   $full: '万智牌',
 
+  facet: {
+    'disruption':          '干扰',
+    'tutor':               '导师',
+    'resource-advantage':  '资源优势',
+    'permanent-fast-mana': '永久物快速法术力',
+    'combo-piece':         '组合技组件',
+  },
+
   changeStatus: {
     'unknown':             '未知状态',
     'banned-as-commander': '指挥官禁用',

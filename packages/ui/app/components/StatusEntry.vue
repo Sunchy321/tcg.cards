@@ -5,7 +5,7 @@
     :style="statusStyle"
   >
     <UTooltip v-if="status" :text="statusLabel">
-      <StatusIcon :game="game" :status="status" :score="score" :score-scale="scoreScale" :label="statusLabel" />
+      <StatusIcon :game="game" :status="status" :facet="facet" :score="score" :score-scale="scoreScale" :label="statusLabel" />
     </UTooltip>
     <div class="flex min-w-0 flex-1 items-center gap-2">
       <slot />
@@ -27,6 +27,7 @@ import { statusCopyLimit } from '../utils/status-digits';
 const props = defineProps<{
   announcement?: boolean;
   game?:         string;
+  facet?:        string | null;
   statusLabel:   string;
   status?:       string | null;
   scoreScale?:   ScoreScale;

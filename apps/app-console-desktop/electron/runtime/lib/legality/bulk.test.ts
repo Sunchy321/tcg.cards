@@ -289,7 +289,7 @@ describe('batch legality calculation', () => {
           cardId:             'card-a',
           version:            '',
           name:               'Card A',
-          legalities:         { canadianhighlander: 'score-3', standard: 'legal' },
+          legalities:         { canadianhighlander: 'score:3', standard: 'legal' },
           scryfallLegalities: { canadianhighlander: 'legal' },
           facts:              {},
           prints:             [],
@@ -300,7 +300,7 @@ describe('batch legality calculation', () => {
     });
 
     expect(result.cardChanges).toEqual([
-      { cardId: 'card-a', version: '', legalities: { canadianhighlander: 'score-4', standard: 'legal' } },
+      { cardId: 'card-a', version: '', legalities: { canadianhighlander: 'score:4', standard: 'legal' } },
       { cardId: 'card-b', version: '', legalities: { canadianhighlander: 'score', standard: 'legal' } },
       { cardId: 'card-c', version: '', legalities: { canadianhighlander: 'banned', standard: 'unavailable' } },
     ]);

@@ -60,7 +60,8 @@
                 v-for="row in collapseGroups(typeGroup.rows)"
                 :key="row.key"
                 :status="entryStatus(typeGroup.type, row.status)"
-                :status-label="statusLabel(entryStatus(typeGroup.type, row.status), row.score)"
+                :status-label="statusLabel(entryStatus(typeGroup.type, row.status), row.score, row.facet)"
+                :facet="row.facet"
                 :score="row.score"
                 :date="row.cards ? null : row.effectiveDate"
                 announcement
@@ -101,7 +102,8 @@
             v-for="card in selectedGroup?.cards ?? []"
             :key="card.key"
             :status="card.status"
-            :status-label="statusLabel(card.status, card.score)"
+            :status-label="statusLabel(card.status, card.score, card.facet)"
+            :facet="card.facet"
             :score="card.score"
             :date="card.effectiveDate"
           >
@@ -120,6 +122,7 @@ import { useAnnouncementLabels } from '~/composables/useAnnouncementLabels';
 interface ProjectionCard {
   cardId:         string;
   formatId?:      string;
+  facet?:         string | null;
   status:         string | null;
   effectiveDate:  string | null;
   score?:         number | null;
@@ -130,6 +133,7 @@ interface ProjectionCard {
 /** One authored announcement change and its display projection. */
 interface AnnouncementItemView {
   type:          string;
+  facet?:        string | null;
   status:        string | null;
   score?:        number | null;
   effectiveDate: string | null;
@@ -154,6 +158,7 @@ interface DisplayRow {
   copiedFrom?:   string[];
   group:         string | null;
   key:           string;
+  facet?:        string | null;
   status:        string | null;
   score:         number | null;
   effectiveDate: string | null;
@@ -280,6 +285,7 @@ function rowsForItem(item: AnnouncementItemView, format: string | null): Display
       copiedFrom:    copy != null ? card.sourceFormats ?? (card.sourceFormat ? [card.sourceFormat] : undefined) : undefined,
       key:           `${item.order}-${format ?? 'global'}-${card.cardId}`,
       status:        card.status ?? item.status,
+      facet:         card.facet ?? item.facet,
       score:         card.score ?? item.score ?? item.projection?.score ?? null,
       effectiveDate: card.effectiveDate ?? effectiveDate,
       cardId:        card.cardId,
@@ -293,6 +299,7 @@ function rowsForItem(item: AnnouncementItemView, format: string | null): Display
     group,
     key:    `${item.order}-${format ?? 'global'}`,
     status: item.status,
+    facet:  item.facet,
     score:  item.score ?? item.projection?.score ?? null,
     effectiveDate,
     cardId: kind === 'card' ? item.cardId : null,
@@ -316,7 +323,7 @@ function collapseGroups(rows: DisplayRow[]): DisplayRow[] {
     }
     let summary = groups.get(row.group);
     if (summary == null) {
-      summary = { ...row, key: `group-${row.group}`, cardId: null, score: null, cards: [] };
+      summary = { ...row, key: `group-${row.group}`, cardId: null, score: null, facet: undefined, cards: [] };
       groups.set(row.group, summary);
       result.push(summary);
     }

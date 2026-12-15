@@ -21,6 +21,7 @@ export function normalizeAiResult(value: unknown): AiAnnouncementResult {
       relatedNames:  z.array(cardName).default([]),
       setId:         z.string().nullish(),
       ruleId:        z.string().nullish(),
+      facet:         z.string().nullish().transform(value => value ?? undefined),
       score:         z.number().nullish(),
     })),
   }).parse(value);

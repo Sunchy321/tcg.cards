@@ -5,7 +5,7 @@
       :class="align === 'right' ? 'flex-row-reverse justify-start' : undefined"
       :style="{ color: statusColors(iconStatus, scoreValue).ink }"
     >
-      <StatusIcon :status="iconStatus" :score="scoreValue" />
+      <StatusIcon :status="iconStatus" :facet="decoded.facet" :score="scoreValue" />
       <span>{{ shortLabel }}</span>
       <span v-if="tooltip" class="text-xs opacity-60">…</span>
     </span>
@@ -13,6 +13,7 @@
 </template>
 
 <script setup lang="ts">
+import { decodeLegality } from '#model/magic/schema/legality';
 import { statusColors } from '@tcg-cards/ui/app/utils/status-colors';
 
 const props = defineProps<{
@@ -29,19 +30,21 @@ const SHORT_LABEL: Record<string, string> = {
   'banned-as-companion': 'banned',
 };
 
-const isScore = computed(() => /^score-\d+$/.test(props.status));
-const scoreValue = computed(() => isScore.value ? parseInt(props.status.slice(6)) : null);
-const iconStatus = computed(() => isScore.value ? 'score' : props.status);
+const statusLabel = useStatusLabel();
+const decoded = computed(() => decodeLegality(props.status));
+const scoreValue = computed(() => decoded.value.score);
+const isScore = computed(() => scoreValue.value != null);
+const iconStatus = computed(() => decoded.value.status);
 
 const fullLabel = computed(() => {
   if (isScore.value) {
     return te('magic.legality.score') ? t('magic.legality.score', { n: scoreValue.value }) : `Score ${scoreValue.value}`;
   }
 
-  if (props.status === 'score') {
+  if (iconStatus.value === 'score') {
     return t('magic.changeStatus.score');
   }
-  const key = `magic.legality.${props.status}`;
+  const key = `magic.legality.${iconStatus.value}`;
   return te(key) ? t(key) : t('magic.changeStatus.unknown');
 });
 
@@ -50,12 +53,14 @@ const shortLabel = computed(() => {
     return te('magic.legality.score') ? t('magic.legality.score', { n: scoreValue.value }) : `Score ${scoreValue.value}`;
   }
 
-  if (props.status in SHORT_LABEL) {
+  if (iconStatus.value in SHORT_LABEL) {
     return te('magic.legality.banned') ? t('magic.legality.banned') : 'banned';
   }
 
   return fullLabel.value;
 });
 
-const tooltip = computed(() => shortLabel.value !== fullLabel.value ? fullLabel.value : '');
+const tooltip = computed(() => decoded.value.facet
+  ? statusLabel(iconStatus.value, scoreValue.value, decoded.value.facet)
+  : shortLabel.value !== fullLabel.value ? fullLabel.value : '');
 </script>

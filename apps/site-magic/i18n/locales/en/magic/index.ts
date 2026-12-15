@@ -5,6 +5,14 @@ export default {
   $self: 'Magic',
   $full: 'Magic: The Gathering',
 
+  facet: {
+    'disruption':          'Disruption',
+    'tutor':               'Tutor',
+    'resource-advantage':  'Resource Advantage',
+    'permanent-fast-mana': 'Permanent Fast Mana',
+    'combo-piece':         'Combo Piece',
+  },
+
   changeStatus: {
     'unknown':             'Unknown status',
     'banned-as-commander': 'Banned as Commander',

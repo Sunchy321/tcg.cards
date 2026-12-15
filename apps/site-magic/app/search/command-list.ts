@@ -1,3 +1,4 @@
+import { decodeLegality } from '#model/magic/schema/legality';
 import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { cc as create } from '#search/client/command/builder';
 import { defaultTranslate } from '#search/client/translate';
@@ -209,7 +210,14 @@ export const format = cc
       const [fmt, rawStatus] = value.split('=');
       const status = canonicalGameStatus(rawStatus ?? '');
       const fmtText = i18n(`#.format.${fmt}`) ?? fmt;
-      const statusText = i18n(`#.legality.${status}`) ?? status;
+      const decoded = decodeLegality(status);
+      const primary = decoded.status === 'score' && decoded.score == null
+        ? i18n('#.changeStatus.score')
+        : i18n(`#.legality.${decoded.status}`, { n: decoded.score ?? 0 });
+      const statusText = [
+        primary ?? decoded.status,
+        decoded.facet ? i18n(`#.facet.${decoded.facet}`) ?? decoded.facet.replaceAll('-', ' ') : undefined,
+      ].filter(Boolean).join(' · ');
 
       if (!qualifier.includes('!')) {
         return i18n('$.full-command.format-with-status', { format: fmtText, status: statusText });

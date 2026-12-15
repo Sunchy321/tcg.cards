@@ -127,7 +127,7 @@
                       :items="statusOptionsFor(item.type, item.cardId)"
                       placeholder="选择状态"
                       class="w-full"
-                      @update:model-value="(value: string) => { item.status = value }"
+                      @update:model-value="(value: string) => { item.status = value; item.facet = undefined }"
                     />
                   </UFormField>
                   <UFormField v-if="config.fields.ocg" label="生效日期">
@@ -163,6 +163,10 @@
                   </UFormField>
                   <UFormField v-if="entityKindOf(item.type) === 'rule'" label="规则ID">
                     <UInput v-model="item.ruleId" placeholder="rule id" />
+                  </UFormField>
+                  <UFormField v-if="game === 'magic' && item.type === 'card_change' && item.status" label="细分项">
+                    <USelectMenu v-if="item.status === 'game-changer'" v-model="item.facet" clear :items="gameChangerOptions" value-key="value" placeholder="选择分类" />
+                    <UInput v-else v-model="item.facet" placeholder="输入细分项" />
                   </UFormField>
                   <UFormField v-if="!points && (item.status === 'score' || (game === 'magic' && item.cardId.startsWith('#{clone:')))" label="分数">
                     <UInputNumber v-model="item.score" :min="trinity ? 0 : 1" :step="trinity ? 0.5 : 1" placeholder="分数" />
@@ -351,6 +355,14 @@ watch(() => form.format, format => {
 const typeOptions = computed(() => props.config.types.map(t => ({ label: props.typeLabels[t] ?? t, value: t })));
 const applyEnabled = computed(() => props.apply ?? false);
 
+const gameChangerOptions = [
+  { value: 'disruption', label: '干扰' },
+  { value: 'tutor', label: '导师' },
+  { value: 'resource-advantage', label: '资源优势' },
+  { value: 'permanent-fast-mana', label: '永久物快速法术力' },
+  { value: 'combo-piece', label: '组合技组件' },
+];
+
 const statusOptionsFor = (type: string, cardId: string) => [
   ...(props.game === 'magic' && cardId.startsWith('#{clone:') ? [{ label: '沿用来源状态', value: '' }] : []),
   ...statusOptionsOfType(type, props.config)
@@ -426,6 +438,7 @@ function fillForm(row: any) {
       setId:         i.setId ?? '',
       ruleId:        i.ruleId ?? '',
       relatedCards:  Array.isArray(i.relatedCards) ? i.relatedCards.join(', ') : '',
+      facet:         i.facet ?? undefined,
       score:         zero ? 0 : i.score ?? null,
       delta:         i.delta != null ? JSON.stringify(i.delta, null, 2) : '',
       glow:          i.glow != null ? JSON.stringify(i.glow, null, 2) : '',
@@ -480,12 +493,14 @@ function moveItem(from: number, direction: -1 | 1) {
 
 function onItemTypeChange(item: ItemRow, type: string) {
   item.type = type;
+  item.facet = undefined;
   item.status = normalizeItemStatus(type, '', props.config);
 }
 
 /** Clears the default status when a card reference becomes a banlist copy. */
 function onCardIdChange(item: ItemRow, cardId: string) {
   if (props.game === 'magic' && cardId.startsWith('#{clone:') && !item.cardId.startsWith('#{clone:')) {
+    item.facet = undefined;
     item.status = '';
   }
   item.cardId = cardId;
@@ -548,6 +563,7 @@ function toPayload() {
         effectiveDate: item.effectiveDate || null,
         format:        fields.ocg ? form.format : item.format || null,
         status:        points.value ? 'score' : normalizeItemStatus(item.type, item.status, props.config, item.cardId) || null,
+        ...(props.game === 'magic' && item.type === 'card_change' ? { facet: item.facet || null } : {}),
         score:         points.value || item.cardId.startsWith('#{clone:') || item.status === 'score' ? (item.score ?? null) : null,
         group:         kind === 'card' ? (item.group || null) : null,
         prevVersion:   fields.prevVersion && item.type === 'card_update' ? (item.prevVersion || null) : undefined,

@@ -384,7 +384,7 @@ const FORMAT_ITEMS = makeItems('magic.format', [
   'pauper', 'alchemy', 'historic', 'explorer', 'timeless', 'brawl', 'oathbreaker',
 ]);
 
-const LEGALITY_ITEMS = makeItems('magic.legality', ['legal', 'restricted', 'banned']);
+const LEGALITY_ITEMS = makeItems('magic.legality', ['legal', 'restricted', 'banned', 'game-changer']);
 
 const ORDER_ITEMS = makeItems('magic.search.parameter.order', ['name', 'date', 'id', 'cost']);
 

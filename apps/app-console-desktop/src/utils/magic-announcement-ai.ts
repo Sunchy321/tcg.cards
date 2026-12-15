@@ -17,6 +17,7 @@ export function applyMagicAiResult(form: AnnouncementFormData, result: AiAnnounc
     ruleId:        item.ruleId ?? '',
     relatedCards:  item.relatedCards.join(', '),
     score:         item.score,
+    facet:         item.facet ?? undefined,
   }));
   form.items.push(...items);
 }

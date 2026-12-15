@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { legality } from './legality';
+import { legality, facet } from './legality';
 
 export const format = z.strictObject({
   formatId: z.string(),
@@ -15,6 +15,7 @@ export const format = z.strictObject({
   banlist: z.strictObject({
     cardId: z.string(),
     status: legality,
+    facet:  facet.optional(),
     score:  z.int().min(1).nullable(),
     date:   z.string(),
     group:  z.string().nullable(),

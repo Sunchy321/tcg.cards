@@ -1,3 +1,4 @@
+import { decodeLegality } from '#model/magic/schema/legality';
 import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { compileRegexCondition, nonAscii, regexCommands } from '#search/server/regex';
 import {
@@ -572,7 +573,17 @@ function compileFormat(command: ResolvedCommand, db: MagicSearchDrizzle): SQL {
       : positive;
   }
 
-  const positive = exists(matching(`${prefix}${canonicalGameStatus(status)}`));
+  const requested = canonicalGameStatus(status);
+  const filter = decodeLegality(requested);
+  const value = SearchCardValue.value;
+  const head = prefix + filter.status + (filter.facet ? '/' + filter.facet : '');
+  const positive = exists(db.select({ cardId: SearchCardValue.cardId }).from(SearchCardValue).where(and(
+    eq(SearchCardValue.cardId, SearchCard.cardId),
+    eq(SearchCardValue.version, SearchCard.version),
+    eq(SearchCardValue.field, 'legality'),
+    or(eq(value, head), filter.facet ? undefined : sql`instr(${value}, ${head + '/'}) = 1`, sql`instr(${value}, ${head + ':'}) = 1`),
+    requested.includes(':') ? sql`substr(${value}, instr(${value}, ':')) = ${requested.slice(requested.indexOf(':'))}` : undefined,
+  )));
   return command.qualifier.includes('!')
     ? and(exists(anyStatus), not(positive))!
     : positive;

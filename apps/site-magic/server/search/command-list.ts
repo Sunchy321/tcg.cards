@@ -1,3 +1,4 @@
+import { decodeLegality } from '#model/magic/schema/legality';
 import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { cs as create } from '#search/server/command';
 
@@ -608,11 +609,16 @@ export const format = cs
       const [format, rawStatus] = value.split('=');
       const status = canonicalGameStatus(rawStatus ?? '');
 
-      if (!qualifier.includes('!')) {
-        return eq(stored(format!), status);
-      } else {
-        return ne(stored(format!), status);
-      }
+      const valueAtFormat = stored(format!);
+      const main = sql`split_part(split_part(${valueAtFormat}, ':', 1), '/', 1)`;
+      const qualifierValue = sql`split_part(split_part(${valueAtFormat}, ':', 1), '/', 2)`;
+      const filter = decodeLegality(status);
+      const match = and(
+        eq(main, filter.status),
+        filter.facet ? eq(qualifierValue, filter.facet) : undefined,
+        status.includes(':') ? eq(sql`split_part(${valueAtFormat}, ':', 2)`, status.split(':')[1]!) : undefined,
+      )!;
+      return qualifier.includes('!') ? not(match) : match;
     } else {
       if (!qualifier.includes('!')) {
         return inArray(stored(value), ['legal', 'restricted']);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { facet } from './legality';
 import { changeStatus, changeStatusByType, gameChangeType } from './announcement';
 
 const optionalText = z.string().trim().min(1).nullish().transform(value => value ?? null);
@@ -26,6 +27,7 @@ export const aiAnnouncementItem = z.object({
   setId:         optionalText,
   ruleId:        optionalText,
   relatedCards:  z.array(z.string().min(1)).default([]),
+  facet:         facet.optional(),
   score:         z.int().min(1).nullish().transform(value => value ?? null),
 }).superRefine((item, ctx) => {
   const statuses: readonly string[] = changeStatusByType[item.type].statuses;

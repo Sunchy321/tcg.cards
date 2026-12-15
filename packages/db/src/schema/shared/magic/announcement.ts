@@ -36,6 +36,7 @@ export const AnnouncementItem = schema.table('announcement_items', {
   effectiveDate: text('effective_date'),
   format:        text('format'),
   status:        text('status'),
+  facet:         text('facet'),
   score:         integer('score'),
   group:         text('group'),
 
@@ -57,6 +58,7 @@ export const AnnouncementItem = schema.table('announcement_items', {
       formatId?:      string;
       status:         string | null;
       effectiveDate:  string | null;
+      facet?:         string;
       score?:         number | null;
       sourceFormat?:  string;
       sourceFormats?: string[];
