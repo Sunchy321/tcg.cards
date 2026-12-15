@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   primaryKey,
   text,
   timestamp,
@@ -42,6 +43,8 @@ export const Card = schema.table('cards', {
   level:     integer('level'),
   race:      bigint('race', { mode: 'number' }),
   attribute: bigint('attribute', { mode: 'number' }),
+
+  legalities: jsonb('legalities').$type<string | Record<string, string>>().notNull().default({}),
 
   primaryImageR2Bucket:    text('primary_image_r2_bucket'),
   primaryImageR2Key:       text('primary_image_r2_key'),

@@ -1,0 +1,1 @@
+ALTER TABLE "yugioh"."cards" ADD COLUMN "legalities" jsonb DEFAULT '{}' NOT NULL;

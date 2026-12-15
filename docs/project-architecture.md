@@ -188,7 +188,7 @@ Remote should not remain the primary execution surface for local build truth, lo
 
 ### Card availability results
 
-Magic and Hearthstone card `legalities`, plus Magic print `legalities`, use one JSON value shape: a string for an overall state or an object keyed by format ID for format-specific states. Consumers must interpret a string as applying overall and handle either shape in card display, search, and deck checks. The desktop-owned legality rules produce these derived values; publishing carries them to user-facing runtimes.
+Magic, Hearthstone, and Yu-Gi-Oh! card `legalities`, plus Magic print `legalities`, use one JSON value shape: a string for an overall state or an object keyed by format ID for format-specific states. Consumers must interpret a string as applying overall and handle either shape in card display, search, and deck checks. The desktop-owned legality rules produce these derived values; publishing carries them to user-facing runtimes.
 
 ## Local/Remote Sync Strategy
 

@@ -21,7 +21,10 @@ export const magicLegalityTaskType = 'magic_legality_compute';
 /** Identifies the Hearthstone full availability calculation task. */
 export const hearthstoneLegalityTaskType = 'hearthstone_legality_compute';
 
-const scope = z.strictObject({ game: z.enum(['magic', 'hearthstone']) });
+/** Identifies the Yu-Gi-Oh! full availability calculation task. */
+export const yugiohLegalityTaskType = 'yugioh_legality_compute';
+
+const scope = z.strictObject({ game: z.enum(['magic', 'hearthstone', 'yugioh']) });
 const input = z.strictObject({});
 const fallbackWarning = z.strictObject({
   cardId:     z.string(),
@@ -120,3 +123,6 @@ export const magicLegalityTaskDefinition = createLegalityTask('magic', magicLega
 
 /** Runs the shared batch calculator against Hearthstone facts. */
 export const hearthstoneLegalityTaskDefinition = createLegalityTask('hearthstone', hearthstoneLegalityTaskType);
+
+/** Runs the shared batch calculator against Yu-Gi-Oh! facts. */
+export const yugiohLegalityTaskDefinition = createLegalityTask('yugioh', yugiohLegalityTaskType);

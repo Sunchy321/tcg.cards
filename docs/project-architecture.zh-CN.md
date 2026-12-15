@@ -188,7 +188,7 @@ remote 运行时是受限副本、发布目标或受限管理界面。
 
 ### 卡牌可用性结果
 
-Magic 和 Hearthstone 卡牌的 `legalities`，以及 Magic 印张的 `legalities`，统一使用一种 JSON 值结构：单个字符串表示 overall 状态，对象以赛制 ID 为键表示逐赛制状态。读取方必须将字符串理解为整体生效，并让卡牌展示、搜索和牌组检查兼容两种结构。这些派生值由 desktop 管理的可用性规则生成，并在发布时提供给面向用户的运行时。
+Magic、Hearthstone 和 Yu-Gi-Oh! 卡牌的 `legalities`，以及 Magic 印张的 `legalities`，统一使用一种 JSON 值结构：单个字符串表示 overall 状态，对象以赛制 ID 为键表示逐赛制状态。读取方必须将字符串理解为整体生效，并让卡牌展示、搜索和牌组检查兼容两种结构。这些派生值由 desktop 管理的可用性规则生成，并在发布时提供给面向用户的运行时。
 
 ## 本地与远端同步策略
 

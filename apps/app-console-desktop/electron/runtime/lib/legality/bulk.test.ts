@@ -7,6 +7,7 @@ import { computeCard } from '@tcg-cards/shared/legality/compute';
 import { computeLegalityBatch, hearthstoneFactsAtPatches, magicFormatFacts } from './bulk';
 import type { BatchCard } from './bulk';
 import { battlegroundsPoolFacts } from './hearthstone-pool-facts';
+import { yugiohFormatFacts } from './yugioh-facts';
 
 const first = '00000000-0000-4000-8000-000000000001';
 const second = '00000000-0000-4000-8000-000000000002';
@@ -582,5 +583,99 @@ describe('batch legality calculation', () => {
       rarity:       null,
       releaseDate:  null,
     }]).classic?.card).toMatchObject({ type: 'hero' });
+  });
+
+  test('matches single-card and batch results for Yu-Gi-Oh! and reports fallback warnings', () => {
+    const formats = ['goat', 'ocg'];
+    const yugiohConfig: Config = {
+      formats,
+      overallRules: [],
+      rules:        [
+        { id: announcementRuleId, slug: 'announcement', kind: 'announcement' },
+        { id: first, slug: 'block-card-c', formats: ['ocg'], cardIds: ['card-c'], status: 'unavailable', payload: {} },
+        { id: second, slug: 'allow', formats: [], cardIds: [], status: 'legal', payload: {} },
+      ],
+    };
+    const formatFacts = yugiohFormatFacts([
+      {
+        formatId: 'goat',
+        sets:     ['11101000'],
+        banlist:  [{ cardId: 'card-a', status: 'banned', date: '2005-04-01' }],
+      },
+      { formatId: 'ocg', sets: null, banlist: [] },
+    ]);
+    const cards: BatchCard[] = [
+      {
+        cardId:     'card-a',
+        version:    '',
+        name:       'Card A',
+        legalities: {},
+        facts:      { id: 'card-a' },
+        prints:     [],
+      },
+      {
+        cardId:     'card-c',
+        version:    '',
+        name:       'Card C',
+        legalities: { goat: 'legal', ocg: 'legal' },
+        facts:      { id: 'card-c' },
+        prints:     [],
+      },
+      {
+        cardId:     'card-b',
+        version:    '',
+        name:       'Card B',
+        legalities: { goat: 'legal', ocg: 'legal' },
+        facts:      { id: 'card-b' },
+        prints:     [],
+      },
+    ];
+
+    const batch = computeLegalityBatch({
+      game:             'yugioh',
+      config:           yugiohConfig,
+      availableFormats: formats,
+      formatNames:      { goat: 'Goat', ocg: '标准 OCG' },
+      formatFacts,
+      cards,
+    });
+
+    expect(batch.cardChanges).toEqual([
+      { cardId: 'card-a', version: '', legalities: { goat: 'banned', ocg: 'legal' } },
+      { cardId: 'card-c', version: '', legalities: { goat: 'legal', ocg: 'unavailable' } },
+    ]);
+    expect(batch.fallbackWarnings).toEqual([]);
+    for (const card of cards) {
+      const change = batch.cardChanges.find(item => item.cardId === card.cardId);
+      const expected = change?.legalities ?? card.legalities;
+      expect(computeCard('yugioh', card.cardId, yugiohConfig, formats, {
+        ...formatFacts,
+        card:   { id: card.cardId },
+        prints: [],
+      }).legalities).toEqual(expected);
+    }
+
+    const fallback = computeLegalityBatch({
+      game:             'yugioh',
+      config:           { formats: ['ocg'], overallRules: [], rules: [] },
+      availableFormats: ['ocg'],
+      formatNames:      { ocg: '标准 OCG' },
+      formatFacts:      {},
+      cards:            [{
+        cardId:     'card-a',
+        version:    '',
+        name:       'Card A',
+        legalities: {},
+        facts:      { id: 'card-a' },
+        prints:     [],
+      }],
+    });
+    expect(fallback.cardChanges).toEqual([{ cardId: 'card-a', version: '', legalities: { ocg: 'unavailable' } }]);
+    expect(fallback.fallbackWarnings).toEqual([{
+      cardId:     'card-a',
+      cardName:   'Card A',
+      formatId:   'ocg',
+      formatName: '标准 OCG',
+    }]);
   });
 });

@@ -991,7 +991,7 @@ const comparisonLabels: Record<Extract<Condition, { kind: 'compare' }>['operator
   lteToday:        '已发行', gtToday:         '尚未发行', inFormatSets:    '属于当前赛制', notInFormatSets: '不属于当前赛制',
 };
 
-const bulkTaskType = computed<string | null>(() => props.game === 'magic' ? 'magic_legality_compute' : props.game === 'hearthstone' ? 'hearthstone_legality_compute' : null);
+const bulkTaskType = computed<string | null>(() => props.game === 'magic' ? 'magic_legality_compute' : props.game === 'hearthstone' ? 'hearthstone_legality_compute' : 'yugioh_legality_compute');
 const bulkOperation = computed<TaskOperation>(() => ({
   key:      'compute',
   label:    '全量计算',

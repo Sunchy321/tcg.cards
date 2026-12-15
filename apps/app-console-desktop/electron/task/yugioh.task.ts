@@ -202,6 +202,14 @@ registerLegacyTask({
   scope:          () => ({ type: 'yugioh_neuron_import', key: 'global', snapshot: {} }),
 }, async () => (await import('../runtime/lib/yugioh/task/neuron-import/definition')).yugiohNeuronImportTaskDefinition);
 
+registerLegacyTask({
+  taskType:       'yugioh_legality_compute',
+  label:          '游戏王可用性计算',
+  version:        '2026-12-15:v1',
+  supportsResume: false,
+  scope:          () => ({ type: 'legality_compute', key: 'yugioh', snapshot: { game: 'yugioh' } }),
+}, async () => (await import('../runtime/lib/legality/task/definition')).yugiohLegalityTaskDefinition);
+
 registerSimpleTask({
   taskType:            'yugioh_announcement_publish',
   label:               '游戏王公告发布',

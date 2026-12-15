@@ -14,6 +14,11 @@ import {
   LegalityClassificationPool,
   LegalityClassificationPoolMember,
 } from '@tcg-cards/db/schema/local/hearthstone';
+import {
+  Card as YugiohCard,
+  CardLocalization as YugiohCardLocalization,
+  Format as YugiohFormat,
+} from '@tcg-cards/db/schema/local/yugioh';
 import type { Game, PrintRule } from '@tcg-cards/model/legality/config';
 import type { ComparisonFormat, PoolAnnouncementSources, PoolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import type { MissingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
@@ -52,6 +57,7 @@ import { oldSchoolComparisonStatus } from './old-school-comparison';
 import { loadHearthstoneClientMarkers, loadHearthstonePoolFacts } from './hearthstone-pool-facts';
 
 import { appendHearthstoneComparison, emptyHearthstoneComparison, hearthstoneClientPool, hearthstoneComparisonBuilds, readPoolComparisonExceptions } from './hearthstone-comparison';
+import { yugiohFormatFacts } from './yugioh-facts';
 
 const CARD_BATCH_SIZE = 200;
 const WRITE_BATCH_SIZE = 800;
@@ -224,6 +230,14 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
       banlist:  MagicFormat.banlist,
     }).from(MagicFormat).where(inArray(MagicFormat.formatId, selectedFormats));
     formatFacts = magicFormatFacts(rows);
+  } else if (game === 'yugioh') {
+    trackQuery(run);
+    const rows = await database.select({
+      formatId: YugiohFormat.formatId,
+      sets:     YugiohFormat.sets,
+      banlist:  YugiohFormat.banlist,
+    }).from(YugiohFormat).where(inArray(YugiohFormat.formatId, selectedFormats));
+    formatFacts = yugiohFormatFacts(rows);
   } else {
     trackQuery(run);
     run.hearthstoneCoreVersions = await loadHearthstoneCoreVersions(database);
@@ -284,6 +298,9 @@ export async function prepareLegalityRun(game: Game): Promise<LegalityRun> {
   if (game === 'magic') {
     const [row] = await database.select({ total: count() }).from(MagicCard).where(isNull(MagicCard.deletedAt));
     run.totalCards = Number(row?.total ?? 0);
+  } else if (game === 'yugioh') {
+    const [row] = await database.select({ total: count() }).from(YugiohCard).where(isNull(YugiohCard.deletedAt));
+    run.totalCards = Number(row?.total ?? 0);
   } else {
     const [row] = await database.select({ total: count() }).from(HearthstoneBaseCard).where(isNull(HearthstoneBaseCard.deletedAt));
     run.totalCards = Number(row?.total ?? 0);
@@ -310,7 +327,9 @@ export async function processLegalityPage(run: LegalityRun, cursor: LegalityCurs
   const database = getLocalDb();
   const cards = run.game === 'magic'
     ? await readMagicPage(database, run, cursor)
-    : await readHearthstonePage(database, run, cursor);
+    : run.game === 'yugioh'
+      ? await readYugiohPage(database, run, cursor)
+      : await readHearthstonePage(database, run, cursor);
 
   if (cards.length === 0) {
     return { calculation: emptyCalculation(), cursor, done: true, changed: { cards: 0, prints: 0 } };
@@ -319,10 +338,14 @@ export async function processLegalityPage(run: LegalityRun, cursor: LegalityCurs
   const calculation = run.calculator(cards);
   if (run.game === 'hearthstone') {
     await resolveHearthstoneReportNames(database, run, calculation);
+  } else if (run.game === 'yugioh') {
+    await resolveYugiohReportNames(database, run, calculation);
   }
   const changed = run.game === 'magic'
     ? await writeMagicChanges(database, run, calculation)
-    : await writeHearthstoneChanges(database, run, calculation);
+    : run.game === 'yugioh'
+      ? await writeYugiohChanges(database, run, calculation)
+      : await writeHearthstoneChanges(database, run, calculation);
   const last = cards.at(-1)!;
   const nextCursor = { cardId: last.cardId, version: last.version };
 
@@ -653,6 +676,64 @@ async function readHearthstonePage(database: LocalDb, run: LegalityRun, cursor: 
   });
 }
 
+/** Reads one stable, ordered page of Yu-Gi-Oh! cards and current facts. */
+async function readYugiohPage(database: LocalDb, run: LegalityRun, cursor: LegalityCursor): Promise<BatchCard[]> {
+  const cursorFilter = cursor == null ? undefined : sql`${YugiohCard.id} > ${cursor.cardId}`;
+  const where = cursorFilter == null
+    ? isNull(YugiohCard.deletedAt)
+    : and(isNull(YugiohCard.deletedAt), cursorFilter);
+  trackQuery(run);
+  const cards = await database.select({
+    id:         YugiohCard.id,
+    legalities: YugiohCard.legalities,
+  }).from(YugiohCard)
+    .where(where)
+    .orderBy(asc(YugiohCard.id))
+    .limit(CARD_BATCH_SIZE);
+
+  return cards.map(card => ({
+    cardId:     card.id,
+    version:    '',
+    name:       card.id,
+    legalities: card.legalities,
+    facts:      { id: card.id },
+    prints:     [],
+  }));
+}
+
+/** Resolves localized names for Yu-Gi-Oh! cards that appear in fallback warnings. */
+async function resolveYugiohReportNames(database: LocalDb, run: LegalityRun, calculation: BatchCalculation) {
+  const entries = calculation.fallbackWarnings;
+  if (entries.length === 0) {
+    return;
+  }
+
+  const cardIds = [...new Set(entries.map(entry => entry.cardId))];
+  trackQuery(run);
+  const names = await database.select({
+    cardId: YugiohCardLocalization.cardId,
+    locale: YugiohCardLocalization.locale,
+    name:   YugiohCardLocalization.name,
+  }).from(YugiohCardLocalization)
+    .where(and(inArray(YugiohCardLocalization.cardId, cardIds), isNull(YugiohCardLocalization.deletedAt)));
+
+  const localeRank: Record<string, number> = { zhs: 0, ja: 1, en: 2 };
+  const namesByCard = new Map<string, { rank: number, name: string }>();
+  for (const item of names) {
+    if (item.name == null || item.name.trim() === '') {
+      continue;
+    }
+    const rank = localeRank[item.locale] ?? 3;
+    const current = namesByCard.get(item.cardId);
+    if (current == null || rank < current.rank) {
+      namesByCard.set(item.cardId, { rank, name: item.name });
+    }
+  }
+  for (const entry of entries) {
+    entry.cardName = namesByCard.get(entry.cardId)?.name ?? entry.cardId;
+  }
+}
+
 /** Resolves names only for cards that appear in warnings or direct pool differences. */
 async function resolveHearthstoneReportNames(database: LocalDb, run: LegalityRun, calculation: BatchCalculation) {
   const entries = [
@@ -774,6 +855,29 @@ async function writeHearthstoneChanges(database: LocalDb, run: LegalityRun, calc
         AND card.deleted_at IS NULL
         AND card.legalities IS DISTINCT FROM changes.legalities
       RETURNING card.card_id AS "cardId"
+    `);
+    cards += rows.length;
+  }
+  return { cards, prints: 0 };
+}
+
+/** Writes changed Yu-Gi-Oh! card states with one query per bounded group. */
+async function writeYugiohChanges(database: LocalDb, run: LegalityRun, calculation: BatchCalculation) {
+  let cards = 0;
+  for (const batch of chunks(calculation.cardChanges, WRITE_BATCH_SIZE)) {
+    const values = sql.join(batch.map(change => sql`(
+      ${change.cardId}::text,
+      ${JSON.stringify(change.legalities)}::jsonb
+    )`), sql`, `);
+    trackQuery(run);
+    const rows = await database.execute<{ cardId: string }>(sql`
+      UPDATE ${YugiohCard} AS card
+      SET legalities = changes.legalities, updated_at = NOW()
+      FROM (VALUES ${values}) AS changes(card_id, legalities)
+      WHERE card.id = changes.card_id
+        AND card.deleted_at IS NULL
+        AND card.legalities IS DISTINCT FROM changes.legalities
+      RETURNING card.id AS "cardId"
     `);
     cards += rows.length;
   }

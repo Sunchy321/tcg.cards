@@ -1,0 +1,60 @@
+import { expect, test } from 'bun:test';
+
+import { buildCardPublishPlan, buildRemoteCardValues, hashCardRow, type PublishCardRow } from './cards-publish';
+
+/** Builds a complete card bundle so hashing covers every published field. */
+function makeCard(legalities: string | Record<string, string>): PublishCardRow {
+  return {
+    card: {
+      id:                      '1',
+      cid:                     null,
+      password:                null,
+      ambit:                   'full',
+      ot:                      null,
+      setcode:                 null,
+      type:                    null,
+      attack:                  null,
+      defense:                 null,
+      level:                   null,
+      race:                    null,
+      attribute:               null,
+      legalities,
+      primaryImageR2Bucket:    null,
+      primaryImageR2Key:       null,
+      primaryImageContentType: null,
+      primaryImageByteSize:    null,
+      primaryImageWidth:       null,
+      primaryImageHeight:      null,
+      primaryImageSha256:      null,
+      primaryImageDeletedAt:   null,
+      createdAt:               new Date(0),
+      updatedAt:               new Date(0),
+      deletedAt:               null,
+    },
+    localizations: [],
+    nameVariants:  [],
+  };
+}
+
+test('includes legalities in the card publish hash and remote values', () => {
+  const legal = makeCard({ goat: 'legal', ocg: 'limited' });
+  const banned = makeCard({ goat: 'legal', ocg: 'banned' });
+
+  expect(hashCardRow(legal)).not.toBe(hashCardRow(banned));
+  expect(buildRemoteCardValues(legal).legalities).toEqual({ goat: 'legal', ocg: 'limited' });
+});
+
+test('marks a card as updated when only its legalities change', () => {
+  const initial = makeCard({ goat: 'legal', ocg: 'legal' });
+  const changed = makeCard({ goat: 'legal', ocg: 'banned' });
+  const plan = buildCardPublishPlan([changed], new Map([[initial.card.id, hashCardRow(initial)]]));
+
+  expect(plan.counts).toEqual({
+    totalRowCount:     1,
+    changedRowCount:   1,
+    insertedRowCount:  0,
+    updatedRowCount:   1,
+    unchangedRowCount: 0,
+  });
+  expect(plan.rows[0]?.action).toBe('update');
+});

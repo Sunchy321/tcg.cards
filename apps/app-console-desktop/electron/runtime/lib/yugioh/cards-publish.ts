@@ -377,6 +377,7 @@ const remoteConflictValues = {
   level:                   sql`excluded.level`,
   race:                    sql`excluded.race`,
   attribute:               sql`excluded.attribute`,
+  legalities:              sql`excluded.legalities`,
   primaryImageR2Bucket:    sql`excluded.primary_image_r2_bucket`,
   primaryImageR2Key:       sql`excluded.primary_image_r2_key`,
   primaryImageContentType: sql`excluded.primary_image_content_type`,
