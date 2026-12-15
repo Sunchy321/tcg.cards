@@ -83,9 +83,10 @@ export default {
   cardArtistCredit: '画师 · {name}',
 
   statusGuide: {
-    title:      '状态图标说明',
-    scoreValue: '{score} 分',
-    groups:     {
+    title:         '状态图标说明',
+    scoreValue:    '{score} 分',
+    facetsTrigger: '查看{name}的分类',
+    groups:        {
       legality:    '合法性',
       cardUpdates: '卡牌更新',
       other:       '其他',

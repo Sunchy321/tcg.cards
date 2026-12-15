@@ -4,9 +4,16 @@ const sourceOrder = [null, 'ante', 'legendary', 'conspiracy', 'unfinity', 'offen
 
 export const compareBanlistStatuses = byPriority(banlistStatusOrder);
 
-const compareFacets = byPriority([
-  '', 'disruption', 'tutor', 'resource-advantage', 'permanent-fast-mana', 'combo-piece',
-]);
+/** Game Changer facets in their fixed display order. */
+export const gameChangerFacets = [
+  'disruption',
+  'tutor',
+  'resource-advantage',
+  'permanent-fast-mana',
+  'combo-piece',
+] as const;
+
+const compareFacets = byPriority(['', ...gameChangerFacets]);
 
 /** Sort keys shared by the format snapshot and timeline. */
 interface BanlistCard {

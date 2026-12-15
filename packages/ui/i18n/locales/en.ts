@@ -83,9 +83,10 @@ export default {
   cardArtistCredit: 'Artist · {name}',
 
   statusGuide: {
-    title:      'Status Icon Guide',
-    scoreValue: 'Score: {score}',
-    groups:     {
+    title:         'Status Icon Guide',
+    scoreValue:    'Score: {score}',
+    facetsTrigger: 'View {name} categories',
+    groups:        {
       legality:    'Legality',
       cardUpdates: 'Card Updates',
       other:       'Other',
