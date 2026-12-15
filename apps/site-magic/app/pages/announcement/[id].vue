@@ -304,7 +304,7 @@ function rowsForItem(item: AnnouncementItemView, format: string | null): Display
 /** Collapses card groups using the format banlist's status priority and list-modal interaction. */
 function collapseGroups(rows: DisplayRow[]): DisplayRow[] {
   const statusOrder = [
-    'banned', 'banned_in_bo1', 'banned_as_commander', 'banned_as_companion',
+    'banned', 'banned-in-bo1', 'banned-as-commander', 'banned-as-companion',
     'restricted', 'suspended', 'score',
   ];
   const groups = new Map<string, DisplayRow>();

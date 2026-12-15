@@ -4,7 +4,7 @@ import { isGenesys, restrictionLabels, zeroPointCard, type RestrictionChange } f
 export const restrictionIcons = {
   banned: 'banned',
   limited: 'restricted',
-  semi_limited: 'semi-restricted',
+  'semi-limited': 'semi-restricted',
   legal: 'legal',
   score: 'score',
 };
@@ -57,7 +57,7 @@ export function banlistAt<T extends RestrictionChange>(changes: readonly T[], da
   return [...active.values()];
 }
 
-const statusOrder = { banned: 0, limited: 1, semi_limited: 2, score: 3, legal: 4 };
+const statusOrder = { banned: 0, limited: 1, 'semi-limited': 2, score: 3, legal: 4 };
 
 /** Fields common to fixed lists and snapshots reconstructed from announcements. */
 type SortableEntry = Pick<RestrictionChange, 'status' | 'score' | 'effectiveDate' | 'cardId'>;
@@ -77,7 +77,7 @@ export function sortBanlist<T extends readonly SortableEntry[]>(entries: T, orde
 
 /** Tracks the end-of-day totals without retaining a full card list per date. */
 export function timeline<T extends RestrictionChange>(changes: readonly T[]) {
-  const counts = { banned: 0, limited: 0, semi_limited: 0, score: 0 };
+  const counts = { banned: 0, limited: 0, 'semi-limited': 0, score: 0 };
   const days = Map.groupBy(changes, change => change.effectiveDate);
 
   return Array.from(days, ([date, entries], index) => {
@@ -110,5 +110,5 @@ function severity(status: RestrictionChange['status'], score = 0) {
     return score;
   }
 
-  return { legal: 0, semi_limited: 1, limited: 2, banned: Infinity }[status];
+  return { legal: 0, 'semi-limited': 1, limited: 2, banned: Infinity }[status];
 }

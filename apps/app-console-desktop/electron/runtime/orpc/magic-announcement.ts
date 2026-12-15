@@ -421,8 +421,8 @@ const comparisonDifference = z.object({
   cardId:         z.string(),
   group:          z.string().nullable(),
   name:           z.string(),
-  officialKind:   z.enum(['banned', 'banned_in_bo1', 'restricted', 'suspended', 'banned_as_commander', 'banned_as_companion', 'banned_in_deck', 'banned_as_leader', 'points']).nullable(),
-  localStatus:    z.enum(['banned_as_commander', 'banned_as_companion', 'banned_in_bo1', 'banned', 'game_changer', 'legal', 'restricted', 'suspended', 'unavailable', 'score']).nullable(),
+  officialKind:   z.enum(['banned', 'banned-in-bo1', 'restricted', 'suspended', 'banned-as-commander', 'banned-as-companion', 'banned-in-deck', 'banned-as-leader', 'points']).nullable(),
+  localStatus:    z.enum(['banned-as-commander', 'banned-as-companion', 'banned-in-bo1', 'banned', 'game-changer', 'legal', 'restricted', 'suspended', 'unavailable', 'score']).nullable(),
   officialPoints: z.number().nullable(),
   localPoints:    z.number().nullable(),
 });
@@ -483,7 +483,7 @@ const compareOfficial = os
     }).array(),
     unmatched: z.object({
       name:       z.string(),
-      kind:       z.enum(['banned', 'banned_in_bo1', 'restricted', 'suspended', 'banned_as_commander', 'banned_as_companion', 'banned_in_deck', 'banned_as_leader', 'points']),
+      kind:       z.enum(['banned', 'banned-in-bo1', 'restricted', 'suspended', 'banned-as-commander', 'banned-as-companion', 'banned-in-deck', 'banned-as-leader', 'points']),
       points:     z.number().nullable(),
       candidates: z.string().array(),
       reason:     z.enum(['not_found', 'ambiguous']),

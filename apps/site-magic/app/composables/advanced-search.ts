@@ -1,3 +1,4 @@
+import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import Parser from '#search/parser';
 import { simplify } from '#search/parser/simplify';
 import type { Expression } from '#search/parser';
@@ -386,7 +387,7 @@ function applySimpleExpr(expr: Extract<Expression, { type: 'simple' }>, state: A
     if (args.includes('=')) {
       const [fmt, status] = args.split('=', 2);
       state.format.format = fmt ?? '';
-      state.format.status = status ?? '';
+      state.format.status = canonicalGameStatus(status ?? '');
     } else {
       state.format.format = args;
       state.format.status = '';

@@ -45,7 +45,7 @@
 这里的“终态”有两层，不能混为一张简单禁牌名单：
 
 1. `magic_data.scryfall_cards.legalities` / `magic.cards.legalities` 是逐卡、逐赛制的合法性快照；Scryfall 状态只有 `legal`、`not_legal`、`restricted`、`banned`。它没有日期，也没有事件顺序。
-2. `magic.formats.banlist` 是游戏格式记录中的名单状态，能记录 `banned`、`banned_as_commander`、`banned_as_companion`、`restricted` 等细类。当前数据库中上述六个新赛制以及 Conquest 的 `banlist` 数组均为 **0 条**。所以目前没有可称为“游戏当前禁牌终态”的这七个名单；卡牌 legalities 不能冒充已经写入的格式名单。
+2. `magic.formats.banlist` 是游戏格式记录中的名单状态，能记录 `banned`、`banned-as-commander`、`banned-as-companion`、`restricted` 等细类。当前数据库中上述六个新赛制以及 Conquest 的 `banlist` 数组均为 **0 条**。所以目前没有可称为“游戏当前禁牌终态”的这七个名单；卡牌 legalities 不能冒充已经写入的格式名单。
 
 状态名也要按赛制语义解释：例如 TLR 的 `restricted` 对应官方“仅禁作指挥官”，而 Old School 的 `restricted` 表示限一张。Scryfall 上同一个状态值并不保证跨赛制含义相同。Competitive Brawl 的 2026-10 更新还说明，单看 Scryfall 卡牌状态可能把“在 99 合法、仅不能作指挥官”与整牌合法混为一类；需要公告类别和格式规则补足。
 

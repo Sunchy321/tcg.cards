@@ -14,7 +14,7 @@ items:
   - cardId: 1234
     status: limited
   - cardId: 5678
-    status: semi_limited
+    status: semi-limited
     effectiveDate: 2026-05-01
 `, ocgForm);
     if (!parsed.ok) {

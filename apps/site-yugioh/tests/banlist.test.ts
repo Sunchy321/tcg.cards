@@ -17,8 +17,8 @@ test('a published notice affects the list only as each batch takes effect', () =
 test('timeline counts reflect the final state of each batch including releases', () => {
   const days = timeline(changes);
   expect(days.map(day => day.counts)).toEqual([
-    { banned: 0, limited: 1, semi_limited: 0, score: 0 },
-    { banned: 1, limited: 0, semi_limited: 0, score: 0 },
+    { banned: 0, limited: 1, 'semi-limited': 0, score: 0 },
+    { banned: 1, limited: 0, 'semi-limited': 0, score: 0 },
   ]);
   expect(days[1]?.changes).toEqual(changes.slice(1));
 });
@@ -61,7 +61,7 @@ test('a Trinity card switching categories contributes to just one daily total', 
 test('default order groups restrictions and compares card IDs numerically', () => {
   const rows = [
     { ...changes[0], cardId: '10' },
-    { ...changes[0], cardId: '3', status: 'semi_limited' },
+    { ...changes[0], cardId: '3', status: 'semi-limited' },
     { ...changes[0], cardId: '2' },
     { ...changes[1], cardId: '20' },
   ] as const;

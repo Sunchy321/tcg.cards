@@ -558,18 +558,18 @@ export default {
   },
 
   legality: {
-    $self: '可用性',
+    '$self': '可用性',
 
-    legal:               '可用',
-    banned:              '禁止',
-    banned_in_bo1:       '在BO1中禁止',
-    suspended:           '暂缓',
-    restricted:          '限制',
-    unavailable:         '不可用',
-    banned_as_commander: '禁止用作指挥官',
-    banned_as_companion: '禁止用作行侣',
-    game_changer:        '主宰牌',
-    score:               '{n}分',
+    'legal':               '可用',
+    'banned':              '禁止',
+    'banned-in-bo1':       '在BO1中禁止',
+    'suspended':           '暂缓',
+    'restricted':          '限制',
+    'unavailable':         '不可用',
+    'banned-as-commander': '禁止用作指挥官',
+    'banned-as-companion': '禁止用作行侣',
+    'game-changer':        '主宰牌',
+    'score':               '{n}分',
   },
 
   tag: {

@@ -147,12 +147,12 @@ const points = computed(() => isGenesys(format.value));
 const labels = { ...restrictionLabels, score: '有积分的卡牌' };
 const statuses = computed(() => trinity.value
   ? ['banned', 'score'] as const
-  : points.value ? ['score'] as const : ['banned', 'limited', 'semi_limited'] as const);
+  : points.value ? ['score'] as const : ['banned', 'limited', 'semi-limited'] as const);
 const colors = {
   score: statusInk('blue'),
   banned: statusInk('red'),
   limited: statusInk('orange'),
-  semi_limited: statusInk('yellow'),
+  'semi-limited': statusInk('yellow'),
 };
 
 const series = computed(() => statuses.value.map(id => ({ id, label: labels[id], color: colors[id] })));

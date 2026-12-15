@@ -1,3 +1,4 @@
+import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { compileRegexCondition, nonAscii, regexCommands } from '#search/server/regex';
 import {
   and,
@@ -571,7 +572,7 @@ function compileFormat(command: ResolvedCommand, db: MagicSearchDrizzle): SQL {
       : positive;
   }
 
-  const positive = exists(matching(`${prefix}${status}`));
+  const positive = exists(matching(`${prefix}${canonicalGameStatus(status)}`));
   return command.qualifier.includes('!')
     ? and(exists(anyStatus), not(positive))!
     : positive;

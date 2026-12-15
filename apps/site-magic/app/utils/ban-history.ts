@@ -1,7 +1,7 @@
 import type { Legality } from '@tcg-cards/model/magic/schema/announcement';
 
 export const banlistStatusOrder: Legality[] = [
-  'banned', 'banned_in_bo1', 'banned_as_commander', 'banned_as_companion',
+  'banned', 'banned-in-bo1', 'banned-as-commander', 'banned-as-companion',
   'restricted', 'suspended', 'score',
 ];
 

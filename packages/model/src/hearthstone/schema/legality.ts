@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 export const legality = z.enum([
-  'banned_in_card_pool',
-  'banned_in_deck',
+  'banned-in-card-pool',
+  'banned-in-deck',
   'banned',
   'legal',
   'minor',

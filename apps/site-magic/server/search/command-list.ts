@@ -1,3 +1,4 @@
+import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { cs as create } from '#search/server/command';
 
 import * as builtin from '#search/server/command/builtin';
@@ -604,7 +605,8 @@ export const format = cs
     END`;
 
     if (value.includes('=')) {
-      const [format, status] = value.split('=');
+      const [format, rawStatus] = value.split('=');
+      const status = canonicalGameStatus(rawStatus ?? '');
 
       if (!qualifier.includes('!')) {
         return eq(stored(format!), status);

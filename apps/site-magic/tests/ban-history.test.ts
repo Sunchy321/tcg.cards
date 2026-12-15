@@ -13,7 +13,7 @@ test('simultaneous bans and releases show both directions at the requested cutof
 });
 
 test('incomparable restrictions count both ways while point and copy changes have a direction', () => {
-  const rows = banHistory(['restricted', 'banned', 'banned_as_commander', 'banned_as_companion', 'score', 'score', 'unavailable'].map((status, i) => ({
+  const rows = banHistory(['restricted', 'banned', 'banned-as-commander', 'banned-as-companion', 'score', 'score', 'unavailable'].map((status, i) => ({
     date:   '2026-01-0' + (i + 1),
     type:   'card_change',
     cardId: 'a',

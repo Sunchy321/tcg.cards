@@ -336,16 +336,16 @@ function formatTime(value: string): string {
 /** Returns a product-facing label for a restriction category or local status. */
 function kindLabel(value: string | null): string {
   const labels: Record<string, string> = {
-    banned:              '禁用',
-    banned_in_bo1:       'BO1 禁用',
-    restricted:          '限制',
-    suspended:           '暂停',
-    banned_as_commander: '禁作指挥官',
-    banned_as_companion: '禁作行侣',
-    banned_in_deck:      '禁入套牌',
-    banned_as_leader:    '禁作领队',
-    points:              '积分',
-    score:               '积分',
+    'banned':              '禁用',
+    'banned-in-bo1':       'BO1 禁用',
+    'restricted':          '限制',
+    'suspended':           '暂停',
+    'banned-as-commander': '禁作指挥官',
+    'banned-as-companion': '禁作行侣',
+    'banned-in-deck':      '禁入套牌',
+    'banned-as-leader':    '禁作领队',
+    'points':              '积分',
+    'score':               '积分',
   };
   return value == null ? '无' : labels[value] ?? '其他';
 }

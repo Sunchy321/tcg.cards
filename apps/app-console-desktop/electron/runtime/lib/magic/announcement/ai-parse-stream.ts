@@ -87,8 +87,8 @@ nextDate is a future scheduled review date, never the publication or effective d
 Each item has type, status, effectiveDate, format, cardName, relatedNames (array), setId, ruleId, score.
 Use separate entries for each affected format, action, card and effective date.
 Types and allowed statuses:
-- card_change: banned_as_commander, banned_as_companion, banned_in_bo1, banned, game_changer, legal, restricted, suspended, unavailable, score.
-- card_update: buff, nerf, tweak, revert, rework, text_fix, text_adjust, bugged, bugfix.
+- card_change: banned-as-commander, banned-as-companion, banned-in-bo1, banned, game-changer, legal, restricted, suspended, unavailable, score.
+- card_update: buff, nerf, tweak, revert, rework, text-fix, text-adjust, bugged, bugfix.
 - set_change: the card_change statuses plus extend.
 - rule_change, format_birth, format_death, card_split, card_merge: status must be null.
 Unbanning or removal from a restriction means legal. Removal from Game Changers means legal.

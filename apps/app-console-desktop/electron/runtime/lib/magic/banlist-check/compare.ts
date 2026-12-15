@@ -107,7 +107,7 @@ export function compareBanlists(
   }
 
   const comparableLocalEntries = localFormat.banlist.filter(entry => [
-    'banned', 'banned_in_bo1', 'restricted', 'suspended', 'banned_as_commander', 'banned_as_companion', 'score',
+    'banned', 'banned-in-bo1', 'restricted', 'suspended', 'banned-as-commander', 'banned-as-companion', 'score',
   ].includes(entry.status));
   const localEntries = new Map(comparableLocalEntries.map(entry => [entry.cardId, entry]));
   const matchedOfficial = new Map<string, OfficialCardEntry>();
@@ -283,13 +283,13 @@ function withinOneEdit(left: string, right: string): boolean {
 function statusForKind(kind: RestrictionKind): Legality | null {
   switch (kind) {
   case 'banned': return 'banned';
-  case 'banned_in_bo1': return 'banned_in_bo1';
+  case 'banned-in-bo1': return 'banned-in-bo1';
   case 'restricted': return 'restricted';
   case 'suspended': return 'suspended';
-  case 'banned_as_commander': return 'banned_as_commander';
-  case 'banned_as_companion': return 'banned_as_companion';
-  case 'banned_in_deck': return 'banned';
-  case 'banned_as_leader': return null;
+  case 'banned-as-commander': return 'banned-as-commander';
+  case 'banned-as-companion': return 'banned-as-companion';
+  case 'banned-in-deck': return 'banned';
+  case 'banned-as-leader': return null;
   case 'points': return null;
   }
 }

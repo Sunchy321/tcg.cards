@@ -1,13 +1,13 @@
 /** Display sort order of banlist statuses (ported from the legacy static data). */
 export const banlistStatusOrder = [
   'banned',
-  'banned_in_bo1',
+  'banned-in-bo1',
   'suspended',
-  'banned_as_commander',
-  'banned_as_companion',
+  'banned-as-commander',
+  'banned-as-companion',
   'restricted',
   'score',
-  'game_changer',
+  'game-changer',
   'legal',
   'unavailable',
 ] as const;

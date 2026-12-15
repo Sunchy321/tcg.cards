@@ -1,3 +1,4 @@
+import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { isGenesys, noticeFormat, noticeSource, validRestriction, zeroPointCard } from '@tcg-cards/model/yugioh/schema/announcement';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
@@ -230,9 +231,10 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
     }
     data.items.forEach((raw: any, index: number) => {
       const type = String(raw?.type ?? (fields.ocg ? 'card_change' : ''));
+      const inputStatus = typeof raw?.status === 'string' ? canonicalGameStatus(raw.status) : raw?.status;
       if (fields.ocg) {
         const wrongFormat = raw?.format != null && raw.format !== format;
-        const status = raw?.status ?? (raw?.score != null ? 'score' : undefined);
+        const status = inputStatus ?? (raw?.score != null ? 'score' : undefined);
         const invalidValue = !validRestriction(format, status, raw?.score);
         if (type !== 'card_change' || wrongFormat || invalidValue) {
           errors.push('第 ' + (index + 1) + ' 条：请核对赛制、禁限状态或积分');
@@ -244,7 +246,7 @@ export function yamlToAnnouncement(text: string, config: AnnouncementFormConfig)
         return;
       }
       const zero = fields.ocg && zeroPointCard(format, raw?.status);
-      const status = points ? '' : fields.ocg && (zero || raw?.score != null) ? 'score' : String(raw?.status ?? '');
+      const status = points ? '' : fields.ocg && (zero || raw?.score != null) ? 'score' : String(inputStatus ?? '');
       const declared = config.statusByType[type]!;
       if (status !== '' && !declared.statuses.includes(status)) {
         errors.push(`第 ${index + 1} 条：状态无效（${status}）`);

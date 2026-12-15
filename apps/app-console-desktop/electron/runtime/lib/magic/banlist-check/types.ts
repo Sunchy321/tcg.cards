@@ -1,5 +1,5 @@
 /** A restriction category published by a format's governing source. */
-export type RestrictionKind = 'banned' | 'banned_in_bo1' | 'restricted' | 'suspended' | 'banned_as_commander' | 'banned_as_companion' | 'banned_in_deck' | 'banned_as_leader' | 'points';
+export type RestrictionKind = 'banned' | 'banned-in-bo1' | 'restricted' | 'suspended' | 'banned-as-commander' | 'banned-as-companion' | 'banned-in-deck' | 'banned-as-leader' | 'points';
 
 /** One explicit card entry read from an official format source. */
 export interface OfficialCardEntry {

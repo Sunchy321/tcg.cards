@@ -1,3 +1,4 @@
+import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve, join } from 'node:path';
@@ -379,7 +380,7 @@ function buildMigration(sourceRoot: string, input: {
     const patterns = compilePatterns(yaml.patterns, source);
     const statusByFormat = formatIdsByStatus(asArray(yaml.status), source);
     for (const group of formatStatusGroups(statusByFormat)) {
-      pushRule(`legacy:${fileName}:status:${String(group.value)}`, group.formats, String(group.value), patterns);
+      pushRule(`legacy:${fileName}:status:${String(group.value)}`, group.formats, canonicalGameStatus(String(group.value)), patterns);
     }
     if (yaml.exclusive) {
       const explicitFormats = [...statusByFormat.keys()].filter(formatId => formatId !== '*' && input.formatIds.includes(formatId));
@@ -533,7 +534,7 @@ function buildMigration(sourceRoot: string, input: {
       compare('card.frontTypeSub', 'contains', 'background'),
     ),
   );
-  addComparison('legacy-comparison:commander-game-changer', 'game_changer', 'legal', ['commander']);
+  addComparison('legacy-comparison:commander-game-changer', 'game-changer', 'legal', ['commander']);
   addComparison('legacy-comparison:pauper-commander-uncommon', 'legal', 'unavailable', ['pauper-commander'], pauperCommanderLegacyCondition);
 
   for (const fileName of mismatchFileNames) {
@@ -545,8 +546,9 @@ function buildMigration(sourceRoot: string, input: {
     const statusByFormat = formatIdsByStatus(asArray(yaml.status), source);
     const statusGroups = new Map<string, { pair: [string, string], formats: string[] }>();
     for (const formatId of input.formatIds) {
-      const pair = statusByFormat.has(formatId) ? statusByFormat.get(formatId) : statusByFormat.get('*');
-      if (!pair) continue;
+      const inputPair = statusByFormat.has(formatId) ? statusByFormat.get(formatId) : statusByFormat.get('*');
+      if (!inputPair) continue;
+      const pair: [string, string] = [canonicalGameStatus(inputPair[0]), inputPair[1]];
       validateStatus(pair[0], source);
       const key = canonicalJson(pair);
       const group = statusGroups.get(key) ?? { pair, formats: [] };

@@ -106,7 +106,7 @@ export function appendHearthstoneComparison(target: PoolComparisonReport, page: 
 }
 
 /** Statuses that intentionally differ from "the client lists this card in the pool". */
-const restrictedStatuses = new Set(['banned', 'banned_in_card_pool', 'banned_in_deck', 'minor', 'cosmetic', 'score']);
+const restrictedStatuses = new Set(['banned', 'banned-in-card-pool', 'banned-in-deck', 'minor', 'cosmetic', 'score']);
 
 /** Reads the replayed status, its source, and whether the card's mechanic is currently enabled. */
 export type PoolDiffResolution = {

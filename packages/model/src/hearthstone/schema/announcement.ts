@@ -24,13 +24,13 @@ export const changeStatus = z.enum([
   'tweak',
   'revert',
   'rework',
-  'text_fix',
-  'text_adjust',
+  'text-fix',
+  'text-adjust',
   'bugged',
   'bugfix',
   // card_change / set_change / rule_change (legality)
-  'banned_in_card_pool',
-  'banned_in_deck',
+  'banned-in-card-pool',
+  'banned-in-deck',
   'banned',
   'legal',
   'minor',
@@ -61,7 +61,7 @@ export const battlegroundsMechanics = [
 /** Allowed statuses and the fallback status per change type (see game-change). */
 export const changeStatusByType: ChangeStatusByTypeMap<GameChangeType, ChangeStatus> = {
   card_update: {
-    statuses: ['unknown', 'buff', 'nerf', 'tweak', 'revert', 'rework', 'text_fix', 'text_adjust', 'bugged', 'bugfix'],
+    statuses: ['unknown', 'buff', 'nerf', 'tweak', 'revert', 'rework', 'text-fix', 'text-adjust', 'bugged', 'bugfix'],
     default:  'buff',
   },
   card_change: {

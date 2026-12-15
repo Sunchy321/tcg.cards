@@ -126,7 +126,7 @@ test('Brawl formats and Gladiator inherit Historic sets and keep their own bans'
       announcement(cardChange({ type: 'set_change', format: '#arena', cardId: null, setId: 'new', status: 'legal' })),
       announcement(cardChange({ format: 'historic' })),
       announcement(cardChange({ format: 'brawl', cardId: 'card-b' })),
-      announcement(cardChange({ format: 'competitive-brawl', cardId: 'card-c', status: 'banned_as_commander' })),
+      announcement(cardChange({ format: 'competitive-brawl', cardId: 'card-c', status: 'banned-as-commander' })),
       announcement(cardChange({ format: 'gladiator', cardId: 'card-d' })),
     ],
   }));
@@ -135,7 +135,7 @@ test('Brawl formats and Gladiator inherit Historic sets and keep their own bans'
   expect(result.formats.map(format => [format.sets, format.banlist.map(item => [item.cardId, item.status])])).toEqual([
     [['new'], [['card-a', 'banned']]],
     [['new'], [['card-b', 'banned']]],
-    [['new'], [['card-c', 'banned_as_commander']]],
+    [['new'], [['card-c', 'banned-as-commander']]],
     [['new'], [['card-d', 'banned']]],
   ]);
   expect(result.projections.slice(0, 4).map(item => item.projection.formats)).toEqual([

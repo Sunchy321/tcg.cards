@@ -932,11 +932,11 @@ const bulkController = ref<{
 let previewVersion = 0;
 
 const labels: Record<string, string> = {
-  legal:               '可用', banned:              '禁用', unavailable:         '不可用', restricted:          '限制', suspended:           '暂停',
-  banned_as_commander: '指挥官禁用', banned_as_companion: '行侣禁用', banned_in_bo1:       '单局禁用',
-  game_changer:        '主宰牌', score:               '计分', banned_in_card_pool: '牌池禁用', banned_in_deck:      '牌组禁用', minor:               '次要',
-  derived:             '可派生',
-  cosmetic:            '仅外观',
+  'legal':               '可用', 'banned':              '禁用', 'unavailable':         '不可用', 'restricted':          '限制', 'suspended':           '暂停',
+  'banned-as-commander': '指挥官禁用', 'banned-as-companion': '行侣禁用', 'banned-in-bo1':       '单局禁用',
+  'game-changer':        '主宰牌', 'score':               '计分', 'banned-in-card-pool': '牌池禁用', 'banned-in-deck':      '牌组禁用', 'minor':               '次要',
+  'derived':             '可派生',
+  'cosmetic':            '仅外观',
 };
 
 const dirty = computed(() => JSON.stringify(form) !== saved.value);
@@ -1100,7 +1100,7 @@ function toggleConditionEditor(id: string) {
 
 /** Returns the product label for one status. */
 function statusName(status: string) {
-  if (props.game === 'hearthstone' && status === 'banned_in_deck') {
+  if (props.game === 'hearthstone' && status === 'banned-in-deck') {
     return '构筑禁用';
   }
   return labels[legalityStatus(status)] ?? status;

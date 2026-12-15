@@ -43,9 +43,9 @@ test('uses the same reachable cards in preview and batch, respecting restriction
       battlegrounds: {
         'removed':        'unavailable',
         'banned':         'banned',
-        'deck-ban':       'banned_in_deck',
-        'other-deck-ban': 'banned_in_deck',
-        'random-ban':     'banned_in_card_pool',
+        'deck-ban':       'banned-in-deck',
+        'other-deck-ban': 'banned-in-deck',
+        'random-ban':     'banned-in-card-pool',
       },
     },
   };
@@ -101,8 +101,8 @@ test('uses the same reachable cards in preview and batch, respecting restriction
   }));
   expect(outcomes.removed).toEqual({ battlegrounds: 'derived', classic: 'unavailable' });
   expect(outcomes.banned).toEqual({ battlegrounds: 'banned', classic: 'unavailable' });
-  expect(outcomes['deck-ban']).toEqual({ battlegrounds: 'banned_in_deck', classic: 'unavailable' });
-  expect(outcomes['random-ban']).toEqual({ battlegrounds: 'banned_in_card_pool', classic: 'unavailable' });
+  expect(outcomes['deck-ban']).toEqual({ battlegrounds: 'banned-in-deck', classic: 'unavailable' });
+  expect(outcomes['random-ban']).toEqual({ battlegrounds: 'banned-in-card-pool', classic: 'unavailable' });
   expect(outcomes.end).toEqual({ battlegrounds: 'derived', classic: 'unavailable' });
   expect(outcomes.isolated).toEqual({ battlegrounds: 'unavailable', classic: 'unavailable' });
   expect(outcomes.new).toBe('legal');

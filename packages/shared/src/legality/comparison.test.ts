@@ -45,7 +45,7 @@ describe('Scryfall legality comparison', () => {
   test('interprets Scryfall restricted as commander-only in Duel Commander', () => {
     const result = compareCardLegalities({
       ...baseCard,
-      computed: { duelcommander: 'banned_as_commander', vintage: 'restricted' },
+      computed: { duelcommander: 'banned-as-commander', vintage: 'restricted' },
       scryfall: { duelcommander: 'restricted', vintage: 'restricted' },
     }, [
       { formatId: 'duelcommander', formatName: 'Duel Commander' },
@@ -60,7 +60,7 @@ describe('Scryfall legality comparison', () => {
   test('interprets Scryfall restricted as commander-only in Tiny Leaders Reborn', () => {
     const result = compareCardLegalities({
       ...baseCard,
-      computed: { 'tiny-leader-reborn': 'banned_as_commander' },
+      computed: { 'tiny-leader-reborn': 'banned-as-commander' },
       scryfall: { 'tiny-leader-reborn': 'restricted' },
     }, [{ formatId: 'tiny-leader-reborn', formatName: 'Tiny Leaders Reborn' }], []);
 
@@ -72,7 +72,7 @@ describe('Scryfall legality comparison', () => {
   test('reports mismatched restrictions with their original Scryfall status', () => {
     const result = compareCardLegalities({
       ...baseCard,
-      computed: { 'duelcommander': 'restricted', 'competitive-brawl': 'banned_as_commander' },
+      computed: { 'duelcommander': 'restricted', 'competitive-brawl': 'banned-as-commander' },
       scryfall: { 'duelcommander': 'restricted', 'competitive-brawl': 'restricted' },
     }, [
       { formatId: 'duelcommander', formatName: 'Duel Commander' },
@@ -82,7 +82,7 @@ describe('Scryfall legality comparison', () => {
     expect(result.same).toBe(0);
     expect(result.unresolved.map(item => [item.formatId, item.computedStatus, item.scryfallStatus])).toEqual([
       ['duelcommander', 'restricted', 'restricted'],
-      ['competitive-brawl', 'banned_as_commander', 'restricted'],
+      ['competitive-brawl', 'banned-as-commander', 'restricted'],
     ]);
   });
 

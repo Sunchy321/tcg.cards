@@ -19,7 +19,7 @@ test('locates the effective announcements for the eleven marked heroes in local 
     { id: '29.2', date: '2024-04-11', status: 'unavailable', ids: ['BG24_HERO_100', 'BG25_HERO_105'] },
     { id: '19.2', date: '2020-12-14', status: 'unavailable', ids: ['TB_BaconShop_HERO_21'] },
     { id: '34.4.2', date: '2026-01-27', status: 'banned', ids: ['BG33_HERO_001'] },
-    { id:     '36.6.1', date:   '2026-09-22', status: 'banned_in_card_pool', ids:    [
+    { id:     '36.6.1', date:   '2026-09-22', status: 'banned-in-card-pool', ids:    [
       'BG23_HERO_306', 'BG25_HERO_103', 'BG34_HERO_000', 'BG34_HERO_004', 'TB_BaconShop_HERO_22',
       'TB_BaconShop_HERO_33', 'TB_BaconShop_HERO_93',
     ] },

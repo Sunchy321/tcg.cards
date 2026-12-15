@@ -1,12 +1,12 @@
 import { z } from 'zod';
 
 export const announcementId = z.uuid();
-export const restriction = z.enum(['banned', 'limited', 'semi_limited', 'legal']);
+export const restriction = z.enum(['banned', 'limited', 'semi-limited', 'legal']);
 export const restrictionLabels = {
-  banned:       '禁止',
-  limited:      '限制',
-  semi_limited: '准限制',
-  legal:        '解除限制',
+  'banned':       '禁止',
+  'limited':      '限制',
+  'semi-limited': '准限制',
+  'legal':        '解除限制',
 };
 
 export const communityFormat = z.enum(['trinity', 'domain', 'goat', 'edison', 'the-project']);

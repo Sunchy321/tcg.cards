@@ -239,7 +239,7 @@ After using tools as needed, output ONLY a valid JSON object (no markdown, no ex
 Each item has these fields:
 - type: one of "card_change" (legality change: ban/unban/rotation), "card_update" (stat/text change: buff/nerf/rework), "set_change" (set-level event: mini-set release), "rule_change" (rule/mechanic change), "format_birth", "format_death"
 - format: format keyword, or null for all formats. For a constructed-mode card_update, format must ALWAYS be "constructed" — never "standard" or "wild". For Battlegrounds changes (including card_update), use "battlegrounds". For other change types, use "constructed" for any change that applies to constructed play (Standard and Wild together), and use "standard"/"wild" only when the source explicitly scopes the change to that single mode. Examples: "constructed", "battlegrounds", "standard", "wild", null
-- status: one of "buff", "nerf", "tweak", "revert", "rework", "text_fix", "text_adjust", "bugged", "bugfix", "banned", "banned_in_card_pool", "banned_in_deck", "legal", "unavailable", "minor", "score", "extend", or null
+- status: one of "buff", "nerf", "tweak", "revert", "rework", "text-fix", "text-adjust", "bugged", "bugfix", "banned", "banned-in-card-pool", "banned-in-deck", "legal", "unavailable", "minor", "score", "extend", or null
 - cardId: ONLY for card_change / card_update: the changed card's ID. Must be null for all other types.
 - setId: ONLY for set_change: the set ID. Must be null for all other types.
 - ruleId: ONLY for rule_change: rule identifier (free text) encoding the rule and its state, e.g. "season:14" for a season change, "anomaly:on" / "trinket:off" for a mechanic toggle. Must be null for all other types.

@@ -43,22 +43,22 @@ export const changeStatus = z.enum([
   'tweak',
   'revert',
   'rework',
-  'text_fix',
-  'text_adjust',
+  'text-fix',
+  'text-adjust',
   'bugged',
   'bugfix',
   // card_change / set_change / rule_change (legality)
-  'banned_as_commander',
-  'banned_as_companion',
-  'banned_in_bo1',
+  'banned-as-commander',
+  'banned-as-companion',
+  'banned-in-bo1',
   'banned',
-  'game_changer',
+  'game-changer',
   'legal',
   'restricted',
   'suspended',
   'unavailable',
   'score',
-  // set_change 专用
+  // Only for set changes
   'extend',
 ]);
 
@@ -69,7 +69,7 @@ export type Legalities = Record<string, Legality>;
 /** Allowed statuses and the fallback status per change type (see game-change). */
 export const changeStatusByType: ChangeStatusByTypeMap<GameChangeType, ChangeStatus> = {
   card_update: {
-    statuses: ['buff', 'nerf', 'tweak', 'revert', 'rework', 'text_fix', 'text_adjust', 'bugged', 'bugfix'],
+    statuses: ['buff', 'nerf', 'tweak', 'revert', 'rework', 'text-fix', 'text-adjust', 'bugged', 'bugfix'],
     default:  'buff',
   },
   card_change: {

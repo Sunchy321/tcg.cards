@@ -1,3 +1,4 @@
+import { canonicalGameStatus } from '@tcg-cards/model/game-change';
 import { cc as create } from '#search/client/command/builder';
 import { defaultTranslate } from '#search/client/translate';
 
@@ -205,7 +206,8 @@ export const format = cc
     const { value, qualifier } = args;
 
     if (typeof value === 'string' && value.includes('=')) {
-      const [fmt, status] = value.split('=');
+      const [fmt, rawStatus] = value.split('=');
+      const status = canonicalGameStatus(rawStatus ?? '');
       const fmtText = i18n(`#.format.${fmt}`) ?? fmt;
       const statusText = i18n(`#.legality.${status}`) ?? status;
 

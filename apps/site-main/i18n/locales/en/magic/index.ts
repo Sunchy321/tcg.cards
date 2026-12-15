@@ -975,18 +975,18 @@ export default {
   },
 
   legality: {
-    $self: 'Legality',
+    '$self': 'Legality',
 
-    legal:               'Legal',
-    banned:              'Banned',
-    banned_in_bo1:       'Banned in BO1',
-    suspended:           'Suspended',
-    restricted:          'Restricted',
-    unavailable:         'Unavailable',
-    banned_as_commander: 'Banned as Commander',
-    banned_as_companion: 'Banned as Companion',
-    game_changer:        'Game Changer',
-    score:               'Score {n}',
+    'legal':               'Legal',
+    'banned':              'Banned',
+    'banned-in-bo1':       'Banned in BO1',
+    'suspended':           'Suspended',
+    'restricted':          'Restricted',
+    'unavailable':         'Unavailable',
+    'banned-as-commander': 'Banned as Commander',
+    'banned-as-companion': 'Banned as Companion',
+    'game-changer':        'Game Changer',
+    'score':               'Score {n}',
   },
 
   tag: {

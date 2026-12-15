@@ -93,7 +93,7 @@ export function parseListSections(html: string, source: OfficialSource, formatId
       while (container.length && !container.is('body') && !container.find('[data-banlist-grid]').length) container = container.parent();
       if (!container.length || container.is('body')) return;
       foundSection = true;
-      const kind = categoryFromHeading(title, 'banned_in_deck');
+      const kind = categoryFromHeading(title, 'banned-in-deck');
       container.find('[data-banlist-grid] [data-card-name]').each((_, card) => {
         const name = ($(card).text().trim() || $(card).attr('data-card-name') || '').replace(/\s+Nouveau$/i, '').trim();
         if (name) addEntry({ name, kind, points: null, note: null }, card);
@@ -103,8 +103,8 @@ export function parseListSections(html: string, source: OfficialSource, formatId
     $('h1,h2,h3,h4').each((_, heading) => {
       const title = $(heading).text().replace(/\s+/g, ' ').trim();
       let kind: RestrictionKind;
-      if (/banned as tiny leader/i.test(title)) kind = 'banned_as_commander';
-      else if (/banned as companion/i.test(title)) kind = 'banned_as_companion';
+      if (/banned as tiny leader/i.test(title)) kind = 'banned-as-commander';
+      else if (/banned as companion/i.test(title)) kind = 'banned-as-companion';
       else if (/banned from deck construction/i.test(title)) kind = 'banned';
       else if (/categorically excluded/i.test(title)) {
         foundSection = true;
@@ -226,8 +226,8 @@ export function parseListSections(html: string, source: OfficialSource, formatId
         if (!text) return;
         if (node.tagName === 'p') {
           if ($(node).closest('li').length) return;
-          if (/banned as (?:a )?companion/i.test(text)) kind = 'banned_as_companion';
-          else if (/banned from being played as (?:a )?commander/i.test(text)) kind = 'banned_as_commander';
+          if (/banned as (?:a )?companion/i.test(text)) kind = 'banned-as-companion';
+          else if (/banned from being played as (?:a )?commander/i.test(text)) kind = 'banned-as-commander';
           return;
         }
         // The sticker/Attraction rule is split across two list items on this page.
@@ -277,7 +277,7 @@ export function parseListSections(html: string, source: OfficialSource, formatId
   } else {
     const kindByFormat: Record<string, RestrictionKind> = {
       'historic':             'suspended', 'timeless':             'restricted',
-      'duelcommander':        'banned_in_deck', 'pauper-duelcommander': 'banned_in_deck',
+      'duelcommander':        'banned-in-deck', 'pauper-duelcommander': 'banned-in-deck',
     };
     let activeKind: RestrictionKind = kindByFormat[formatId] ?? 'banned';
     const headings = $('h1,h2,h3,h4').toArray();
@@ -395,9 +395,9 @@ function isListHeading(title: string, parser: OfficialSource['parser']): boolean
 /** Maps category words in source headings to the closest preserved list status. */
 function categoryFromHeading(title: string, fallback: RestrictionKind): RestrictionKind {
   const value = title.toLowerCase();
-  if (/companion/.test(value)) return 'banned_as_companion';
-  if (/commander only|as commander|en tant que commandant/.test(value)) return 'banned_as_commander';
-  if (/\bin (?:the )?deck\b|dans le deck/.test(value)) return 'banned_in_deck';
+  if (/companion/.test(value)) return 'banned-as-companion';
+  if (/commander only|as commander|en tant que commandant/.test(value)) return 'banned-as-commander';
+  if (/\bin (?:the )?deck\b|dans le deck/.test(value)) return 'banned-in-deck';
   // A combined page title is not the category of every list below it.
   if (/\bbanned\b/.test(value) && !/\brestricted\b/.test(value)) return 'banned';
   if (/restricted|limité/.test(value)) return 'restricted';
@@ -407,9 +407,9 @@ function categoryFromHeading(title: string, fallback: RestrictionKind): Restrict
 
 /** Preserves card-specific status notes found alongside an entry. */
 function kindFromEntry(text: string, fallback: RestrictionKind): RestrictionKind {
-  if (/\bbo[ -]?1\b|best[\s‐‑–-]*of[\s‐‑–-]*one/i.test(text)) return 'banned_in_bo1';
-  if (/only banned as a companion/i.test(text)) return 'banned_as_companion';
-  if (/only banned as (?:a )?commander/i.test(text)) return 'banned_as_commander';
+  if (/\bbo[ -]?1\b|best[\s‐‑–-]*of[\s‐‑–-]*one/i.test(text)) return 'banned-in-bo1';
+  if (/only banned as a companion/i.test(text)) return 'banned-as-companion';
+  if (/only banned as (?:a )?commander/i.test(text)) return 'banned-as-commander';
   if (/restricted/i.test(text)) return 'restricted';
   if (/suspended/i.test(text)) return 'suspended';
   return fallback;

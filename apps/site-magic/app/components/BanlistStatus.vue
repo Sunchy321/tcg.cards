@@ -24,9 +24,9 @@ const { t, te } = useI18n();
 
 // Long statuses that are shortened to "banned" in display; full text shown in tooltip
 const SHORT_LABEL: Record<string, string> = {
-  banned_in_bo1:       'banned',
-  banned_as_commander: 'banned',
-  banned_as_companion: 'banned',
+  'banned-in-bo1':       'banned',
+  'banned-as-commander': 'banned',
+  'banned-as-companion': 'banned',
 };
 
 const isScore = computed(() => /^score-\d+$/.test(props.status));

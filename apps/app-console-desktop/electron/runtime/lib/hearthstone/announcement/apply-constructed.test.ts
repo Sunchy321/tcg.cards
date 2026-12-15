@@ -14,7 +14,7 @@ describe('constructed Hearthstone announcement replay', () => {
       equivalentCardIds: new Map(versions.map(id => [id, versions])),
       announcements:     [
         { id:            'ban', date:          '2026-03-01', effectiveDate: null, items:         [
-          { order: 0, type: 'card_change', effectiveDate: null, format: 'standard', status: 'banned_in_deck', score: null, group: null, cardId: original, setId: null },
+          { order: 0, type: 'card_change', effectiveDate: null, format: 'standard', status: 'banned-in-deck', score: null, group: null, cardId: original, setId: null },
         ] },
         { id:            'lift', date:          '2026-03-08', effectiveDate: null, items:         [
           { order: 0, type: 'card_change', effectiveDate: null, format: 'standard', status: 'unavailable', score: null, group: null, cardId: core, setId: null },
@@ -23,7 +23,7 @@ describe('constructed Hearthstone announcement replay', () => {
     });
     const restricted = replay('2026-03-07');
     expect(restricted.formats[0]?.banlist.map(({ cardId, status }) => [cardId, status]))
-      .toEqual([[core, 'banned_in_deck'], [original, 'banned_in_deck']]);
+      .toEqual([[core, 'banned-in-deck'], [original, 'banned-in-deck']]);
     expect(restricted.cardSourcesByFormat.standard?.get(core)?.id).toBe('ban');
     const cleared = replay('2026-03-08');
     expect(cleared.formats[0]?.banlist).toEqual([]);

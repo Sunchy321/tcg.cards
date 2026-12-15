@@ -14,7 +14,7 @@ export type DerivationCard = {
 const startingStatuses = new Set(['legal', 'minor', 'derived']);
 
 /** Identifies restrictions that retain their displayed status along a valid path. */
-const restrictedStatuses = new Set(['banned_in_deck', 'banned_in_card_pool']);
+const restrictedStatuses = new Set(['banned-in-deck', 'banned-in-card-pool']);
 
 /** Identifies states that stop derivation at either end of a relation. */
 const blockedStatuses = new Set(['banned', 'cosmetic']);
