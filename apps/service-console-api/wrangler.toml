@@ -34,6 +34,11 @@ binding = "HEARTHSTONE_SEARCH_DB"
 database_name = "hearthstone-search"
 database_id = "f9726943-d82c-44ae-9cc5-0595f9c06015"
 
+[[d1_databases]]
+binding = "YUGIOH_SEARCH_DB"
+database_name = "yugioh-search"
+database_id = "REPLACE_WITH_YUGIOH_SEARCH_D1_DATABASE_ID"
+
 [vars]
 R2_ASSET_BUCKET = "asset"
 R2_DATA_BUCKET = "data"

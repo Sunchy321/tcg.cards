@@ -18,7 +18,7 @@ type BunSqliteDatabaseConstructor = new (
 /** Opens one exported search package through Bun's native SQLite driver. */
 export async function openSearchSnapshotReaderBunSqlite(
   path: string,
-  game: 'magic' | 'hearthstone',
+  game: 'magic' | 'hearthstone' | 'yugioh',
 ): Promise<SearchSnapshotReader> {
   // The native module only exists under Bun; the indirect specifier keeps it out of Node typechecks.
   const specifier = 'bun:sqlite';

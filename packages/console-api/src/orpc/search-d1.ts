@@ -8,23 +8,27 @@ type SearchD1Account = { id: string, role?: string | null };
 
 /** One verified release attributed to the authenticated account. */
 export type SearchD1PublicationAudit = {
-  game:        'magic' | 'hearthstone';
+  game:        'magic' | 'hearthstone' | 'yugioh';
   taskRunId:   string;
   userId:      string;
   dataVersion: string;
   releaseHash: string;
 };
 
+/** Bound D1 search databases available to the internal console service. */
+type SearchD1Env = {
+  MAGIC_SEARCH_DB:       D1Database;
+  HEARTHSTONE_SEARCH_DB: D1Database;
+  YUGIOH_SEARCH_DB:      D1Database;
+};
+
 const os = create.$context<{
   account:     SearchD1Account | null;
   recordAudit: (audit: SearchD1PublicationAudit) => Promise<void>;
-  env: {
-    MAGIC_SEARCH_DB:       D1Database;
-    HEARTHSTONE_SEARCH_DB: D1Database;
-  };
+  env:         SearchD1Env;
 }>();
 
-const searchD1GameInput = z.enum(['magic', 'hearthstone']);
+const searchD1GameInput = z.enum(['magic', 'hearthstone', 'yugioh']);
 
 const searchD1ExecuteInput = z.object({
   game:       searchD1GameInput,
@@ -52,7 +56,20 @@ const searchD1MetaOutput = z.object({
 const SEARCH_META_TABLES = {
   magic:       'magic_search_meta',
   hearthstone: 'hearthstone_search_meta',
+  yugioh:      'yugioh_search_meta',
 } as const;
+
+/** Selects the D1 binding bound to one game's search database. */
+function searchDatabase(env: SearchD1Env, game: z.infer<typeof searchD1GameInput>): D1Database {
+  switch (game) {
+  case 'magic':
+    return env.MAGIC_SEARCH_DB;
+  case 'hearthstone':
+    return env.HEARTHSTONE_SEARCH_DB;
+  case 'yugioh':
+    return env.YUGIOH_SEARCH_DB;
+  }
+}
 
 /** Rejects calls before they reach either search database binding. */
 function requireSearchD1Permission(account: SearchD1Account | null, game: z.infer<typeof searchD1GameInput>) {
@@ -82,7 +99,7 @@ const searchD1Execute = os
   .output(searchD1ExecuteOutput)
   .handler(async ({ context, input }) => {
     requireSearchD1Permission(context.account, input.game);
-    const database = input.game === 'magic' ? context.env.MAGIC_SEARCH_DB : context.env.HEARTHSTONE_SEARCH_DB;
+    const database = searchDatabase(context.env, input.game);
     let results;
     try {
       results = await database.batch(input.statements.map(text => database.prepare(text)));
@@ -109,7 +126,7 @@ const searchD1Meta = os
   .output(searchD1MetaOutput)
   .handler(async ({ context, input }) => {
     requireSearchD1Permission(context.account, input.game);
-    const database = input.game === 'magic' ? context.env.MAGIC_SEARCH_DB : context.env.HEARTHSTONE_SEARCH_DB;
+    const database = searchDatabase(context.env, input.game);
     return { values: await readSearchD1Meta(database, input.game) };
   });
 
@@ -124,7 +141,7 @@ const searchD1RecordPublication = os
   .output(z.object({ recorded: z.literal(true) }))
   .handler(async ({ context, input }) => {
     const account = requireSearchD1Permission(context.account, input.game);
-    const database = input.game === 'magic' ? context.env.MAGIC_SEARCH_DB : context.env.HEARTHSTONE_SEARCH_DB;
+    const database = searchDatabase(context.env, input.game);
     const values = await readSearchD1Meta(database, input.game);
     if (values.ready !== '1'
       || values.data_version !== input.dataVersion

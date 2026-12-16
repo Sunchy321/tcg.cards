@@ -242,6 +242,47 @@ registerLegacyTask({
   scope:          () => ({ type: 'legality_compute', key: 'yugioh', snapshot: { game: 'yugioh' } }),
 }, async () => (await import('../runtime/lib/legality/task/definition')).yugiohLegalityTaskDefinition);
 
+registerTask({
+  taskType:            'yugioh_search_package_publish',
+  label:               '游戏王搜索数据发布',
+  version:             '2026-12-16:v1',
+  supportsResume:      false,
+  admission:           { game: 'yugioh', connection: 'direct' },
+  publishConfirmation: params => ({ target: text(params, 'target'), scope: '搜索数据包' }),
+  scope:               params => ({
+    type:     'search_package_publish',
+    key:      `yugioh:${text(params, 'target')}`,
+    snapshot: { game: 'yugioh', target: text(params, 'target') },
+  }),
+  async load() {
+    return { default: (await import('../runtime/lib/search-publication/task')).createSearchPublicationTask('yugioh') };
+  },
+});
+
+registerTask({
+  taskType:            'yugioh_search_d1_publish',
+  label:               '游戏王搜索数据发布（远程搜索库）',
+  version:             '2026-12-16:v1',
+  supportsResume:      true,
+  admission:           { game: 'yugioh', connection: 'direct' },
+  publishConfirmation: params => ({ target: text(params, 'target') || 'production', scope: '搜索数据' }),
+  scope:               () => ({ type: 'search_d1_publish', key: 'yugioh', snapshot: { game: 'yugioh' } }),
+  async load() {
+    return { default: (await import('../runtime/lib/search-publication/export-task')).createSearchExportTask('yugioh', true) };
+  },
+});
+
+registerTask({
+  taskType:       'yugioh_search_sqlite_export',
+  label:          '游戏王搜索数据导出',
+  version:        '2026-12-16:v1',
+  supportsResume: false,
+  scope:          () => ({ type: 'search_sqlite_export', key: 'yugioh', snapshot: { game: 'yugioh' } }),
+  async load() {
+    return { default: (await import('../runtime/lib/search-publication/export-task')).createSearchExportTask('yugioh', false) };
+  },
+});
+
 registerSimpleTask({
   taskType:            'yugioh_announcement_publish',
   label:               '游戏王公告发布',

@@ -1,4 +1,4 @@
-import { os } from '@orpc/server';
+import { os } from '../index';
 
 import { essentialSearchResult, searchResult } from '#model/yugioh/schema/search';
 import { SearchTimingRecorder } from '#search/server/timing';
@@ -11,7 +11,7 @@ import { searchProcedureInput } from '~~/server/search/input';
 const basic = os
   .input(searchProcedureInput)
   .output(searchResult)
-  .handler(async ({ input }) => {
+  .handler(async ({ input, context }) => {
     await refreshYugiohSearchDataset();
     const { q, page, pageSize, lang, sourceOrder, ambit } = input;
 
@@ -22,6 +22,7 @@ const basic = os
       sourceOrder,
       dsl: q,
       ambit,
+      d1:  context.searchD1,
     });
   });
 
@@ -29,7 +30,7 @@ const basic = os
 const essential = os
   .input(searchProcedureInput)
   .output(essentialSearchResult)
-  .handler(async ({ input }) => {
+  .handler(async ({ input, context }) => {
     const serverStartedAt = performance.now();
     const timing = new SearchTimingRecorder();
     await timing.measure('dataset-status-check', refreshYugiohSearchDataset);
@@ -43,6 +44,7 @@ const essential = os
       dsl: q,
       ambit,
       timing,
+      d1: context.searchD1,
     });
 
     return {

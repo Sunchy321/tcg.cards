@@ -4,6 +4,7 @@ import type { createDb } from '@tcg-cards/db';
 import { SearchPublicationMetadata } from '@tcg-cards/db/schema/remote';
 import { SearchCard as MagicSearchCard, SearchCardPart as MagicSearchCardPart, SearchCardPartLocalization as MagicSearchCardPartLocalization, SearchCost as MagicSearchCost } from '@tcg-cards/db/schema/shared/magic/search';
 import { SearchCard as HearthstoneSearchCard, SearchCardLocalization as HearthstoneSearchCardLocalization } from '@tcg-cards/db/schema/shared/hearthstone/search';
+import { SearchCard as YugiohSearchCard, SearchCardLocalization as YugiohSearchCardLocalization } from '@tcg-cards/db/schema/shared/yugioh/search';
 import { fingerprintSearchProjection } from '@tcg-cards/db/search-fingerprint';
 import { LOCAL_SEARCH_SCHEMA_VERSIONS } from '@tcg-cards/model/search/publication';
 import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
@@ -69,6 +70,14 @@ async function fingerprintRemoteProjection(database: SearchPublicationDb, game: 
     const costs = await database.select().from(MagicSearchCost).where(isNull(MagicSearchCost.deletedAt))
       .orderBy(MagicSearchCost.cost);
     return fingerprintSearchProjection([['cards', cards], ['parts', parts], ['localizations', localizations], ['costs', costs]]);
+  }
+  if (game === 'yugioh') {
+    const cards = await database.select().from(YugiohSearchCard).where(isNull(YugiohSearchCard.deletedAt))
+      .orderBy(YugiohSearchCard.cardId);
+    const localizations = await database.select().from(YugiohSearchCardLocalization)
+      .where(isNull(YugiohSearchCardLocalization.deletedAt))
+      .orderBy(YugiohSearchCardLocalization.cardId, YugiohSearchCardLocalization.locale, YugiohSearchCardLocalization.source);
+    return fingerprintSearchProjection([['cards', cards], ['localizations', localizations]]);
   }
   const cards = await database.select().from(HearthstoneSearchCard).where(isNull(HearthstoneSearchCard.deletedAt))
     .orderBy(HearthstoneSearchCard.cardId);

@@ -6,3 +6,5 @@ export * from './magic-d1-snapshot';
 export * from './hearthstone-d1-snapshot';
 export * from './hearthstone-fts-sql';
 export * from './hearthstone-d1-source';
+export * from './yugioh-d1-snapshot';
+export * from './yugioh-fts-sql';

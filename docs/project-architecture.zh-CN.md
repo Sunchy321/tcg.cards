@@ -258,9 +258,15 @@ remote 表所属的 namespace 不会把静态行的维护权转交给远端工�
 
 站点独立的 `essential` 搜索端点，从完整且版本匹配的投影直接返回列表字段，包括本地化纯文本、render hash 与卡图所需的小型机制 map。精确加速搜索后不再读取完整实体详情。原 `basic` 端点保留完整结果结构；详情页独立读取完整领域数据。未覆盖请求，包括 hashtag 与 faction 条件，走原 PostgreSQL 路径，essential 仍返回相同精简契约。数据元信息缺失或版本不匹配时禁用加速，不返回较早构建。sidecar 分发与跨存储激活属于独立发布生命周期职责；adapter 使用显式装载的就绪状态和版本信息，不将一个 manifest 的存在等同于已部署表必然最新。
 
+## 游戏王搜索的服务边界
+
+游戏王搜索投影属于可独立导出的 `yugioh` 领域数据，schema 定义放在 shared source。桌面卡牌投影与可用性计算在 repeatable-read 事务内重建卡牌层与按来源区分的本地化层，包含解码后的数值、`ambit` 与 `legalities`。发布元数据指纹覆盖有效卡牌与本地化投影行，并作为逻辑数据版本保存。卡牌发布将有效投影行镜像到目标数据库，在分批写入期间将远端搜索发布标记为不可用，只有远端指纹与本地发布行一致后才激活远端元数据。搜索投影不依赖导入或应用 schema。
+
+站点 `essential` 端点优先使用版本匹配且包含全部语言 D1 快照的完整投影；默认检索跨所有语言与来源，显式 `lang:` 收窄匹配。正则表达式由共享结构分析规划，可证明的候选集合从 D1 快照读取，再由原 PostgreSQL 查询在分页、总数与 ambit 选择之前复核。`basic` 端点保留完整结果结构，独立卡牌详情页读取完整领域数据。不支持的条件、binding 不可用或就绪/版本信息不匹配时回退原 PostgreSQL 路径。本地搜索包保留共享基础包与全部十个语言增量包（无数据语言为空包）；本地精确执行仅覆盖显式语言范围或可由已挂载语言包完整回答的卡牌字段查询，默认跨语言查询回退 PostgreSQL。
+
 ## 按游戏隔离的 SQLite 搜索 sidecar
 
-万智牌与炉石搜索投影使用不同的 D1 数据库和游戏级 binding（`MAGIC_SEARCH_DB` 与 `HEARTHSTONE_SEARCH_DB`）。它们是搜索投影，不是领域事实权威：版本匹配的查询可精确执行，或提供安全候选交 PostgreSQL 复核。完整覆盖的 essential 列表查询直接从投影返回精简字段；万智牌完整搜索结果和独立卡牌详情页仍从 PostgreSQL 读取。不支持的条件、binding 不可用或就绪/版本信息不匹配时，使用现有 PostgreSQL 路径。普通关系表通过 Drizzle SQLite schema API 声明，使 D1 和本地 SQLite 导出复用相同表定义。Drizzle 不建模 SQLite 扩展，因此 FTS5 trigram 虚拟表保留为最小 SQLite SQL。发布与激活仍由独立的搜索发布生命周期负责。
+万智牌、炉石与游戏王搜索投影使用不同的 D1 数据库和游戏级 binding（`MAGIC_SEARCH_DB`、`HEARTHSTONE_SEARCH_DB` 与 `YUGIOH_SEARCH_DB`）。它们是搜索投影，不是领域事实权威：版本匹配的查询可精确执行，或提供安全候选交 PostgreSQL 复核。完整覆盖的 essential 列表查询直接从投影返回精简字段；万智牌完整搜索结果、游戏王 basic 结果和独立卡牌详情页仍从 PostgreSQL 读取。不支持的条件、binding 不可用或就绪/版本信息不匹配时，使用现有 PostgreSQL 路径。普通关系表通过 Drizzle SQLite schema API 声明，使 D1 和本地 SQLite 导出复用相同表定义。Drizzle 不建模 SQLite 扩展，因此 FTS5 trigram 虚拟表保留为最小 SQLite SQL。发布与激活仍由独立的搜索发布生命周期负责。
 
 本地搜索包是这些投影的独立只读导出，不是新的领域权威。每款游戏分发一份共享基础 SQLite 库和按语言区分的 SQLite 增量库。桌面 Node 运行时保持文件分离，通过 `node:sqlite` 的 `ATTACH` 打开选中的增量库；查询前必须校验两者的数据版本一致，不再合并生成第二份活动库。这样不同语言包可以复用共享卡牌和部件数据，本地查询入口负责跨附加库的表与 FTS 路由。
 

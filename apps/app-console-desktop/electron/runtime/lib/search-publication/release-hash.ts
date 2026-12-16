@@ -43,6 +43,7 @@ export async function persistPreparedReleaseHash(
 /** Compares the stored planner metadata with the manifest's own planner identity. */
 export function matchesPlannerMetadata(metadata: Record<string, unknown>, manifest: SearchPublicationManifest): boolean {
   if (manifest.game === 'hearthstone') return metadata.buildNumber === manifest.buildNumber;
+  if (manifest.game === 'yugioh') return true;
   const symbols = metadata.typeSymbols;
   const owners = metadata.tagOwners;
   if (!Array.isArray(symbols) || symbols.some(value => typeof value !== 'string')

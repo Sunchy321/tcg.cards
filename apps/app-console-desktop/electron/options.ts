@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { ElectronOptions as NuxtElectronOptions } from 'nuxt-electron';
-import { hearthstoneSnapshotDdl, magicSnapshotDdl } from '../scripts/lib/search-database-ddl';
+import { hearthstoneSnapshotDdl, magicSnapshotDdl, yugiohSnapshotDdl } from '../scripts/lib/search-database-ddl';
 import type { ElectronOptions } from 'vite-plugin-electron';
 
 /** Lifecycle callbacks supplied by the community Electron build plugin. */
@@ -46,15 +46,16 @@ export const electronOptions: NuxtElectronOptions = {
           },
           load(id) {
             if (id !== '\0virtual:desktop-search-export-ddl') return;
-            const fts = Object.fromEntries(['magic', 'hearthstone'].map(game => {
+            const fts = Object.fromEntries(['magic', 'hearthstone', 'yugioh'].map(game => {
               const path = resolveBuildImport(`@tcg-cards/db/schema/sqlite/${game}/search-fts.sql`);
               return [game, readFileSync(path, 'utf8')];
             }));
             const schemas = {
               magic:       `${magicSnapshotDdl()}\n${fts.magic}`,
               hearthstone: `${hearthstoneSnapshotDdl()}\n${fts.hearthstone}`,
+              yugioh:      `${yugiohSnapshotDdl()}\n${fts.yugioh}`,
             };
-            return `export const magicFtsSql = ${JSON.stringify(fts.magic)}; export default ${JSON.stringify(schemas)};`;
+            return `export const magicFtsSql = ${JSON.stringify(fts.magic)}; export const yugiohFtsSql = ${JSON.stringify(fts.yugioh)}; export default ${JSON.stringify(schemas)};`;
           },
         }],
         esbuild: { tsconfigRaw: '{"compilerOptions":{"target":"ES2022"}}' },

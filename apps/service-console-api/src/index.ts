@@ -195,6 +195,7 @@ hono.all('/search-d1/rpc/*', async c => {
         env: {
           MAGIC_SEARCH_DB:       c.env.MAGIC_SEARCH_DB,
           HEARTHSTONE_SEARCH_DB: c.env.HEARTHSTONE_SEARCH_DB,
+          YUGIOH_SEARCH_DB:      c.env.YUGIOH_SEARCH_DB,
         },
       },
     });

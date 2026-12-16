@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { LOCAL_SEARCH_SCHEMA_VERSIONS } from '@tcg-cards/model/search/publication';
 
 /** Identifies a game whose local search files share a versioned SQLite projection. */
-export type LocalSearchGame = 'magic' | 'hearthstone';
+export type LocalSearchGame = 'magic' | 'hearthstone' | 'yugioh';
 
 /** Carries the attached files and their shared data version for one read-only session. */
 export type LocalSearchSession = {
@@ -60,11 +60,26 @@ const packageTables: Record<LocalSearchGame, { base: string[], locale: string[] 
       'hearthstone_search_meta',
     ],
   },
+  yugioh: {
+    base: [
+      'yugioh_search_cards',
+      'yugioh_search_card_values',
+      'yugioh_search_card_legalities',
+      'yugioh_search_meta',
+    ],
+    locale: [
+      'yugioh_search_card_localizations',
+      'yugioh_search_text_rows',
+      'yugioh_search_text_fts',
+      'yugioh_search_meta',
+    ],
+  },
 };
 
 const metadataTables: Record<LocalSearchGame, string> = {
   magic:       'magic_search_meta',
   hearthstone: 'hearthstone_search_meta',
+  yugioh:      'yugioh_search_meta',
 };
 
 /** Inspects one downloaded package through a read-only attached SQLite connection. */
@@ -166,7 +181,7 @@ function createMetadataView(
   game: LocalSearchGame,
   table: string,
 ): void {
-  const sharedKeys = game === 'magic'
+  const sharedKeys = game === 'magic' || game === 'yugioh'
     ? '\'data_version\', \'schema_version\', \'ready\', \'package_role\''
     : '\'data_version\', \'schema_version\', \'build_number\', \'ready\', \'sort_version\', \'package_role\'';
   database.exec(`

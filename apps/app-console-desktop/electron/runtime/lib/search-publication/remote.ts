@@ -1,3 +1,4 @@
+import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
 import type { SearchServiceSessionOverride } from '../../runtime-config';
 
 /** One object a publication wants to write, as the service understands it. */
@@ -29,8 +30,8 @@ export interface SearchVerifyResult {
 
 /** Remote front of the search publication endpoints. */
 export interface SearchPublishRemote {
-  requestUploads(input: { game: 'magic' | 'hearthstone', objects: SearchPublishObject[] }): Promise<SearchUploadPlan>;
-  verify(input: { game: 'magic' | 'hearthstone', objects: SearchPublishObject[] }): Promise<SearchVerifyResult>;
+  requestUploads(input: { game: SearchPublicationGame, objects: SearchPublishObject[] }): Promise<SearchUploadPlan>;
+  verify(input: { game: SearchPublicationGame, objects: SearchPublishObject[] }): Promise<SearchVerifyResult>;
 }
 
 /** Builds one authenticated client for the console service's search endpoints. */

@@ -2,6 +2,7 @@ import { as as create } from '#search/server/action';
 
 import { and, asc, inArray, isNull, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
+import type { AnyD1Database } from 'drizzle-orm/d1';
 
 import { Card, CardLocalization } from '#schema/remote/yugioh';
 import { yugiohLocale, yugiohSourceOrderFor } from '#model/user-config';
@@ -19,11 +20,16 @@ import { detectAmbit } from '#search/ambit';
 import type { Ambit } from '#search/ambit';
 import { ambitCeiling, searchWithAmbitCeiling } from '#search/server/ambit';
 import type { SearchTimingRecorder } from '#search/server/timing';
+import { compileQueryRequest } from '#search/server/translate';
+import type { CommonServerCommand } from '#search/server/command';
+import type { QueryRequest } from '#search/logical';
 
 import { getCardDb } from '../utils/card-db';
 import { cardStats, normalizeCardText, pickCardLocalization } from '../utils/card-display';
 import { yugiohPgEssentialSearchAdapter, yugiohPgSearchAdapter } from './accelerated-adapter';
 import { order as orderCommand } from './command-list';
+import * as commands from './command-list';
+import { YugiohD1EssentialSearchAdapter } from './d1/adapter';
 import { CardSearchView, cardSearchViewRows } from './schema';
 
 const as = create;
@@ -37,6 +43,7 @@ export type SearchOption = {
   dsl:         string;
   timing?:     SearchTimingRecorder;
   ambit?:      Ambit;
+  d1?:         AnyD1Database;
 };
 
 /** Selects one card's images only when the primary image still exists. */
@@ -301,4 +308,30 @@ export const essential = as
       ...result,
       result: essentialRows,
     };
-  }, { acceleratedAdapter: yugiohPgEssentialSearchAdapter });
+  }, {
+    localAdapter:       new YugiohD1EssentialSearchAdapter(runPgEssential),
+    acceleratedAdapter: yugiohPgEssentialSearchAdapter,
+  });
+
+/** Recompiles the original essential path when the projected tables disappear after activation. */
+async function runOriginalEssential(
+  request: QueryRequest,
+  options: SearchOption,
+): Promise<EssentialNormalResult> {
+  const compiled = compileQueryRequest(
+    request,
+    Object.values(commands) as CommonServerCommand[],
+    CardSearchView,
+  );
+  return essential.handler(compiled.query ?? sql`TRUE`, compiled.post, options);
+}
+
+/** Reuses PostgreSQL acceleration when available and otherwise preserves the original essential reader. */
+async function runPgEssential(
+  request: QueryRequest,
+  options: SearchOption,
+): Promise<EssentialNormalResult> {
+  return yugiohPgEssentialSearchAdapter.plan(request).type === 'exact'
+    ? yugiohPgEssentialSearchAdapter.execute(request, options)
+    : runOriginalEssential(request, options);
+}

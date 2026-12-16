@@ -15,7 +15,7 @@ const MAX_OBJECT_BYTES = 512 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
-const searchGame = z.enum(['magic', 'hearthstone']);
+const searchGame = z.enum(['magic', 'hearthstone', 'yugioh']);
 
 /** One object a publication wants to write into the search bucket. */
 const publishObject = z.strictObject({
@@ -50,7 +50,7 @@ export function normalizeObjectKey(key: string): string {
  * Package objects must be content addressed; the two manifest locations are
  * the only writable keys that are not.
  */
-export function isAllowedSearchKey(game: 'magic' | 'hearthstone', object: SearchPublishObject): boolean {
+export function isAllowedSearchKey(game: 'magic' | 'hearthstone' | 'yugioh', object: SearchPublishObject): boolean {
   const key = normalizeObjectKey(object.key);
   const prefix = `search/${game}/`;
   if (key === `${prefix}manifest.json`) return true;
@@ -98,7 +98,7 @@ async function signUpload(
 async function admission(
   env: ConsoleApiEnv,
   headers: Headers,
-  game: 'magic' | 'hearthstone',
+  game: 'magic' | 'hearthstone' | 'yugioh',
   origin: string,
 ) {
   const auth = getAuth(env, { baseURL: origin });

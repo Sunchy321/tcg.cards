@@ -22,6 +22,7 @@ export interface ConsoleApiEnv {
   R2_ASSET_BUCKET:                  string;
   MAGIC_SEARCH_DB:                  D1SearchDatabase;
   HEARTHSTONE_SEARCH_DB:            D1SearchDatabase;
+  YUGIOH_SEARCH_DB:                 D1SearchDatabase;
   /** Privileged direct database connection used only to issue publish credentials. */
   PUBLISH_ADMIN_CONNECTION_STRING?: string;
   /** Role whose granted privileges a publish account receives. Defaults to `publish_writer`. */

@@ -15,7 +15,7 @@ import type { LocalSearchPackageMetadata } from '../local-search-sqlite';
 import { computeSearchReleaseHash, sha256File } from './manifest';
 
 const activePackageFile = z.strictObject({
-  game:          z.enum(['magic', 'hearthstone']),
+  game:          z.enum(['magic', 'hearthstone', 'yugioh']),
   locale:        z.string().min(1),
   dataVersion:   z.string().min(1),
   schemaVersion: z.number().int().positive(),
@@ -177,7 +177,7 @@ async function validatePackagePath(
     sha256File(path),
   ]);
   const locale = descriptor.role === 'locale' ? descriptor.locale : null;
-  const buildMatches = manifest.game === 'magic'
+  const buildMatches = manifest.game !== 'hearthstone'
     || metadata.buildNumber === manifest.buildNumber;
   if (file.size !== descriptor.bytes || digest !== descriptor.sha256
     || metadata.packageRole !== descriptor.role

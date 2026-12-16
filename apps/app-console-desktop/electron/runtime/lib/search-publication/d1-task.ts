@@ -10,6 +10,8 @@ import {
   openSearchSnapshotReaderNodeSqlite,
   projectedSearchQuery,
   snapshotRows,
+  yugiohSearchFtsSql,
+  generateYugiohD1SnapshotBatches,
   type SearchSnapshotBatch,
   type SearchSnapshotReader,
   type SnapshotItem,
@@ -38,10 +40,14 @@ const publicationInput = z.discriminatedUnion('game', [
     pgFingerprint: digest,
     buildNumber:   z.number().int().positive(),
   }),
+  z.strictObject({
+    game:          z.literal('yugioh'),
+    pgFingerprint: digest,
+  }),
 ]);
 
 const taskInput = z.strictObject({
-  game:            z.enum(['magic', 'hearthstone']),
+  game:            z.enum(['magic', 'hearthstone', 'yugioh']),
   directory:       z.string().trim().min(1),
   target:          z.string().trim().min(1).optional(),
   exportFromLocal: z.boolean().optional(),
@@ -54,6 +60,7 @@ const SIZING = { maxStatements: 300, maxBytes: 512 * 1024 };
 const FTS_PROBE = {
   magic:       'SELECT COUNT(*) AS row_count FROM magic_search_text_fts WHERE magic_search_text_fts MATCH \'the\';',
   hearthstone: 'SELECT COUNT(*) AS row_count FROM hearthstone_search_text_fts WHERE hearthstone_search_text_fts MATCH \'the\';',
+  yugioh:      'SELECT COUNT(*) AS row_count FROM yugioh_search_text_fts WHERE yugioh_search_text_fts MATCH \'the\';',
 } as const;
 
 /** Builds a separately schedulable publisher that loads one game's search snapshot into remote D1. */
@@ -62,8 +69,11 @@ export function createSearchD1PublicationTask(game: SearchPublicationGame, loadM
   let items: SnapshotItem[] | null = null;
   let latestResult: Record<string, unknown> | null = null;
 
-  /** Opens the validated snapshot readers for one Magic release. */
-  async function openMagicPackages(manifest: SearchPublicationManifest): Promise<{
+  /** Opens the validated snapshot readers for one Magic or Yu-Gi-Oh! release. */
+  async function openPackages(
+    manifest: SearchPublicationManifest,
+    targetGame: 'magic' | 'yugioh',
+  ): Promise<{
     base:    SearchSnapshotReader;
     locales: Record<string, SearchSnapshotReader>;
   }> {
@@ -74,9 +84,9 @@ export function createSearchD1PublicationTask(game: SearchPublicationGame, loadM
       const path = fileByKey.get(descriptor.key);
       if (path == null) throw new Error('搜索数据文件与发布信息不一致，请重新导出后重试。');
       if (descriptor.role === 'base') {
-        base = await openSearchSnapshotReaderNodeSqlite(path, 'magic');
+        base = await openSearchSnapshotReaderNodeSqlite(path, targetGame);
       } else {
-        locales[descriptor.locale] = await openSearchSnapshotReaderNodeSqlite(path, 'magic');
+        locales[descriptor.locale] = await openSearchSnapshotReaderNodeSqlite(path, targetGame);
       }
     }
     if (base == null) throw new Error('搜索数据文件缺少基础包，请重新导出后重试。');
@@ -86,7 +96,7 @@ export function createSearchD1PublicationTask(game: SearchPublicationGame, loadM
   /** Streams one full snapshot as remotely applicable batches in the console's FTS mode. */
   async function* snapshotBatches(manifest: SearchPublicationManifest): AsyncGenerator<SearchSnapshotBatch> {
     if (game === 'magic') {
-      const packages = await openMagicPackages(manifest);
+      const packages = await openPackages(manifest, 'magic');
       try {
         yield* generateMagicD1SnapshotBatches({
           manifest: manifest as SearchPublicationManifest & { game: 'magic' },
@@ -94,6 +104,22 @@ export function createSearchD1PublicationTask(game: SearchPublicationGame, loadM
           ftsMode:  SEARCH_D1_FTS_MODE,
           sizing:   SIZING,
           ftsSql:   await loadMagicFtsSql?.(),
+        });
+      } finally {
+        packages.base.close();
+        for (const reader of Object.values(packages.locales)) reader.close();
+      }
+      return;
+    }
+    if (game === 'yugioh') {
+      const packages = await openPackages(manifest, 'yugioh');
+      try {
+        yield* generateYugiohD1SnapshotBatches({
+          manifest: manifest as SearchPublicationManifest & { game: 'yugioh' },
+          packages,
+          ftsMode:  SEARCH_D1_FTS_MODE,
+          sizing:   SIZING,
+          ftsSql:   (await loadMagicFtsSql?.()) ?? await yugiohSearchFtsSql(),
         });
       } finally {
         packages.base.close();
@@ -143,12 +169,18 @@ export function createSearchD1PublicationTask(game: SearchPublicationGame, loadM
       try {
         prepared = source.game === 'magic'
           ? await prepareSearchPublication({ ...source, game: 'magic', directory: input.directory })
-          : await prepareSearchPublication({
-            game:          'hearthstone',
-            directory:     input.directory,
-            pgFingerprint: source.pgFingerprint,
-            buildNumber:   source.buildNumber,
-          });
+          : source.game === 'hearthstone'
+            ? await prepareSearchPublication({
+              game:          'hearthstone',
+              directory:     input.directory,
+              pgFingerprint: source.pgFingerprint,
+              buildNumber:   source.buildNumber,
+            })
+            : await prepareSearchPublication({
+              game:          'yugioh',
+              directory:     input.directory,
+              pgFingerprint: source.pgFingerprint,
+            });
       } catch (error) {
         console.error('[search-d1-publication] The selected SQLite packages could not be verified.', error);
         throw new Error('搜索数据文件未通过检查，请确认已导出全部语言包后重试。', { cause: error });

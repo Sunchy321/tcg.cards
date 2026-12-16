@@ -1,4 +1,4 @@
-import { arrayContains, eq, sql } from 'drizzle-orm';
+import { and, arrayContains, eq, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
 
 import type { createDb } from '@tcg-cards/db';
@@ -15,6 +15,7 @@ import { describeLogicalCommand } from '#search/command/semantics';
 import { QueryError } from '#search/command/error';
 import type { CoveragePlan, DatasetDescriptor, QueryRequest, SearchAdapter } from '#search/logical';
 import { planCoverage } from '#search/logical';
+import { candidateCards } from '#search/server/regex';
 import { AcceleratedSearchFallbackError } from '#search/server/adapter';
 import { ambitCeiling, searchWithAmbitCeiling } from '#search/server/ambit';
 import { detectAmbit } from '#search/ambit';
@@ -419,12 +420,20 @@ export class YugiohPgSearchAdapter implements SearchAdapter<NormalResult, Search
   }
 
   /** Runs the covered request across the ambit ladder and shapes list results. */
-  async execute(request: QueryRequest, options: SearchOption): Promise<NormalResult> {
+  async execute(
+    request: QueryRequest,
+    options: SearchOption,
+    candidateIds?: string[],
+  ): Promise<NormalResult> {
     const startedAt = performance.now();
     const sourceOrders = normalizeSourceOrders(options.sourceOrder);
-    const filter = options.timing == null
+    const baseFilter = options.timing == null
       ? this.compileFilter(request)
       : options.timing.measureSync('query-compilation', () => this.compileFilter(request));
+    const candidateFilter = candidateIds == null
+      ? undefined
+      : candidateCards(SearchCard.cardId, candidateIds);
+    const filter = candidateFilter == null ? baseFilter : and(baseFilter, candidateFilter)!;
     const { explicit, pinned } = detectAmbit(options.dsl);
 
     const { landing, result } = await searchWithAmbitCeiling({
@@ -450,8 +459,12 @@ export class YugiohPgSearchAdapter implements SearchAdapter<NormalResult, Search
   }
 
   /** Runs one projection query and returns complete basic result rows. */
-  async executeEssential(request: QueryRequest, options: SearchOption): Promise<EssentialNormalResult> {
-    const result = await this.execute(request, options);
+  async executeEssential(
+    request: QueryRequest,
+    options: SearchOption,
+    candidateIds?: string[],
+  ): Promise<EssentialNormalResult> {
+    const result = await this.execute(request, options, candidateIds);
     const rows = options.timing == null
       ? result.result.map(row => essentialCardSearchItem.strip().parse(row) as EssentialCardSearchItem)
       : options.timing.measureSync('essential-result-shaping', () =>
@@ -589,8 +602,12 @@ export class YugiohPgEssentialSearchAdapter implements SearchAdapter<EssentialNo
     return this.full.plan(request);
   }
 
-  execute(request: QueryRequest, options: SearchOption): Promise<EssentialNormalResult> {
-    return this.full.executeEssential(request, options);
+  execute(
+    request: QueryRequest,
+    options: SearchOption,
+    candidateIds?: string[],
+  ): Promise<EssentialNormalResult> {
+    return this.full.executeEssential(request, options, candidateIds);
   }
 }
 

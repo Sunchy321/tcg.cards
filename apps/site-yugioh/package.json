@@ -15,7 +15,8 @@
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
     "typecheck": "nuxt typecheck",
-    "test": "bun test"
+    "test": "bun test",
+    "search:local": "bun scripts/search-local.ts"
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.95",

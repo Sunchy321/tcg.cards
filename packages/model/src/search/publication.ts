@@ -57,6 +57,10 @@ export const searchPublicationManifest = z.discriminatedUnion('game', [
     game:        z.literal('hearthstone'),
     buildNumber: z.number().int().positive(),
   }),
+  z.strictObject({
+    ...releaseIdentity,
+    game: z.literal('yugioh'),
+  }),
 ]);
 
 export type SearchPublicationManifest = z.infer<typeof searchPublicationManifest>;

@@ -28,7 +28,8 @@
     "typecheck:electron": "tsc -p electron/tsconfig.json",
     "typecheck:scripts": "tsc -p scripts/tsconfig.json",
     "verify:search:cost": "bun scripts/verify-magic-cost-dictionary.ts",
-    "verify:search:ordering": "bun scripts/verify-hearthstone-snapshot-ordering.ts"
+    "verify:search:ordering": "bun scripts/verify-hearthstone-snapshot-ordering.ts",
+    "export:search:local:yugioh": "bun scripts/export-local-search-yugioh.ts"
   },
   "dependencies": {
     "sharp": "^0.34.5"

@@ -21,8 +21,8 @@ import {
 export const PublishBatch = dataSchema.table('publish_batches', {
   id: uuid('id').primaryKey().defaultRandom(),
 
-  game:        text('game').notNull(),
-  target:      text('target').notNull(),
+  game:              text('game').notNull(),
+  target:            text('target').notNull(),
   targetFingerprint: text('target_fingerprint').notNull(),
   publishType:       text('publish_type').notNull().default('card_data'),
   operationKind:     publishOperationKind('operation_kind').notNull().default('publish'),
@@ -98,7 +98,7 @@ export const PublishBatchRow = dataSchema.table('publish_batch_rows', {
 export const PublishBaseline = dataSchema.table('publish_baselines', {
   game:        text('game').notNull(),
   target:      text('target').notNull(),
-  publishType:   text('publish_type').notNull().default('card_data'),
+  publishType: text('publish_type').notNull().default('card_data'),
 
   targetFingerprint: text('target_fingerprint').notNull(),
   batchId:           uuid('batch_id')
@@ -126,7 +126,7 @@ export const PublishBaseline = dataSchema.table('publish_baselines', {
 export const PublishRowBaseline = dataSchema.table('publish_row_baselines', {
   game:        text('game').notNull(),
   target:      text('target').notNull(),
-  publishType:   text('publish_type').notNull().default('card_data'),
+  publishType: text('publish_type').notNull().default('card_data'),
 
   tableName: text('table_name').notNull(),
   rowKey:    text('row_key').notNull(),

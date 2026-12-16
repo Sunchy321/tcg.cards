@@ -5,7 +5,9 @@ import {
   asc,
   desc,
   eq,
+  getColumns,
   inArray,
+  isNull,
   sql,
 } from 'drizzle-orm';
 
@@ -24,7 +26,12 @@ import {
   CardNameVariant as RemoteCardNameVariant,
   PublishLedger,
 } from '@tcg-cards/db/schema/remote/yugioh';
+import {
+  SearchCard as LocalSearchCard,
+  SearchCardLocalization as LocalSearchCardLocalization,
+} from '@tcg-cards/db/schema/shared/yugioh/search';
 
+import { activateSearchPublication, markSearchPublicationUnavailable } from '../search-publication';
 import { resolveYugiohPublishTarget } from '../runtime/desktop-database';
 import { getYugiohLocalDb } from './yugioh-local-db';
 import { requireYugiohPublishTarget } from './publish-target';
@@ -423,6 +430,18 @@ function buildRemoteNameVariantValues(card: PublishCardRow) {
   }));
 }
 
+const remoteSearchCardConflictValues = Object.fromEntries(
+  Object.entries(getColumns(LocalSearchCard))
+    .filter(([key]) => key !== 'cardId' && key !== 'createdAt')
+    .map(([key, column]) => [key, sql`excluded.${sql.identifier(column.name)}`]),
+);
+
+const remoteSearchLocalizationConflictValues = Object.fromEntries(
+  Object.entries(getColumns(LocalSearchCardLocalization))
+    .filter(([key]) => key !== 'cardId' && key !== 'locale' && key !== 'source' && key !== 'createdAt')
+    .map(([key, column]) => [key, sql`excluded.${sql.identifier(column.name)}`]),
+);
+
 const remoteLocalizationConflictValues = {
   name:         sql`excluded.name`,
   rubyName:     sql`excluded.ruby_name`,
@@ -578,6 +597,50 @@ async function failPublishBatch(
     .where(eq(PublishBatch.id, batchId));
 }
 
+/** Mirrors the local active search projection rows onto the remote search tables. */
+async function syncRemoteSearchProjection(
+  localDb: ReturnType<typeof getYugiohLocalDb>,
+  remoteDb: ReturnType<typeof createDb>,
+) {
+  const now = new Date();
+  await remoteDb.transaction(async tx => {
+    await tx.update(LocalSearchCardLocalization)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(isNull(LocalSearchCardLocalization.deletedAt));
+    await tx.update(LocalSearchCard)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(isNull(LocalSearchCard.deletedAt));
+  });
+  const cards = await localDb.select().from(LocalSearchCard).orderBy(asc(LocalSearchCard.cardId));
+  const localizations = await localDb.select().from(LocalSearchCardLocalization)
+    .where(isNull(LocalSearchCardLocalization.deletedAt))
+    .orderBy(
+      asc(LocalSearchCardLocalization.cardId),
+      asc(LocalSearchCardLocalization.locale),
+      asc(LocalSearchCardLocalization.source),
+    );
+  for (const chunk of chunkValues(cards, 500)) {
+    await remoteDb.insert(LocalSearchCard)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: LocalSearchCard.cardId,
+        set:    remoteSearchCardConflictValues,
+      });
+  }
+  for (const chunk of chunkValues(localizations, 1000)) {
+    await remoteDb.insert(LocalSearchCardLocalization)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [
+          LocalSearchCardLocalization.cardId,
+          LocalSearchCardLocalization.locale,
+          LocalSearchCardLocalization.source,
+        ],
+        set: remoteSearchLocalizationConflictValues,
+      });
+  }
+}
+
 /** Planned local rows applied to the verified remote with resumable chunks. */
 export async function executeYugiohPublishBatch(
   batchId: string,
@@ -674,6 +737,7 @@ export async function executeYugiohPublishBatch(
     const chunks = chunkValues(pending, 500);
     let completedCount = 0;
 
+    await markSearchPublicationUnavailable(remoteDb, 'yugioh');
     await options?.onProgress?.({
       phase:      'publishing',
       message:    '正在发布卡牌到测试 remote…',
@@ -765,6 +829,8 @@ export async function executeYugiohPublishBatch(
       });
     }
 
+    await syncRemoteSearchProjection(localDb, remoteDb);
+
     const finalRemoteCards = await loadRemotePublishCards(remoteDb);
     const remoteManifest = buildCardPublishPlan(finalRemoteCards, new Map()).manifestHash;
 
@@ -802,6 +868,11 @@ export async function executeYugiohPublishBatch(
           updatedAt:         publishedAt,
         },
       });
+      await activateSearchPublication(
+        localDb as unknown as Parameters<typeof activateSearchPublication>[0],
+        tx as unknown as Parameters<typeof activateSearchPublication>[1],
+        'yugioh',
+      );
     });
 
     await localDb.insert(PublishBaseline).values({

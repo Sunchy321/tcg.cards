@@ -1,3 +1,4 @@
+import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
 import type { SearchD1Router } from '@tcg-cards/console-api';
 import { createConsoleApiClient } from '@tcg-cards/console-platform';
 
@@ -15,9 +16,9 @@ export type SearchD1StatementResult = {
 
 /** Executed search D1 statements channel used by the publishing task. */
 export interface SearchD1Remote {
-  execute(game: 'magic' | 'hearthstone', statements: string[]): Promise<SearchD1StatementResult[]>;
-  meta(game: 'magic' | 'hearthstone'): Promise<Record<string, string>>;
-  recordPublication(game: 'magic' | 'hearthstone', release: {
+  execute(game: SearchPublicationGame, statements: string[]): Promise<SearchD1StatementResult[]>;
+  meta(game: SearchPublicationGame): Promise<Record<string, string>>;
+  recordPublication(game: SearchPublicationGame, release: {
     taskRunId:     string;
     dataVersion:   string;
     releaseHash:   string;
