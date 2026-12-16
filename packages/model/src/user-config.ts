@@ -61,10 +61,11 @@ export function yugiohSourceOrderFor(
   return [...new Set([...validSaved, ...available])];
 }
 
-/** Stores the preferred card language and each language's translation-source order. */
+/** Stores the preferred card language, source order, and search layout. */
 export const yugiohConfig = z.strictObject({
-  locale:      yugiohLocale.default('ja'),
-  sourceOrder: z.record(z.string(), z.array(z.string())).default({}),
+  locale:       yugiohLocale.default('ja'),
+  sourceOrder:  z.record(z.string(), z.array(z.string())).default({}),
+  searchLayout: z.enum(['grid', 'list', 'table']).default('grid'),
 }).strip();
 
 /** Stores Yu-Gi-Oh! card preferences for one user. */

@@ -135,6 +135,12 @@ export default {
     },
     settings: {
       cardLanguage:         'Card language',
+      searchLayout:         'Search layout',
+      searchLayoutGrid:     'Grid',
+      searchLayoutList:     'List',
+      searchLayoutTable:    'Table',
+      setAsDefault:         'Set as default',
+      resetToDefault:       'Reset to default',
       sourceOrder:          'Translation source priority',
       sourceOrderHelp:      'Drag the source tiles left or right to set their priority for each language.',
       sourceOrderForLocale: 'Translation sources for {locale}',
@@ -153,10 +159,55 @@ export default {
       'noResult':      'No matching cards found.',
       'failed':        'Search failed. Please try again later.',
       'resultCount':   '{count} cards',
+      'noImage':       'No image',
       'loading':       'Searching…',
       'previous':      'Previous',
       'next':          'Next',
       'listSeparator': ', ',
+
+      'layoutGrid':  'Grid',
+      'layoutList':  'List',
+      'layoutTable': 'Table',
+
+      'advanced': {
+        $self: 'Advanced filters',
+      },
+
+      'table': {
+        columnName:      'Name',
+        columnTypeline:  'Type',
+        columnAttribute: 'Attribute',
+        columnRace:      'Race',
+        columnLevel:     'Level / Rank / Link',
+        columnAttack:    'Attack',
+        columnDefense:   'Defense',
+        columnCode:      'Card code',
+        toggleColumn:    'Toggle {column} column',
+        viewText:        'View card text',
+        copy:            'Copy',
+        export:          'Export',
+        copied:          'Copied to clipboard',
+      },
+
+      'timing': {
+        open:       'View search timing details',
+        title:      'Search timing details',
+        request:    'Total request time',
+        server:     'Search processing',
+        pageUpdate: 'Page update',
+        stages:     {
+          datasetStatus:    'Check search data',
+          queryPreparation: 'Prepare search criteria',
+          queryTranslation: 'Organize search criteria',
+          querySelection:   'Analyze search criteria',
+          matchingCards:    'Find matching cards',
+          countMatches:     'Count matching cards',
+          candidateCards:   'Filter cards',
+          prepareMatches:   'Prepare matches',
+          prepareResults:   'Prepare search results',
+          other:            'Search processing',
+        },
+      },
 
       'full-command': {
         'raw':                    'Name contains {value}',

@@ -135,6 +135,12 @@ export default {
     },
     settings: {
       cardLanguage:         '卡牌语言',
+      searchLayout:         '搜索布局',
+      searchLayoutGrid:     '网格',
+      searchLayoutList:     '列表',
+      searchLayoutTable:    '表格',
+      setAsDefault:         '设为默认',
+      resetToDefault:       '恢复默认',
       sourceOrder:          '译文来源优先级',
       sourceOrderHelp:      '左右拖动来源方块，调整各语言的优先顺序。',
       sourceOrderForLocale: '{locale}译文来源',
@@ -153,10 +159,55 @@ export default {
       'noResult':      '没有找到匹配的卡牌。',
       'failed':        '搜索失败，请稍后重试。',
       'resultCount':   '共 {count} 张卡牌',
+      'noImage':       '暂无卡图',
       'loading':       '正在搜索…',
       'previous':      '上一页',
       'next':          '下一页',
       'listSeparator': '、',
+
+      'layoutGrid':  '网格',
+      'layoutList':  '列表',
+      'layoutTable': '表格',
+
+      'advanced': {
+        $self: '高级筛选',
+      },
+
+      'table': {
+        columnName:      '卡名',
+        columnTypeline:  '类型',
+        columnAttribute: '属性',
+        columnRace:      '种族',
+        columnLevel:     '等级/阶级/连接值',
+        columnAttack:    '攻击力',
+        columnDefense:   '守备力',
+        columnCode:      '卡牌码',
+        toggleColumn:    '切换{column}列显示',
+        viewText:        '查看效果文本',
+        copy:            '复制',
+        export:          '导出',
+        copied:          '已复制到剪贴板',
+      },
+
+      'timing': {
+        open:       '查看搜索耗时明细',
+        title:      '搜索耗时明细',
+        request:    '请求总耗时',
+        server:     '搜索处理',
+        pageUpdate: '页面更新',
+        stages:     {
+          datasetStatus:    '确认搜索数据可用',
+          queryPreparation: '准备搜索条件',
+          queryTranslation: '整理搜索条件',
+          querySelection:   '分析搜索方式',
+          matchingCards:    '查找匹配卡牌',
+          countMatches:     '统计匹配卡牌',
+          candidateCards:   '筛选卡牌',
+          prepareMatches:   '整理匹配结果',
+          prepareResults:   '整理搜索结果',
+          other:            '搜索处理',
+        },
+      },
 
       'full-command': {
         'raw':                    '卡名包含{value}',

@@ -181,6 +181,35 @@
               class="w-full sm:w-56"
             />
           </SettingsRow>
+
+          <USeparator />
+
+          <SettingsRow :label="t('yugioh.settings.searchLayout')">
+            <div class="flex items-center gap-2">
+              <USelect
+                v-model="searchLayoutValue"
+                :items="searchLayoutItems"
+                :aria-label="t('yugioh.settings.searchLayout')"
+                class="w-full sm:w-44"
+              />
+              <UButton
+                v-if="!isSearchLayoutDefault"
+                variant="ghost"
+                size="xs"
+                @click="setSearchLayoutAsDefault"
+              >
+                {{ t('yugioh.settings.setAsDefault') }}
+              </UButton>
+              <UButton
+                v-else
+                variant="ghost"
+                size="xs"
+                @click="resetSearchLayoutToDefault"
+              >
+                {{ t('yugioh.settings.resetToDefault') }}
+              </UButton>
+            </div>
+          </SettingsRow>
         </SettingsCard>
 
         <SettingsCard :title="t('yugioh.settings.sourceOrder')">
@@ -236,6 +265,8 @@ import { VueDraggable } from 'vue-draggable-plus';
 
 import type { YugiohConfig, YugiohLocale } from '@tcg-cards/model/user-config';
 import { yugiohDefaultSourceOrders, yugiohLocale, yugiohSourceOrderFor } from '@tcg-cards/model/user-config';
+
+import type { SearchLayout } from '~/utils/search-results';
 
 definePageMeta({ layout: 'main' });
 
@@ -334,6 +365,30 @@ const gameLocale = computed<YugiohLocale>({
   get: () => gameConfig.value.locale,
   set: value => setGameConfig('locale', value),
 });
+
+const searchLayoutItems = computed(() => [
+  { value: 'grid', label: t('yugioh.settings.searchLayoutGrid') },
+  { value: 'list', label: t('yugioh.settings.searchLayoutList') },
+  { value: 'table', label: t('yugioh.settings.searchLayoutTable') },
+]);
+
+const searchLayoutValue = computed<SearchLayout>({
+  get: () => gameConfig.value.searchLayout,
+  set: value => setGameConfig('searchLayout', value),
+});
+
+const isSearchLayoutDefault = computed(() =>
+  gameConfig.value.searchLayout === globalConfig.value.searchLayout);
+
+/** Saves the current game search layout as the shared default. */
+function setSearchLayoutAsDefault() {
+  setGlobalConfig('searchLayout', gameConfig.value.searchLayout);
+}
+
+/** Restores the game search layout from the shared default. */
+function resetSearchLayoutToDefault() {
+  setGameConfig('searchLayout', globalConfig.value.searchLayout);
+}
 
 const sourceLocales = computed(() => {
   const locales = yugiohLocale.options.filter(code => yugiohDefaultSourceOrders[code].length > 1);
