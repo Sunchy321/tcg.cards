@@ -410,3 +410,41 @@ A card with no special restriction in a format. In Genesys and Trinity this mean
 
 ### Evolve (进化对决)
 The physical TCG product line of Shadowverse, distinct from Beyond, the digital card game. The two are separate datasets that share the `shadowverse` schema namespace: Evolve identity is the printed card number, English prints carry an `EN` suffix, and its tables are `evolve_`-prefixed.
+
+## Pokémon TCG (实体宝可梦卡牌)
+
+### Card (卡牌)
+A Pokémon, Trainer, or Energy card with a shared rules identity across languages, artwork, and reprints. Official errata apply to the same Card across all affected prints, while distinct cards can share a name.
+
+### cardId (卡牌标识)
+The public identifier of a Card across its prints. An official English name that replaces a provisional name can change the identifier without changing the Card.
+
+### Print (印刷版本)
+A specific language printing of a Card in a set. Alternate artwork, stamps, first-edition marks, and printed text corrections distinguish Prints even when the collector number stays the same.
+
+### finish (工艺)
+A surface treatment of a Print, such as reverse holo or Master Ball holo. Different finishes of one Print may have different images.
+
+### illustration (插画)
+Artwork shared by one or more Prints. Shared artwork alone does not establish Card identity.
+
+### standard text (标准文本)
+The wording of a Card’s current rules in a given language. The Japanese standard text serves as the original text.
+
+### printed text (印刷文本)
+The wording on a specific Print, including any wording superseded by errata.
+
+### counterpart (对应印刷)
+A designated Print of the same Card in a target language, viewed from a particular source Print. The correspondence can be one-way.
+
+### Set (系列)
+A collection of Prints that share a release and collector numbering scheme across one or more languages. A separately organized release with its own numbering scheme is a distinct Set.
+
+### Booster (补充包)
+A pack associated with a Set, defined by its possible contents and how they are selected.
+
+### Species (宝可梦物种)
+A Pokémon species identified by its National Pokédex number, shared by all its forms. Species and forms are associated with individual Prints and can vary across the Prints of a Card.
+
+### attack (招式) / ability (特性)
+An entry in a Card’s ordered list of attacks or abilities. Each entry belongs to its Card, even when another Card uses the same name.

@@ -1,0 +1,63 @@
+import { z } from 'zod';
+
+import { locale } from './basic';
+import { ability, attack, card, cardLocalization, moveLocalization } from './card';
+import { species, speciesForm } from './species';
+
+// Reprints can differ in both printed values and move order. Keep each
+// move's wording with its printed values independently of the standard text.
+export const printedText = z.strictObject({
+  ...card.omit({ cardId: true, ambit: true }).shape,
+  ...cardLocalization.omit({ cardId: true, locale: true, abilities: true, attacks: true }).shape,
+  abilities: ability.extend(moveLocalization.shape).array(),
+  attacks:   attack.extend(moveLocalization.shape).array(),
+  level:     card.shape.level.optional(),
+  flavor:    z.string().nullable().optional(),
+});
+
+export const printSpecies = z.strictObject({
+  id:    species.shape.dex,
+  forms: speciesForm.shape.id.array(),
+});
+
+export const finish = z.string().min(1);
+
+// Counterparts stay within one Card but can cross sets and collector numbers.
+// The number includes the disambiguating dagger for same-number variants.
+export const printReference = z.strictObject({
+  set:    z.string().min(1),
+  number: z.string().min(1),
+  lang:   locale,
+});
+
+export const print = printReference.extend({
+  cardId:      card.shape.cardId,
+  releaseDate: z.iso.date().nullable(),
+  rarity:      z.string().nullable(),
+
+  regulationMark: z.string().nullable(),
+  stamp:          z.string().nullable(),
+  edition:        z.string().nullable(),
+  artists:        z.string().array(),
+  illustrationId: z.string().nullable(),
+
+  species:      printSpecies.array(),
+  printedText:  printedText.nullable(),
+  counterparts: printReference.array(),
+
+  finishes:     finish.array(),
+  // A finish can share the default picture or supply its own.
+  image:        z.string().nullable(),
+  finishImages: z.record(finish, z.string()),
+});
+
+/** The actual text and values on one printing, including pre-errata wording. */
+export type PrintedText = z.infer<typeof printedText>;
+/** A species and the forms associated with a specific print. */
+export type PrintSpecies = z.infer<typeof printSpecies>;
+/** A surface treatment available on a print. */
+export type Finish = z.infer<typeof finish>;
+/** A print locator within a card. */
+export type PrintReference = z.infer<typeof printReference>;
+/** One language printing with its own artwork, text and available finishes. */
+export type Print = z.infer<typeof print>;
