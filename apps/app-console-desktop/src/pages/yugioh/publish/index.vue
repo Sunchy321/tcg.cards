@@ -72,7 +72,7 @@ import { getDesktopTaskSnapshot, startDesktopTask } from '~/lib/orpc';
 
 definePageMeta({ layout: 'admin', title: '游戏王发布' });
 
-const { targets, selected, select, reload: reloadTargets, error: targetError } = usePublishTargetSelection('yugioh', 'direct');
+const { targets, selected, select, reload: reloadTargets, error: targetError } = usePublishTargetSelection('yugioh');
 const hasPublishTarget = computed(() => selected.value?.configured === true);
 const targetLocked = ref(false);
 const controller = ref<{ attach(snapshot: TaskPageSnapshot): void }>();
@@ -81,11 +81,13 @@ const taskResult = ref<Record<string, unknown> | null>(null);
 const dryRun = ref(false);
 const publishType = ref('announcement');
 const publishTypes = [
-  { label: '卡牌数据', value: 'data' },
-  { label: '公告发布', value: 'announcement' },
+  { label: '卡牌数据', value: 'data', task: 'yugioh_publish' },
+  { label: '信息表', value: 'info', task: 'yugioh_info_publish' },
+  { label: '公告发布', value: 'announcement', task: 'yugioh_announcement_publish' },
 ];
 const storageKey = 'console-desktop-yugioh-publish-task';
 const RESULT_LABELS: Record<string, string> = {
+  formatCount:       '赛制',
   announcementCount: '公告',
   itemCount:         '公告条目',
   dryRun:            '仅预览',
@@ -111,9 +113,11 @@ const operations = computed<TaskOperation[]>(() => [{
     targetLocked.value = true;
     const params = { game: 'yugioh', targetId: target.id };
     try {
-      return publishType.value === 'announcement'
-        ? await startDesktopTask('yugioh_announcement_publish', { ...params, dryRun: dryRun.value })
-        : await startDesktopTask('yugioh_publish', params);
+      const type = publishTypes.find(item => item.value === publishType.value);
+      if (!type) {
+        throw new Error('请选择发布类型');
+      }
+      return await startDesktopTask(type.task, type.value === 'announcement' ? { ...params, dryRun: dryRun.value } : params);
     } finally {
       targetLocked.value = false;
     }
@@ -127,7 +131,7 @@ function onSnapshot(snapshot: TaskPageSnapshot) {
     return;
   }
   targetLocked.value = !['completed', 'failed', 'canceled', 'abandoned'].includes(task.status);
-  publishType.value = task.taskType === 'yugioh_publish' ? 'data' : 'announcement';
+  publishType.value = publishTypes.find(item => item.task === task.taskType)?.value ?? publishType.value;
   dryRun.value = task.dryRun ?? false;
   const target = targets.value.find(item => item.name === task.taskScopeSnapshot?.target);
   if (target && target.id !== selected.value?.id) {
@@ -149,7 +153,8 @@ onMounted(async () => {
   }
   await reloadTargets();
   const snapshot = await getDesktopTaskSnapshot(id).catch(() => null);
-  if (snapshot?.pageTask.kind === 'attached' && ['yugioh_publish', 'yugioh_announcement_publish'].includes(snapshot.pageTask.taskType)) {
+  const task = snapshot?.pageTask;
+  if (snapshot && task?.kind === 'attached' && publishTypes.some(item => item.task === task.taskType)) {
     controller.value?.attach(snapshot);
   }
 });

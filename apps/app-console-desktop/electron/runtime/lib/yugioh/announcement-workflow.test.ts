@@ -7,6 +7,7 @@ import { createDb } from '@tcg-cards/db';
 import { Card, Format } from '@tcg-cards/db/schema/local/yugioh';
 import { Format as RemoteFormat } from '@tcg-cards/db/schema/remote/yugioh';
 import { initialFormats } from '@tcg-cards/model/yugioh/schema/format';
+import type { ReportProgress } from './publish-progress';
 import { apply, get, list, publish, remove, save } from './announcement-workflow';
 
 // Only disposable databases with the shared schema and fixture cards 1 and 2.
@@ -36,9 +37,16 @@ test.skipIf(!origin)('OCG publication keeps the last successful edition until an
     expect(await call(router.list, undefined)).toContainEqual(expect.objectContaining({ id, itemCount: 1 }));
     await expect(publish(local, remote)).rejects.toThrow('应用');
     await call(router.apply, { dryRun: false });
-    expect(await publish(local, remote, true)).toMatchObject({ announcementCount: 1, itemCount: 1, dryRun: true });
+    const updates = new Map<string, number>();
+    /** Captures the final count for each step. */
+    const record: ReportProgress = async (step, done) => {
+      updates.set(step, done);
+    };
+    expect(await publish(local, remote, true, record)).toMatchObject({ announcementCount: 1, itemCount: 1, dryRun: true });
     expect(await get(remote, id)).toBeNull();
-    await publish(local, remote);
+    expect([...updates]).toEqual([['validate', 1]]);
+    await publish(local, remote, false, record);
+    expect([...updates]).toEqual([['validate', 1], ['notices', 1], ['items', 1]]);
     expect(await list(remote)).toContainEqual(expect.objectContaining({ id, itemCount: 1 }));
     expect((await get(remote, id))?.projection?.[0]?.effectiveDate).toBe('2026-04-02');
     await save(local, {

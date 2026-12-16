@@ -1,6 +1,7 @@
 import { and, asc, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { Announcement as Notice, AnnouncementItem as Item, Card, Format } from '@tcg-cards/db/schema/shared/yugioh';
 import { affectedFormats, type Announcement } from '@tcg-cards/model/yugioh/schema/announcement';
+import type { ReportProgress } from './publish-progress';
 import type { YugiohLocalDb as Db } from './yugioh-local-db';
 import { AnnouncementError, applyAnnouncements, replayAnnouncements } from './announcement';
 
@@ -102,8 +103,9 @@ export function apply(db: Db, today = new Date().toISOString().slice(0, 10)) {
 }
 
 /** Mirrors an applied stream atomically, keeping stable ids across retries. */
-export function publish(local: Db, remote: Db, dryRun = false) {
+export function publish(local: Db, remote: Db, dryRun = false, progress?: ReportProgress) {
   return locked(local, async tx => {
+    await progress?.('validate', 0, 1);
     const stream = await tx.select().from(Notice);
     if (!stream.length || stream.some(row => row.projection == null)) {
       throw new AnnouncementError('请先应用已保存的公告');
@@ -118,21 +120,33 @@ export function publish(local: Db, remote: Db, dryRun = false) {
         const name = rows.find(row => row.id === missing.announcementId)?.name;
         throw new AnnouncementError(name + ' 第 ' + (missing.order + 1) + ' 条：请先发布卡牌 ' + missing.cardId);
       }
+      await progress?.('validate', 1, 1);
       if (dryRun) {
         return;
       }
+      await progress?.('notices', 0, rows.length);
       const deletedAt = new Date();
       await target.update(Item).set({ deletedAt }).where(isNull(Item.deletedAt));
       await target.update(Notice).set({ deletedAt }).where(isNull(Notice.deletedAt));
-      for (const row of rows) {
+      for (const [index, row] of rows.entries()) {
         await target.insert(Notice).values(row).onConflictDoUpdate({ target: Notice.id, set: row });
+        if ((index + 1) % 10 === 0 || index + 1 === rows.length) {
+          await progress?.('notices', index + 1, rows.length);
+        }
       }
+      await progress?.('items', 0, items.length);
       // Item ids are immutable. Editing replaces them, so a retry only needs to restore visibility.
       for (let index = 0; index < items.length; index += 1000) {
         await target.insert(Item).values(items.slice(index, index + 1000))
           .onConflictDoUpdate({ target: Item.id, set: { deletedAt: null } });
+        if (index + 1000 < items.length) {
+          await progress?.('items', index + 1000, items.length);
+        }
       }
     });
+    if (!dryRun) {
+      await progress?.('items', items.length, items.length);
+    }
     return { announcementCount: rows.length, itemCount: items.length, dryRun };
   });
 }

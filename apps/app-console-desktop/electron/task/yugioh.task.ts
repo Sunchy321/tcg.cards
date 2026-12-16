@@ -1,6 +1,8 @@
 import { createDb } from '@tcg-cards/db';
 import { AnnouncementError } from '../runtime/lib/yugioh/announcement';
 import { publish } from '../runtime/lib/yugioh/announcement-workflow';
+import { publishFormats } from '../runtime/lib/yugioh/format-publish';
+import { publicationTask } from './yugioh-publish';
 import { requireYugiohPublishTarget } from '../runtime/lib/yugioh/publish-target';
 import { adaptLegacyDefinition } from './legacy-definition-adapter';
 import { registerTask } from './registry';
@@ -85,25 +87,24 @@ function imageImportDefinition(): TaskDefinition {
   };
 }
 
+/** Checks the destination captured at launch again when a task is retried or resumed. */
+function taskTarget(context: TaskStageContext) {
+  return requireYugiohPublishTarget(text(context.params, 'target'), text(context.params, 'targetFingerprint'));
+}
+
 /** Task definition for publishing one verified target snapshot. */
 function publishDefinition(): TaskDefinition {
-  return {
-    stages: () => [{
-      key:          'publish',
-      label:        '发布卡牌数据',
-      total:        null,
-      progressMode: 'unbound',
-      resumeMode:   'durable',
-      async run(context) {
-        const report = await publishYugiohCards({
-          operatorUserId: typeof context.params.operatorUserId === 'string' ? context.params.operatorUserId : undefined,
-          target:         text(context.params, 'target') || undefined,
-          onProgress:     progressReporter(context, { updateEvery: 1, checkpointEvery: 1 }),
-        });
-        await context.saveResult(report as unknown as Record<string, unknown>);
-      },
-    }],
-  };
+  return publicationTask(
+    () => ['prepare', 'cards', 'search', 'verify'],
+    async (context, onProgress) => ({
+      ...await publishYugiohCards({
+        operatorUserId: typeof context.params.operatorUserId === 'string' ? context.params.operatorUserId : undefined,
+        target:         taskTarget(context).target,
+        onProgress,
+      }),
+    }),
+    'durable',
+  );
 }
 
 /** Registers one simple Electron-owned task with a fresh Worker-side definition. */
@@ -194,7 +195,7 @@ registerSimpleTask({
 registerSimpleTask({
   taskType:            'yugioh_publish',
   label:               '游戏王卡牌发布',
-  version:             '2026-10-27:v1',
+  version:             '2026-12-16:v2',
   supportsResume:      true,
   admission:           { game: 'yugioh', connection: 'direct' },
   publishConfirmation: params => ({ target: text(params, 'target'), scope: '全部游戏王卡牌' }),
@@ -286,7 +287,7 @@ registerTask({
 registerSimpleTask({
   taskType:            'yugioh_announcement_publish',
   label:               '游戏王公告发布',
-  version:             '2026-12-13:v1',
+  version:             '2026-12-16:v2',
   supportsResume:      false,
   admission:           { game: 'yugioh', connection: 'direct' },
   publishConfirmation: params => ({ target: text(params, 'target'), scope: '全部游戏王公告' }),
@@ -295,25 +296,48 @@ registerSimpleTask({
     key:      `yugioh:${text(params, 'target')}:announcement_data`,
     snapshot: { game: 'yugioh', target: text(params, 'target') },
   }),
-}, () => ({
-  stages: () => [{
-    key:          'publish',
-    label:        '发布游戏王公告',
-    total:        null,
-    progressMode: 'unbound',
-    async run(context) {
-      const target = requireYugiohPublishTarget(text(context.params, 'target'));
-      const remote = createDb(target.connectionString);
-      try {
-        await context.saveResult(await publish(getYugiohLocalDb(), remote, context.params.dryRun === true));
-      } catch (error) {
-        if (error instanceof AnnouncementError) {
-          throw error;
-        }
-        throw new Error('公告发布失败，请检查目标连接和卡牌数据后重试。', { cause: error });
-      } finally {
-        await remote.$client.end({ timeout: 1 });
+}, () => publicationTask(
+  params => params.dryRun === true ? ['validate'] : ['validate', 'notices', 'items'],
+  async (context, progress) => {
+    const target = taskTarget(context);
+    const remote = createDb(target.connectionString);
+    try {
+      return await publish(getYugiohLocalDb(), remote, context.params.dryRun === true, progress);
+    } catch (error) {
+      if (error instanceof AnnouncementError) {
+        throw error;
       }
-    },
-  }],
-}));
+      throw new Error('公告发布失败，请检查目标连接和卡牌数据后重试。', { cause: error });
+    } finally {
+      await remote.$client.end({ timeout: 1 });
+    }
+  },
+));
+
+registerSimpleTask({
+  taskType:            'yugioh_info_publish',
+  label:               '游戏王信息表发布',
+  version:             '2026-12-16:v2',
+  supportsResume:      false,
+  admission:           { game: 'yugioh', connection: 'direct' },
+  publishConfirmation: params => ({ target: text(params, 'target'), scope: '全部游戏王赛制及禁限表' }),
+  scope:               params => ({
+    type:     'publish_stream',
+    key:      `yugioh:${text(params, 'target')}:info`,
+    snapshot: { game: 'yugioh', target: text(params, 'target') },
+  }),
+}, () => publicationTask(
+  () => ['read', 'formats'],
+  async (context, progress) => {
+    const target = taskTarget(context);
+    const remote = createDb(target.connectionString);
+    try {
+      const result = await publishFormats(getYugiohLocalDb(), remote, progress);
+      return { target: target.target, ...result };
+    } catch (error) {
+      throw new Error('信息表发布失败，请检查目标连接和赛制数据后重试。', { cause: error });
+    } finally {
+      await remote.$client.end({ timeout: 1 });
+    }
+  },
+));

@@ -5,6 +5,7 @@ import { findPublishTargetByName, readPublishTargets } from '../../runtime-confi
 /** Complete remote destination required by the Yu-Gi-Oh! publisher. */
 export interface YugiohPublishTarget {
   game:              string;
+  kind:              'account' | 'direct';
   target:            string;
   targetFingerprint: string;
   connectionString:  string;
@@ -31,12 +32,13 @@ export function getYugiohPublishTarget(targetName?: string) {
   const targetFingerprint = trimToNull(target?.targetFingerprint);
   const connectionString = trimToNull(target?.connectionString);
 
-  if (name == null || targetFingerprint == null || connectionString == null) {
+  if (target == null || name == null || targetFingerprint == null || connectionString == null) {
     return null;
   }
 
   return {
     game:   'yugioh',
+    kind:   target.kind,
     target: name,
     targetFingerprint,
     connectionString,
@@ -44,14 +46,18 @@ export function getYugiohPublishTarget(targetName?: string) {
 }
 
 /** Configured target returned or one safe configuration error raised. */
-export function requireYugiohPublishTarget(targetName?: string) {
+export function requireYugiohPublishTarget(targetName?: string, expectedFingerprint?: string) {
   const target = getYugiohPublishTarget(targetName);
+
+  if (target && expectedFingerprint && target.targetFingerprint !== expectedFingerprint) {
+    throw new ORPCError('BAD_REQUEST', { message: '发布目标已变更，请重新选择后再发布。' });
+  }
 
   if (target != null) {
     return target;
   }
 
   throw new ORPCError('INTERNAL_SERVER_ERROR', {
-    message: 'Yu-Gi-Oh! publish target is not fully configured. Select a publish target before publishing.',
+    message: '发布目标不可用，请检查连接或重新登录后再发布。',
   });
 }

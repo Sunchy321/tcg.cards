@@ -34,6 +34,7 @@ import {
 import { activateSearchPublication, markSearchPublicationUnavailable } from '../search-publication';
 import { resolveYugiohPublishTarget } from '../runtime/desktop-database';
 import { getYugiohLocalDb } from './yugioh-local-db';
+import type { ReportProgress } from './publish-progress';
 import { requireYugiohPublishTarget } from './publish-target';
 
 /** Complete shared-domain card bundle included in local and remote manifests. */
@@ -80,14 +81,6 @@ export interface YugiohPublishReport extends CardPublishCounts {
   createdAt:            string;
   completedAt:          string | null;
   pendingRowCount?:     number;
-}
-
-/** Optional progress update emitted during one desktop publication. */
-export interface YugiohPublishProgress {
-  phase:           string;
-  message:         string;
-  completedCount?: number;
-  totalCount?:     number;
 }
 
 /** Remote card identity drift that requires manual target cleanup. */
@@ -525,10 +518,11 @@ async function loadRemotePublishCards(db: ReturnType<typeof createDb>) {
 async function loadPreviousHashes(
   db: ReturnType<typeof getYugiohLocalDb>,
   game: string,
+  target: string,
 ) {
   const baseline = await db.select()
     .from(PublishBaseline)
-    .where(eq(PublishBaseline.game, game))
+    .where(and(eq(PublishBaseline.game, game), eq(PublishBaseline.target, target)))
     .limit(1)
     .then(rows => rows[0] ?? null);
 
@@ -554,7 +548,7 @@ export async function createYugiohPublishPlan(targetName?: string) {
   const destination = requireYugiohPublishTarget(targetName);
   const db = getYugiohLocalDb();
   const cards = await loadLocalPublishCards(db);
-  const { baseline, hashes } = await loadPreviousHashes(db, destination.game);
+  const { baseline, hashes } = await loadPreviousHashes(db, destination.game, destination.target);
   const plan = buildCardPublishPlan(cards, hashes);
   const batch = await db.insert(PublishBatch).values({
     game:                 destination.game,
@@ -601,7 +595,9 @@ async function failPublishBatch(
 async function syncRemoteSearchProjection(
   localDb: ReturnType<typeof getYugiohLocalDb>,
   remoteDb: ReturnType<typeof createDb>,
+  progress?: ReportProgress,
 ) {
+  await progress?.('search', 0, 1);
   const now = new Date();
   await remoteDb.transaction(async tx => {
     await tx.update(LocalSearchCardLocalization)
@@ -619,6 +615,9 @@ async function syncRemoteSearchProjection(
       asc(LocalSearchCardLocalization.locale),
       asc(LocalSearchCardLocalization.source),
     );
+  const total = cards.length + localizations.length;
+  let done = 0;
+  await progress?.('search', done, total);
   for (const chunk of chunkValues(cards, 500)) {
     await remoteDb.insert(LocalSearchCard)
       .values(chunk)
@@ -626,6 +625,8 @@ async function syncRemoteSearchProjection(
         target: LocalSearchCard.cardId,
         set:    remoteSearchCardConflictValues,
       });
+    done += chunk.length;
+    await progress?.('search', done, total);
   }
   for (const chunk of chunkValues(localizations, 1000)) {
     await remoteDb.insert(LocalSearchCardLocalization)
@@ -638,13 +639,15 @@ async function syncRemoteSearchProjection(
         ],
         set: remoteSearchLocalizationConflictValues,
       });
+    done += chunk.length;
+    await progress?.('search', done, total);
   }
 }
 
 /** Planned local rows applied to the verified remote with resumable chunks. */
 export async function executeYugiohPublishBatch(
   batchId: string,
-  options?: { operatorUserId?: string, target?: string, onProgress?: (progress: YugiohPublishProgress) => unknown },
+  options?: { operatorUserId?: string, target?: string, onProgress?: ReportProgress },
 ) {
   const localDb = getYugiohLocalDb();
   const batch = await localDb.select()
@@ -671,16 +674,14 @@ export async function executeYugiohPublishBatch(
     throw error;
   }
 
-  const liveTarget = await resolveYugiohPublishTarget({
-    game:             target.game,
-    target:           target.target,
-    connectionString: target.connectionString,
-  });
-
-  if (liveTarget.targetFingerprint !== target.targetFingerprint) {
-    const error = new RemoteIdentityDriftError('Live publish target fingerprint differs from the configured binding.');
-    await failPublishBatch(localDb, batch.id, error);
-    throw error;
+  // The issuer binds an account target independently of its temporary PostgreSQL login.
+  if (target.kind === 'direct') {
+    const liveTarget = await resolveYugiohPublishTarget(target);
+    if (liveTarget.targetFingerprint !== target.targetFingerprint) {
+      const error = new RemoteIdentityDriftError('发布目标与保存的配置不一致，请检查连接设置。');
+      await failPublishBatch(localDb, batch.id, error);
+      throw error;
+    }
   }
 
   const remoteDb = createDb(target.connectionString);
@@ -703,7 +704,7 @@ export async function executeYugiohPublishBatch(
     const remoteCards = await loadRemotePublishCards(remoteDb);
     const remoteLedger = await remoteDb.select()
       .from(PublishLedger)
-      .where(eq(PublishLedger.game, target.game))
+      .where(and(eq(PublishLedger.game, target.game), eq(PublishLedger.target, target.target)))
       .limit(1)
       .then(rows => rows[0] ?? null);
     const remotePlan = buildCardPublishPlan(remoteCards, new Map());
@@ -735,15 +736,11 @@ export async function executeYugiohPublishBatch(
     const pending = selectResumablePublishRows(batchRows);
     const cardsById = new Map(localCards.map(card => [card.card.id, card]));
     const chunks = chunkValues(pending, 500);
-    let completedCount = 0;
-
+    const total = batch.changedRowCount;
+    let completedCount = total - pending.length;
+    await options?.onProgress?.('prepare', 1, 1);
+    await options?.onProgress?.('cards', completedCount, total);
     await markSearchPublicationUnavailable(remoteDb, 'yugioh');
-    await options?.onProgress?.({
-      phase:      'publishing',
-      message:    '正在发布卡牌到测试 remote…',
-      completedCount,
-      totalCount: pending.length,
-    });
 
     for (const chunk of chunks) {
       const cards = chunk.map(row => {
@@ -821,16 +818,11 @@ export async function executeYugiohPublishBatch(
       }
 
       completedCount += chunk.length;
-      await options?.onProgress?.({
-        phase:      'publishing',
-        message:    '正在发布卡牌到测试 remote…',
-        completedCount,
-        totalCount: pending.length,
-      });
+      await options?.onProgress?.('cards', completedCount, total, true);
     }
 
-    await syncRemoteSearchProjection(localDb, remoteDb);
-
+    await syncRemoteSearchProjection(localDb, remoteDb, options?.onProgress);
+    await options?.onProgress?.('verify', 0, 1);
     const finalRemoteCards = await loadRemotePublishCards(remoteDb);
     const remoteManifest = buildCardPublishPlan(finalRemoteCards, new Map()).manifestHash;
 
@@ -855,9 +847,8 @@ export async function executeYugiohPublishBatch(
         changedRowCount:   batch.changedRowCount,
         publishedAt,
       }).onConflictDoUpdate({
-        target: PublishLedger.game,
+        target: [PublishLedger.game, PublishLedger.target],
         set:    {
-          target:            target.target,
           targetFingerprint: target.targetFingerprint,
           batchId:           batch.id,
           operatorUserId:    options?.operatorUserId ?? null,
@@ -884,9 +875,8 @@ export async function executeYugiohPublishBatch(
       totalRowCount:     batch.totalRowCount,
       publishedAt,
     }).onConflictDoUpdate({
-      target: PublishBaseline.game,
+      target: [PublishBaseline.game, PublishBaseline.target],
       set:    {
-        target:            target.target,
         targetFingerprint: target.targetFingerprint,
         batchId:           batch.id,
         manifestHash:      batch.manifestHash,
@@ -906,7 +896,7 @@ export async function executeYugiohPublishBatch(
       throw new Error('Completed publish batch could not be reloaded.');
     }
 
-    await options?.onProgress?.({ phase: 'completed', message: '测试 remote 发布完成。' });
+    await options?.onProgress?.('verify', 1, 1);
     return buildPublishReport(completed);
   } finally {
     await remoteDb.$client.end({ timeout: 1 });
@@ -917,8 +907,20 @@ export async function executeYugiohPublishBatch(
 export async function publishYugiohCards(options?: {
   operatorUserId?: string;
   target?:         string;
-  onProgress?:     (progress: YugiohPublishProgress) => unknown;
+  onProgress?:     ReportProgress;
 }) {
+  await options?.onProgress?.('prepare', 0, 1);
+  // Check the local conflict key before a remote commit can leave an older client without a baseline.
+  const [key] = await getYugiohLocalDb().execute(sql`
+    select array_agg(a.attname::text order by a.attname) = array['game', 'target'] as ready
+    from pg_constraint c
+    join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any(c.conkey)
+    where c.conrelid = 'yugioh_data.publish_baselines'::regclass and c.contype = 'p'
+  `);
+  if (key?.ready !== true) {
+    throw new Error('请先更新本地数据库，再发布游戏王卡牌。');
+  }
+
   const incomplete = await getIncompleteYugiohPublishBatch(options?.target);
 
   if (incomplete != null) {

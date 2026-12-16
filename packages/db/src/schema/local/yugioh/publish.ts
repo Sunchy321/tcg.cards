@@ -98,7 +98,7 @@ export const PublishBatchRow = dataSchema.table('publish_batch_rows', {
 
 /** Last successful local manifest retained for one remote target. */
 export const PublishBaseline = dataSchema.table('publish_baselines', {
-  game:              text('game').primaryKey(),
+  game:              text('game').notNull(),
   target:            text('target').notNull(),
   targetFingerprint: text('target_fingerprint').notNull(),
   batchId:           uuid('batch_id')
@@ -113,6 +113,7 @@ export const PublishBaseline = dataSchema.table('publish_baselines', {
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
 }, table => [
+  primaryKey({ columns: [table.game, table.target] }),
   index('publish_baselines_batch_id_idx').on(table.batchId),
   check('publish_baselines_total_row_count_nonnegative_chk', sql`${table.totalRowCount} >= 0`),
 ]);
