@@ -1,13 +1,3 @@
-// import type { LocaleMessageValue } from 'vue-i18n';
-
-// import { GAMES } from '#shared';
-
-// const gameI18n = import.meta.glob<LocaleMessageValue>('./*/index.ts', { eager: true, import: 'default' });
-
-import omni from './omni';
-import magic from './magic';
-import hearthstone from './hearthstone';
-
 export default {
   lang: {
     '$self': '简体中文',
@@ -16,10 +6,12 @@ export default {
     'de':  '德语',
     'es':  '西班牙语',
     'fr':  '法语',
+    'id':  '印度尼西亚语',
     'it':  '意大利语',
     'ja':  '日语',
     'ko':  '韩语',
     'mx':  '墨西哥语',
+    'nl':  '荷兰语',
     'pl':  '波兰语',
     'pt':  '葡萄牙语',
     'ru':  '俄语',
@@ -32,6 +24,8 @@ export default {
     'ar':  '阿拉伯语',
     'sa':  '梵文',
     'ph':  '非瑞克西亚文',
+    'dw':  '矮人语',
+    'tlh': '克林贡语',
 
     'en:asia': '英文（亚洲）',
     'zhs:pro': '简体中文（YGOPro)',
@@ -44,6 +38,9 @@ export default {
     error: {
       'unknown-token':   '未知符号',
       'unknown-command': '未知命令{name}',
+      'mixed-separator': '「{value}」里混用了多种分隔符，同一取值内请只使用一种分隔符',
+      'empty-term':      '「{value}」里存在空项，请检查分隔符是否多余（分隔符后不能有空格）',
+      'fallback':        '查询无法解析，请检查写法后重试',
     },
 
     separator: {
@@ -53,7 +50,9 @@ export default {
 
     operator: {
       'match':            '匹配',
+      'has-print':        '存在印刷为',
       'not-match':        '不匹配',
+      'not-has-print':    '不存在印刷为',
       'equal':            '等于',
       'not-equal':        '不等于',
       'less-than':        '小于',
@@ -78,10 +77,6 @@ export default {
       '!': '并非',
     },
   },
-
-  // omnisearch: gameI18n['./omnisearch/index.ts'],
-
-  // ...Object.fromEntries(GAMES.map(g => [g, gameI18n[`./${g}/index.ts`]])),
 
   settings: {
     $self:       '设置',
@@ -131,15 +126,20 @@ export default {
     general: {
       $self:      '通用',
       uiLanguage: '界面语言',
+      theme:      '主题',
+      themeLight: '浅色',
+      themeDark:  '深色',
+      themeAuto:  '自动',
     },
 
     game: {
-      $self:    '游戏',
-      language: '游戏语言',
+      $self:            '游戏',
+      language:         '游戏语言',
+      searchLayout:     '搜索布局',
+      searchLayoutGrid: '网格',
+      searchLayoutList: '列表',
+      setAsDefault:     '设为默认',
+      resetToDefault:   '重置为默认',
     },
   },
-
-  omni,
-  magic,
-  hearthstone,
 };

@@ -8,6 +8,7 @@ import omni from './omni';
 import magic from './magic';
 import hearthstone from './hearthstone';
 import yugioh from './yugioh';
+import pokemon from './pokemon';
 
 export default {
   lang: {
@@ -151,4 +152,5 @@ export default {
   magic,
   hearthstone,
   yugioh,
+  pokemon,
 };

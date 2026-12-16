@@ -3,6 +3,7 @@ export const GAMES = [
   'hearthstone',
   'yugioh',
   'shadowverse',
+  'pokemon',
 ] as const;
 
 export type Game = (typeof GAMES)[number];

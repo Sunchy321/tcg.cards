@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { locale as magicLocale } from './magic/schema/basic';
 import { locale as hearthstoneLocale } from './hearthstone/schema/basic';
+import { locale as pokemonLocale } from './pokemon/schema/basic';
 
 export const locale = z.enum(['en', 'zhs']);
 
@@ -28,6 +29,13 @@ export const hearthstoneConfig = z.strictObject({
 }).strip();
 
 export type HearthstoneConfig = z.infer<typeof hearthstoneConfig>;
+
+export const pokemonConfig = z.strictObject({
+  locale:       pokemonLocale.default('en'),
+  searchLayout: z.enum(['grid', 'list', 'table']).default('grid'),
+}).strip();
+
+export type PokemonConfig = z.infer<typeof pokemonConfig>;
 
 /** Card languages available from Yu-Gi-Oh! card data sources. */
 export const yugiohLocale = z.enum(['ja', 'en', 'zhs', 'ae', 'ko', 'fr', 'de', 'it', 'es', 'pt']);

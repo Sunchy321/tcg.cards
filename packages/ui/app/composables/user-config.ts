@@ -1,4 +1,4 @@
-import { globalConfig, hearthstoneConfig, locale, magicConfig, yugiohConfig } from '@tcg-cards/model/user-config';
+import { globalConfig, hearthstoneConfig, locale, magicConfig, pokemonConfig, yugiohConfig } from '@tcg-cards/model/user-config';
 import type { GlobalConfig } from '@tcg-cards/model/user-config';
 import type { z } from 'zod';
 
@@ -8,6 +8,7 @@ const configSchemas: Record<string, z.ZodType> = {
   global:      globalConfig,
   hearthstone: hearthstoneConfig,
   magic:       magicConfig,
+  pokemon:     pokemonConfig,
   yugioh:      yugiohConfig,
 };
 

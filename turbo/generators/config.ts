@@ -57,17 +57,29 @@ export default function generator(plop: PlopTypes.NodePlopAPI): void {
           base: "templates/site",
           templateFiles: "templates/site/**"
         },
+        // --- Env example ---
+        {
+          type: "add",
+          path: "{{ turbo.paths.root }}/apps/site-{{ gameId }}/.env.example",
+          templateFile: "templates/env.example.hbs"
+        },
         // --- Add game to shared GAMES list (append to end) ---
         {
           type: "modify",
-          path: "{{ turbo.paths.root }}/packages/shared/src/games.ts",
+          path: "{{ turbo.paths.root }}/packages/base/src/games.ts",
           pattern: /\] as const;/,
           template: "  '{{ gameId }}',\n] as const;"
+        },
+        // --- Model basic schema file ---
+        {
+          type: "add",
+          path: "{{ turbo.paths.root }}/packages/model/src/{{ gameId }}/schema/basic.ts",
+          templateFile: "templates/model/schema/basic.ts.hbs"
         },
         // --- DB schema file ---
         {
           type: "add",
-          path: "{{ turbo.paths.root }}/packages/db/src/schema/{{ gameId }}/schema.ts",
+          path: "{{ turbo.paths.root }}/packages/db/src/schema/shared/{{ gameId }}/schema.ts",
           templateFile: "templates/db/schema/schema.ts.hbs"
         }
       ];

@@ -1,0 +1,10 @@
+import { z } from 'zod';
+
+export const id = '{{ gameId }}';
+
+export const mainLocale = z.enum(['en']).describe('mainLocale');
+
+export const locale = z.enum(mainLocale.options).describe('locale');
+
+export type MainLocale = z.infer<typeof mainLocale>;
+export type Locale = z.infer<typeof locale>;

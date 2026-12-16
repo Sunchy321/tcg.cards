@@ -1,4 +1,6 @@
-import { fileURLToPath } from 'url'
+import { fileURLToPath } from 'url';
+import { IconUsageScanner } from '@nuxt/icon/utils';
+import { useNuxt } from 'nuxt/kit';
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -30,6 +32,10 @@ export default defineNuxtConfig({
     '#schema': fileURLToPath(new URL('./node_modules/@tcg-cards/db/src/schema', import.meta.url)),
   },
 
+  components: [
+    { path: '~/components', pathPrefix: false },
+  ],
+
   routeRules: {
     '/': { prerender: true },
   },
@@ -60,7 +66,29 @@ export default defineNuxtConfig({
   },
 
   icon: {
-    provider: 'server',
+    provider:      'none',
+    serverBundle:  false,
+    fallbackToApi: false,
+    collections:   ['lucide', 'simple-icons', 'i'],
+    clientBundle:  {
+      scan: {
+        globInclude:       ['app/**/*.{vue,ts,js,jsx,tsx}'],
+        ignoreCollections: ['i'],
+      },
+      includeCustomCollections: true,
+    },
+  },
+
+  hooks: {
+    'modules:done'() {
+      const nuxt = useNuxt();
+
+      nuxt.hook('icon:clientBundleIcons', icons => {
+        // Nuxt UI resolves icon names from app configuration at runtime.
+        const scanner = new IconUsageScanner({ ignoreCollections: ['i'] });
+        scanner.extractFromCode(JSON.stringify(nuxt.options.appConfig), icons);
+      });
+    },
   },
 
   i18n: {
