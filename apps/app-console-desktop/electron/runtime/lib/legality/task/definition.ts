@@ -7,6 +7,7 @@ import { missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/l
 
 import { getLocalDb } from '../../hearthstone/hsdata-local-db';
 import { rebuildHearthstoneSearchData } from '../../hearthstone/search-data';
+import { rebuildYugiohSearchData } from '../../yugioh/search-data';
 import {
   finishLegalityRun,
   prepareLegalityRun,
@@ -113,6 +114,8 @@ function createLegalityTask(game: Game, taskType: string) {
       if (game === 'hearthstone') {
         // The local projection must reflect every page before the task reports success.
         await rebuildHearthstoneSearchData(getLocalDb());
+      } else if (game === 'yugioh') {
+        await rebuildYugiohSearchData(getLocalDb());
       }
       return finishLegalityRun(ctx.run);
     })

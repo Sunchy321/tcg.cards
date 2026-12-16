@@ -13,6 +13,6 @@ export const SearchPublicationMetadata = pgTable('search_publication_metadata', 
   updatedAt:       timestamp('updated_at').defaultNow().$onUpdate(() => new Date()).notNull(),
 }, table => [
   primaryKey({ columns: [table.game] }),
-  check('search_publication_metadata_game_chk', sql`${table.game} IN ('magic', 'hearthstone')`),
+  check('search_publication_metadata_game_chk', sql`${table.game} IN ('magic', 'hearthstone', 'yugioh')`),
   check('search_publication_metadata_schema_version_chk', sql`${table.schemaVersion} > 0`),
 ]);

@@ -30,6 +30,21 @@ const cs = create
   .table([CardSearchView])
   .use({ ...builtin });
 
+/** Reports whether the runtime command table is the normalized search projection. */
+function isProjectionTable(table: typeof CardSearchView): boolean {
+  return (table as unknown as { searchProjection?: boolean }).searchProjection === true;
+}
+
+/** Reads one normalized projection column by its runtime key. */
+function projectionColumn(table: typeof CardSearchView, key: string): SQLWrapper {
+  return (table as unknown as Record<string, SQLWrapper>)[key]!;
+}
+
+/** Returns the level, rank, or Link rating expression for either table shape. */
+function ratingColumn(table: typeof CardSearchView, key: 'level' | 'rank' | 'link'): SQLWrapper {
+  return isProjectionTable(table) ? projectionColumn(table, key) : sql`(${table.level} & 255)`;
+}
+
 /** Carries value matching metadata shared by text command handlers. */
 type TextMeta = {
   multiline: boolean;
@@ -319,7 +334,7 @@ export const level = cs
       isMonster(table),
       not(hasTypeSub(table, 'xyz')),
       not(hasTypeSub(table, 'link')),
-      numericComparison(sql`(${table.level} & 255)`, operator, number),
+      numericComparison(ratingColumn(table, 'level'), operator, number),
     )!;
 
     return withQualifier(qualifier, positive);
@@ -333,7 +348,7 @@ export const rank = cs
     const positive = and(
       isMonster(table),
       hasTypeSub(table, 'xyz'),
-      numericComparison(sql`(${table.level} & 255)`, operator, number),
+      numericComparison(ratingColumn(table, 'rank'), operator, number),
     )!;
 
     return withQualifier(qualifier, positive);
@@ -347,7 +362,7 @@ export const link = cs
     const positive = and(
       isMonster(table),
       hasTypeSub(table, 'link'),
-      numericComparison(sql`(${table.level} & 255)`, operator, number),
+      numericComparison(ratingColumn(table, 'link'), operator, number),
     )!;
 
     return withQualifier(qualifier, positive);
@@ -358,8 +373,12 @@ export const scale = cs
   .commands.scale
   .handler(({ value, operator, qualifier }, { table }) => {
     const number = nonNegativeInteger(value);
-    const left = sql`((${table.level} >> 24) & 255)`;
-    const right = sql`((${table.level} >> 16) & 255)`;
+    const left = isProjectionTable(table)
+      ? projectionColumn(table, 'scaleLeft')
+      : sql`((${table.level} >> 24) & 255)`;
+    const right = isProjectionTable(table)
+      ? projectionColumn(table, 'scaleRight')
+      : sql`((${table.level} >> 16) & 255)`;
     const positive = and(
       isMonster(table),
       hasTypeSub(table, 'pendulum'),
@@ -382,7 +401,9 @@ export const linkArrow = cs
     }
 
     const requested = parsed.mask;
-    const arrowSet = sql`(case when ${hasTypeSub(table, 'link')} then (coalesce(${table.defense}, 0) & ${yugiohLinkArrowMask}) else 0 end)`;
+    const arrowSet = isProjectionTable(table)
+      ? sql`(case when ${hasTypeSub(table, 'link')} then coalesce(${projectionColumn(table, 'linkArrows')}, 0) else 0 end)`
+      : sql`(case when ${hasTypeSub(table, 'link')} then (coalesce(${table.defense}, 0) & ${yugiohLinkArrowMask}) else 0 end)`;
     let positive: SQL;
 
     switch (operator) {

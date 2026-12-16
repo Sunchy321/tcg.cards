@@ -22,6 +22,7 @@ import type { SearchTimingRecorder } from '#search/server/timing';
 
 import { getCardDb } from '../utils/card-db';
 import { cardStats, normalizeCardText, pickCardLocalization } from '../utils/card-display';
+import { yugiohPgEssentialSearchAdapter, yugiohPgSearchAdapter } from './accelerated-adapter';
 import { order as orderCommand } from './command-list';
 import { CardSearchView, cardSearchViewRows } from './schema';
 
@@ -286,7 +287,7 @@ export const search = as
       elapsed: Date.now() - startTime,
       ambit:  landing,
     };
-  });
+  }, { acceleratedAdapter: yugiohPgSearchAdapter });
 
 /** Shapes the compact list-only result rows used by the search page. */
 export const essential = as
@@ -300,4 +301,4 @@ export const essential = as
       ...result,
       result: essentialRows,
     };
-  });
+  }, { acceleratedAdapter: yugiohPgEssentialSearchAdapter });

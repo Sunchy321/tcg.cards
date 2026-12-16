@@ -13,6 +13,7 @@ import { regions } from '@tcg-cards/model/yugioh/schema/release';
 import { calendarDays, refreshBirthdays } from '../runtime/lib/yugioh/konami/birthdays';
 import { resolvePath } from '../runtime/lib/game-paths';
 import { projectYugiohCards } from '../runtime/lib/yugioh/project-cards';
+import { rebuildYugiohSearchData } from '../runtime/lib/yugioh/search-data';
 import { getYugiohLocalDb } from '../runtime/lib/yugioh/yugioh-local-db';
 
 /** Reads one string launch parameter without exposing the rest of the task payload. */
@@ -163,10 +164,13 @@ registerSimpleTask({
       if (!directory) {
         throw new Error('请先在游戏王设置中选择数据目录。');
       }
-      await context.saveResult(await projectYugiohCards(getYugiohLocalDb(), directory, {
+      const database = getYugiohLocalDb();
+      const result = await projectYugiohCards(database, directory, {
         signal:     context.signal,
         onProgress: update => context.progress(update),
-      }));
+      });
+      await rebuildYugiohSearchData(database);
+      await context.saveResult(result);
     },
   }],
 }));
