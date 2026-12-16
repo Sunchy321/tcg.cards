@@ -9,14 +9,15 @@
     "#db/db": "@tcg-cards/db/db"
   },
   "scripts": {
-    "build": "nuxt build",
+    "build": "nuxt build --dotenv .env.production",
     "dev": "nuxt dev",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
     "typecheck": "nuxt typecheck",
     "test": "bun test",
-    "search:local": "bun scripts/search-local.ts"
+    "search:local": "bun scripts/search-local.ts",
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.95",

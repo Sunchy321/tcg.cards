@@ -30,4 +30,4 @@ localConnectionString = "postgres://user:password@127.0.0.1:5432/tcg_cards"
 [[d1_databases]]
 binding = "YUGIOH_SEARCH_DB"
 database_name = "yugioh-search"
-database_id = "REPLACE_WITH_YUGIOH_SEARCH_D1_DATABASE_ID"
+database_id = "aaced50b-7749-4181-a3e0-13e7b5b3f5b2"

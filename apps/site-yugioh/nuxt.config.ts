@@ -43,6 +43,15 @@ export default defineNuxtConfig({
 
   compatibilityDate: '2025-07-15',
 
+  nitro: {
+    preset: 'cloudflare_module',
+
+    cloudflare: {
+      deployConfig: true,
+      nodeCompat:   true,
+    },
+  },
+
   icon: {
     provider:      'none',
     serverBundle:  false,
