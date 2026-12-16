@@ -76,7 +76,8 @@
 
           <UButton
             icon="lucide:settings"
-            to="/settings"
+            :to="hasSettings ? '/settings' : undefined"
+            :disabled="!hasSettings"
             color="neutral"
             variant="ghost"
             class="text-white hover:bg-white/20 hover:text-white"
@@ -97,6 +98,7 @@
 const appConfig = useAppConfig();
 const router = useRouter();
 const route = useRoute();
+const hasSettings = router.getRoutes().some(item => item.path === '/settings');
 const title = useTitle();
 const titleType = useTitleType();
 const { getParams, paramItems, paramValues } = useParams();

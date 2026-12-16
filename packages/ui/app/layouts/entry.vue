@@ -4,6 +4,7 @@
       <slot name="input">
         <UInput
           v-model="searchInput"
+          :disabled="!hasSearch"
           class="entry-search w-[90%] overflow-hidden rounded-md md:w-[75%]"
           size="xl"
           :aria-label="$t('searchBox.label')"
@@ -12,6 +13,7 @@
           <template #trailing>
             <UButton
               icon="lucide:search"
+              :disabled="!hasSearch"
               variant="ghost"
               color="neutral"
               size="sm"
@@ -33,6 +35,7 @@
 import MainLayout from './main.vue';
 
 const router = useRouter();
+const hasSearch = router.getRoutes().some(item => item.path === '/search');
 const searchInput = useSearchInput();
 
 // Runs a search when the shared entry input contains a query.

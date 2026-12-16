@@ -1,4 +1,11 @@
 export default {
+  pokemon: {
+    $self:    'Pokémon TCG',
+    advanced: 'Advanced search',
+    sets:     'Expansions',
+    news:     'News',
+  },
+
   lang: {
     '$self': 'English',
 

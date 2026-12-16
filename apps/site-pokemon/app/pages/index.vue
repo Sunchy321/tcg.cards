@@ -1,8 +1,31 @@
 <template>
-  <div>
-    <UPageHero
-      title="Pokemon"
-      description="Welcome to the Pokemon card game site."
-    />
+  <div class="grid grid-cols-3 gap-4 mt-8">
+    <div
+      v-for="entry in entries"
+      :key="entry.label"
+      class="flex flex-col gap-2 justify-start items-center"
+    >
+      <button
+        type="button"
+        disabled
+        class="entry-link"
+      >
+        <UIcon :name="entry.icon" class="text-md shrink-0" />
+        <span>{{ $t(entry.label) }}</span>
+      </button>
+    </div>
   </div>
 </template>
+
+<script setup lang="ts">
+definePageMeta({ layout: 'entry' });
+
+const { t } = useI18n();
+useTitle(() => t('pokemon.$self'));
+
+const entries = [
+  { icon: 'lucide:sliders-horizontal', label: 'pokemon.advanced' },
+  { icon: 'lucide:library', label: 'pokemon.sets' },
+  { icon: 'lucide:megaphone', label: 'pokemon.news' },
+];
+</script>

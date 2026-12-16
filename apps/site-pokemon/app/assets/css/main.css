@@ -1,2 +1,40 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+@theme static {
+  --color-pokemon-50:  #eff6ff;
+  --color-pokemon-100: #dbeafe;
+  --color-pokemon-200: #bfdbfe;
+  --color-pokemon-300: #93c5fd;
+  --color-pokemon-400: #60a5fa;
+  --color-pokemon-500: #3b82f6;
+  --color-pokemon-600: #2563eb;
+  --color-pokemon-700: #1d4ed8;
+  --color-pokemon-800: #1e40af;
+  --color-pokemon-900: #1e3a8a;
+  --color-pokemon-950: #172554;
+}
+
+:root {
+  --color-theme-from: var(--color-pokemon-600);
+  --color-theme-via: var(--color-pokemon-700);
+  --color-theme-to: var(--color-pokemon-900);
+  --color-entry-search-bg: var(--color-pokemon-50);
+  --color-entry-search-text: var(--color-pokemon-950);
+  --color-entry-search-ring: color-mix(in srgb, var(--color-pokemon-800) 36%, transparent);
+  --color-entry-search-focus-ring: color-mix(in srgb, var(--color-pokemon-900) 58%, transparent);
+  --color-entry-search-shadow: color-mix(in srgb, var(--color-pokemon-950) 32%, transparent);
+}
+
+.dark {
+  --color-entry-search-bg: var(--color-pokemon-950);
+  --color-entry-search-text: var(--color-pokemon-50);
+  --color-entry-search-ring: rgb(255 255 255 / 0.22);
+  --color-entry-search-focus-ring: rgb(255 255 255 / 0.44);
+  --color-entry-search-shadow: rgb(0 0 0 / 0.36);
+}
+
+/* The bundled Poké Ball SVG has a fixed dark stroke. */
+header .i-i\:pokemon-logo {
+  filter: brightness(0) invert(1);
+}

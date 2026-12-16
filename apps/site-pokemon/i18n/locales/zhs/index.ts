@@ -1,4 +1,11 @@
 export default {
+  pokemon: {
+    $self:    '宝可梦集换式卡牌游戏',
+    advanced: '高级搜索',
+    sets:     '扩充包',
+    news:     '公告',
+  },
+
   lang: {
     '$self': '简体中文',
 

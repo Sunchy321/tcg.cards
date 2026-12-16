@@ -3,7 +3,7 @@ import { mainLocale } from '#model/pokemon/schema/basic';
 export default defineAppConfig({
   ui: {
     colors: {
-      primary: 'green',
+      primary: 'pokemon',
       neutral: 'slate',
     },
   },
