@@ -7,7 +7,7 @@ import type { CommandArgType } from '#search/command/types';
 import { parseAmbitValue } from '#search/server/ambit';
 import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
 
-import { and, arrayContains, not, or, sql } from 'drizzle-orm';
+import { and, arrayContains, asc, desc, not, or, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
 
 import { yugiohLocale } from '#model/user-config';
@@ -15,7 +15,9 @@ import { model } from '#model/yugioh/search';
 import {
   cardTypeTokens,
   isCardTypeToken,
+  parseYugiohFormatFilter,
   parseYugiohLinkArrowValue,
+  parseYugiohOrderValue,
   yugiohAttributeMasks,
   yugiohLinkArrowMask,
   yugiohRaceMasks,
@@ -494,4 +496,124 @@ export const cid = cs
     }
 
     return withQualifier(qualifier, sql`${table.cid} = ${parsed}::bigint`);
+  });
+
+/** Matches a format's availability, exact status, or point cost. */
+export const format = cs
+  .commands.format
+  .handler(({ value, qualifier }, { table }) => {
+    const parsed = parseYugiohFormatFilter(value);
+    if (parsed == null) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    // An overall string applies to every format; otherwise read the map entry.
+    const stored = sql`case
+      when jsonb_typeof(${table.legalities}) = 'string' then ${table.legalities} #>> '{}'
+      else ${table.legalities} ->> ${parsed.format}
+    end`;
+    const status = sql`split_part(${stored}, ':', 1)`;
+    const rawScore = sql`split_part(${stored}, ':', 2)`;
+    const points = sql`case
+      when ${status} = 'legal' then 0::numeric
+      when ${status} = 'score' and ${rawScore} ~ '^[0-9]+(\\.[0-9]+)?$' then ${rawScore}::numeric
+      else null
+    end`;
+
+    let match: SQL;
+    if (parsed.kind === 'available') {
+      match = sql`${status} in ('legal', 'limited', 'semi-limited', 'score')`;
+    } else if (parsed.kind === 'status') {
+      match = parsed.status === 'score'
+        ? sql`${status} = 'score' and ${points} > 0`
+        : sql`${stored} = ${parsed.status}`;
+    } else {
+      const operator = {
+        '>':  '>',
+        '>=': '>=',
+        '<':  '<',
+        '<=': '<=',
+        '=':  '=',
+      }[parsed.operator];
+
+      match = sql`${points} ${sql.raw(operator)} ${parsed.value}`;
+    }
+
+    return withQualifier(qualifier, match);
+  });
+
+/** Applies comma-separated card order keys with deterministic tail sorting. */
+export const order = cs
+  .commands.order
+  .action('order-by', ({ value }, { table }) => {
+    const parts = parseYugiohOrderValue(value);
+    if (parts == null) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const sort = (expression: SQL, direction: 'asc' | 'desc'): SQL => (
+      direction === 'asc'
+        ? sql`${expression} asc nulls last`
+        : sql`${expression} desc nulls last`
+    );
+
+    const lowByte = sql`(${table.level} & 255)`;
+    const levelSort = sql`case
+      when ${isMonster(table)} and not ${hasTypeSub(table, 'xyz')} and not ${hasTypeSub(table, 'link')} and ${table.level} is not null
+      then ${lowByte}
+      else null
+    end`;
+    const rankSort = sql`case
+      when ${isMonster(table)} and ${hasTypeSub(table, 'xyz')} and ${table.level} is not null
+      then ${lowByte}
+      else null
+    end`;
+    const linkSort = sql`case
+      when ${isMonster(table)} and ${hasTypeSub(table, 'link')} and ${table.level} is not null
+      then ${lowByte}
+      else null
+    end`;
+    const attackSort = sql`case
+      when ${isMonster(table)} and ${table.attack} >= 0 then ${table.attack}
+      else null
+    end`;
+    const defenseSort = sql`case
+      when ${isMonster(table)} and not ${hasTypeSub(table, 'link')} and ${table.defense} >= 0 then ${table.defense}
+      else null
+    end`;
+
+    const sorter: SQL[] = [];
+    for (const { field, direction } of parts) {
+      switch (field) {
+      case 'name':
+        sorter.push(sort(sql`${table.name}`, direction));
+        break;
+      case 'id':
+        sorter.push(direction === 'asc' ? asc(table.cardId) : desc(table.cardId));
+        break;
+      case 'level':
+        sorter.push(sort(levelSort, direction));
+        break;
+      case 'rank':
+        sorter.push(sort(rankSort, direction));
+        break;
+      case 'link':
+        sorter.push(sort(linkSort, direction));
+        break;
+      case 'attack':
+        sorter.push(sort(attackSort, direction));
+        break;
+      case 'defense':
+        sorter.push(sort(defenseSort, direction));
+        break;
+      default:
+        throw new QueryError({ type: 'invalid-query' });
+      }
+    }
+
+    if (!parts.some(part => part.field === 'id')) {
+      sorter.push(asc(table.cardId));
+    }
+
+    return sorter;
   });

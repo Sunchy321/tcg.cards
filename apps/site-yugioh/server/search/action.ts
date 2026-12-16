@@ -1,9 +1,10 @@
 import { as as create } from '#search/server/action';
 
 import { and, asc, inArray, isNull, sql } from 'drizzle-orm';
+import type { SQL, SQLWrapper } from 'drizzle-orm';
 
 import { Card, CardLocalization } from '#schema/remote/yugioh';
-import { yugiohLocale } from '#model/user-config';
+import { yugiohLocale, yugiohSourceOrderFor } from '#model/user-config';
 import type { YugiohLocale } from '#model/user-config';
 import {
   cardSearchItem,
@@ -21,6 +22,7 @@ import type { SearchTimingRecorder } from '#search/server/timing';
 
 import { getCardDb } from '../utils/card-db';
 import { cardStats, normalizeCardText, pickCardLocalization } from '../utils/card-display';
+import { order as orderCommand } from './command-list';
 import { CardSearchView, cardSearchViewRows } from './schema';
 
 const as = create;
@@ -74,6 +76,35 @@ function measured<T>(
   operation: () => Promise<T>,
 ): Promise<T> {
   return timing == null ? operation() : timing.measure(key, operation);
+}
+
+/** Builds the displayed card name used as the stable name sort key. */
+function displayNameSql(
+  cardId: SQLWrapper,
+  lang: YugiohLocale,
+  sourceOrders: Partial<Record<YugiohLocale, string[]>>,
+): SQL {
+  const locales = [...new Set<YugiohLocale>([lang, 'ja', 'en'])];
+  const names = locales.map(locale => {
+    const sources = yugiohSourceOrderFor(locale, sourceOrders);
+    const sourceRank = sources.length === 0
+      ? sql`0`
+      : sql`case ${sql.join(sources.map((source, index) => sql`when ${CardLocalization.source} = ${source} then ${index}`), sql` `)} else ${sources.length} end`;
+
+    return sql`(
+      select ${CardLocalization.name}
+      from ${CardLocalization}
+      where ${CardLocalization.cardId} = ${cardId}
+        and ${CardLocalization.locale}::text = ${locale}
+        and ${CardLocalization.deletedAt} is null
+        and ${CardLocalization.name} is not null
+        and btrim(${CardLocalization.name}) <> ''
+      order by ${sourceRank} asc, ${CardLocalization.source} asc
+      limit 1
+    )`;
+  });
+
+  return sql`coalesce(${sql.join(names, sql`, `)})`;
 }
 
 /** Loads the basic result rows for ordered card ids with localized display fields. */
@@ -174,11 +205,20 @@ async function loadSearchItems(
 /** Runs the original PostgreSQL search over cards and localization records. */
 export const search = as
   .table(CardSearchView)
-  .handler(async (query, _post, options: SearchOption): Promise<NormalResult> => {
+  .handler(async (query, post, options: SearchOption): Promise<NormalResult> => {
     const startTime = Date.now();
     const { page, pageSize, lang, dsl, ambit } = options;
     const sourceOrders = normalizeSourceOrders(options.sourceOrder);
     const { explicit, pinned } = detectAmbit(dsl);
+    const orderByAction = post.find(action => action.phase === 'order-by')?.action
+      ?? orderCommand.call({
+        operator:  ':',
+        qualifier: [],
+        value:     'id+',
+      }, {
+        meta:  {},
+        table: CardSearchView,
+      });
 
     const executeSearch = async (ceiling: Ambit | null) => {
       const database = getCardDb();
@@ -188,7 +228,15 @@ export const search = as
         : and(query, ambitCeiling(CardSearchView.ambit, ceiling))!;
 
       const distinctRows = database
-        .selectDistinctOn([view.cardId])
+        .selectDistinctOn([view.cardId], {
+          cardId:   view.cardId,
+          name:     displayNameSql(view.cardId, lang, sourceOrders).as('name'),
+          level:    view.level,
+          attack:   view.attack,
+          defense:  view.defense,
+          typeMain: view.typeMain,
+          typeSub:  view.typeSub,
+        })
         .from(view)
         .where(visibleQuery)
         .orderBy(view.cardId)
@@ -197,7 +245,7 @@ export const search = as
       const pageQuery = database
         .select({ cardId: distinctRows.cardId })
         .from(distinctRows)
-        .orderBy(asc(CardSearchView.cardId))
+        .orderBy(...orderByAction)
         .limit(pageSize)
         .offset((page - 1) * pageSize);
 

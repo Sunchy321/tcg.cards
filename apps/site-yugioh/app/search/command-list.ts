@@ -9,7 +9,9 @@ import { yugiohLocale } from '#model/user-config';
 import { model } from '#model/yugioh/search';
 import {
   isCardTypeToken,
+  parseYugiohFormatFilter,
   parseYugiohLinkArrowValue,
+  parseYugiohOrderValue,
   yugiohAttributeMasks,
   yugiohRaceMasks,
 } from '#model/yugioh/search/tokens';
@@ -266,4 +268,52 @@ export const cid = cc
       '=':  'is',
       '!=': 'is-not',
     });
+  });
+
+export const format = cc
+  .commands.format
+  .explain((args, i18n) => {
+    const parsed = parseYugiohFormatFilter(String(args.value));
+    if (parsed == null) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const formatText = i18n(`$.parameter.format.${parsed.format}`);
+    if (parsed.kind === 'available') {
+      return i18n('$.full-command.format-available', { format: formatText });
+    }
+
+    if (parsed.kind === 'status') {
+      const statusText = i18n(`$.parameter.format-status.${parsed.status}`);
+      const key = args.qualifier.includes('!') ? 'format-with-status-not' : 'format-with-status';
+
+      return i18n(`$.full-command.${key}`, { format: formatText, status: statusText });
+    }
+
+    const operatorText = i18n(`$.parameter.points-operator.${parsed.operator}`);
+    const key = args.qualifier.includes('!') ? 'format-points-not' : 'format-points';
+
+    return i18n(`$.full-command.${key}`, {
+      format:   formatText,
+      operator: operatorText,
+      value:    parsed.value,
+    });
+  });
+
+export const order = cc
+  .commands.order
+  .explain((args, i18n) => {
+    const parts = parseYugiohOrderValue(String(args.value));
+    if (parts == null) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    return parts.map(({ field, direction, explicitDirection }) => {
+      const value = i18n(`$.parameter.order.${field}`);
+      const key = !explicitDirection
+        ? 'order'
+        : direction === 'desc' ? 'order-descending' : 'order-ascending';
+
+      return i18n(`$.full-command.${key}`, { value });
+    }).join(i18n('$.listSeparator'));
   });

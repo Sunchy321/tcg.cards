@@ -71,7 +71,17 @@ const zhs = {
   },
   yugioh: {
     search: {
-      'full-command': { raw: '卡名包含{value}' },
+      'full-command': {
+        raw:                      '卡名包含{value}',
+        'format-available':       '在{format}模式中可用',
+        'format-with-status':     '在{format}模式中的状态为{status}',
+        'format-with-status-not': '在{format}模式中的状态不为{status}',
+        'format-points':          '在{format}模式中积分{operator}{value}',
+        'format-points-not':      '在{format}模式中不满足积分{operator}{value}',
+        'order':                  '按{value}排序',
+        'order-ascending':        '按{value}升序排序',
+        'order-descending':       '按{value}降序排序',
+      },
       listSeparator: '、',
       command: {
         name: '卡名',
@@ -92,6 +102,8 @@ const zhs = {
         cid: 'CID',
         lang: '语言',
         ambit: '收录范围',
+        format: '赛制',
+        order: '排序',
       },
       parameter: {
         unknown: '未知',
@@ -120,6 +132,29 @@ const zhs = {
         'link-arrow': {
           '1': '左下(1)', '2': '下(2)', '3': '右下(3)', '4': '左(4)',
           '6': '右(6)', '7': '左上(7)', '8': '上(8)', '9': '右上(9)',
+        },
+        format: {
+          'ocg':         '标准 OCG',
+          'ocg-genesys': 'OCG Genesys',
+        },
+        'format-status': {
+          'legal':        '无限制',
+          'limited':      '限制',
+          'semi-limited': '准限制',
+          'banned':       '禁止',
+          'unavailable':  '不可用',
+          'score':        '积分',
+        },
+        'points-operator': {
+          '>':  '大于',
+          '>=': '大于或等于',
+          '<':  '小于',
+          '<=': '小于或等于',
+          '=':  '等于',
+        },
+        order: {
+          name: '卡名', id: '卡牌码', level: '等级', rank: '阶级',
+          link: '连接值', attack: '攻击力', defense: '守备力',
         },
       },
     },
@@ -162,7 +197,17 @@ const en = {
   },
   yugioh: {
     search: {
-      'full-command': { raw: 'Name contains {value}' },
+      'full-command': {
+        raw:                      'Name contains {value}',
+        'format-available':       'Available in {format}',
+        'format-with-status':     'Status is {status} in {format}',
+        'format-with-status-not': 'Status is not {status} in {format}',
+        'format-points':          'Points in {format} are {operator} {value}',
+        'format-points-not':      'Points in {format} are not {operator} {value}',
+        'order':                  'order by {value}',
+        'order-ascending':        'order by {value} ascending',
+        'order-descending':       'order by {value} descending',
+      },
       listSeparator: ', ',
       command: {
         name: 'Name',
@@ -183,6 +228,8 @@ const en = {
         cid: 'CID',
         lang: 'Language',
         ambit: 'Card pool',
+        format: 'Format',
+        order: 'Order',
       },
       parameter: {
         unknown: 'unknown',
@@ -192,6 +239,29 @@ const en = {
         attribute: { dark: 'Dark', light: 'Light' },
         race: { dragon: 'Dragon' },
         'link-arrow': { '4': 'left (4)', '7': 'top-left (7)', '8': 'top (8)' },
+        format: {
+          'ocg':         'Standard OCG',
+          'ocg-genesys': 'OCG Genesys',
+        },
+        'format-status': {
+          'legal':        'unlimited',
+          'limited':      'limited',
+          'semi-limited': 'semi-limited',
+          'banned':       'banned',
+          'unavailable':  'unavailable',
+          'score':        'scored',
+        },
+        'points-operator': {
+          '>':  'greater than',
+          '>=': 'greater than or equal to',
+          '<':  'less than',
+          '<=': 'less than or equal to',
+          '=':  'equal to',
+        },
+        order: {
+          name: 'name', id: 'card code', level: 'level', rank: 'rank',
+          link: 'link rating', attack: 'attack', defense: 'defense',
+        },
       },
     },
   },
@@ -315,6 +385,69 @@ test('explains link arrow sets with Konami keypad digit labels', () => {
   });
 
   for (const query of ['arrow:0', 'arrow:5', 'arrow:77', 'arrow:7a']) {
+    expect(explain.explain(query, zhI18n)).toEqual({ type: 'error', text: '查询条件无效' });
+  }
+});
+
+test('explains format availability, statuses, and points', () => {
+  expect(explain.explain('f:ocg', zhI18n)).toEqual({
+    type: 'result',
+    text: '在标准 OCG模式中可用',
+  });
+  expect(explain.explain('f:ocg=banned', zhI18n)).toEqual({
+    type: 'result',
+    text: '在标准 OCG模式中的状态为禁止',
+  });
+  expect(explain.explain('!f:ocg=banned', zhI18n)).toEqual({
+    type: 'result',
+    text: '在标准 OCG模式中的状态不为禁止',
+  });
+  expect(explain.explain('f:ocg-genesys=score', zhI18n)).toEqual({
+    type: 'result',
+    text: '在OCG Genesys模式中的状态为积分',
+  });
+  expect(explain.explain('f:ocg-genesys>100', zhI18n)).toEqual({
+    type: 'result',
+    text: '在OCG Genesys模式中积分大于100',
+  });
+  expect(explain.explain('!f:ocg-genesys<=1.5', zhI18n)).toEqual({
+    type: 'result',
+    text: '在OCG Genesys模式中不满足积分小于或等于1.5',
+  });
+  expect(explain.explain('f:ocg', enI18n)).toEqual({
+    type: 'result',
+    text: 'Available in Standard OCG',
+  });
+  expect(explain.explain('f:ocg-genesys>=100', enI18n)).toEqual({
+    type: 'result',
+    text: 'Points in OCG Genesys are greater than or equal to 100',
+  });
+
+  for (const query of ['f:unknown', 'f:ocg=maybe', 'f:ocg>=', 'f:ocg-genesys=1.2.3']) {
+    expect(explain.explain(query, zhI18n)).toEqual({ type: 'error', text: '查询条件无效' });
+  }
+  expect(explain.explain('f:ocg=maybe', enI18n)).toEqual({ type: 'error', text: 'Invalid query value' });
+});
+
+test('explains order keys and validation errors', () => {
+  expect(explain.explain('order:name+', zhI18n)).toEqual({
+    type: 'result',
+    text: '按卡名升序排序',
+  });
+  expect(explain.explain('order:level-,name+', zhI18n)).toEqual({
+    type: 'result',
+    text: '按等级降序排序、按卡名升序排序',
+  });
+  expect(explain.explain('order:attack', zhI18n)).toEqual({
+    type: 'result',
+    text: '按攻击力排序',
+  });
+  expect(explain.explain('order:defense-', enI18n)).toEqual({
+    type: 'result',
+    text: 'order by defense descending',
+  });
+
+  for (const query of ['order:unknown', 'order:name,', 'order:name--']) {
     expect(explain.explain(query, zhI18n)).toEqual({ type: 'error', text: '查询条件无效' });
   }
 });

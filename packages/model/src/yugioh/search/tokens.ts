@@ -1,3 +1,5 @@
+import { formatGroups } from '../schema/format';
+
 /** Stable tokens for Yu-Gi-Oh! card main categories. */
 export const cardTypeMainTokens = ['monster', 'spell', 'trap'] as const;
 
@@ -123,4 +125,131 @@ export function parseYugiohLinkArrowValue(value: string): {
   }
 
   return { digits, mask };
+}
+
+/** All Yu-Gi-Oh! format identifiers accepted by the format search command. */
+export const yugiohFormatIds: readonly string[] = formatGroups.flat();
+
+/** Legality statuses accepted by the exact format search filter. */
+export const yugiohFormatStatuses = [
+  'legal',
+  'limited',
+  'semi-limited',
+  'banned',
+  'unavailable',
+  'score',
+] as const;
+
+export type YugiohFormatStatus = (typeof yugiohFormatStatuses)[number];
+
+export type YugiohFormatPointsOperator = '>' | '>=' | '<' | '<=' | '=';
+
+export type YugiohFormatFilter
+  = | { kind: 'available', format: string }
+    | { kind: 'status', format: string, status: YugiohFormatStatus }
+    | { kind: 'points', format: string, operator: YugiohFormatPointsOperator, value: number };
+
+const sortedFormatIds = [...yugiohFormatIds].sort((left, right) => right.length - left.length);
+const decimalPattern = /^\d+(?:\.\d+)?$/;
+
+/** Parses a format search value into availability, status, or point comparison filters. */
+export function parseYugiohFormatFilter(value: string): YugiohFormatFilter | null {
+  const format = sortedFormatIds.find(id => value.startsWith(id));
+  if (format == null) {
+    return null;
+  }
+
+  const rest = value.slice(format.length);
+  if (rest === '') {
+    return { kind: 'available', format };
+  }
+
+  if (rest.startsWith('=')) {
+    const statusOrValue = rest.slice(1);
+    if ((yugiohFormatStatuses as readonly string[]).includes(statusOrValue)) {
+      return {
+        kind:   'status',
+        format,
+        status: statusOrValue as YugiohFormatStatus,
+      };
+    }
+
+    if (decimalPattern.test(statusOrValue)) {
+      const parsed = Number(statusOrValue);
+      if (Number.isFinite(parsed)) {
+        return { kind: 'points', format, operator: '=', value: parsed };
+      }
+    }
+
+    return null;
+  }
+
+  const match = /^(>=|<=|>|<)(\d+(?:\.\d+)?)$/.exec(rest);
+  if (match == null) {
+    return null;
+  }
+
+  const parsed = Number(match[2]);
+  if (!Number.isFinite(parsed)) {
+    return null;
+  }
+
+  return {
+    kind:     'points',
+    format,
+    operator: match[1] as YugiohFormatPointsOperator,
+    value:    parsed,
+  };
+}
+
+/** Fields accepted by the Yu-Gi-Oh! order search command. */
+export const yugiohOrderFields = [
+  'name',
+  'id',
+  'level',
+  'rank',
+  'link',
+  'attack',
+  'defense',
+] as const;
+
+export type YugiohOrderField = (typeof yugiohOrderFields)[number];
+
+export type YugiohOrderDirection = 'asc' | 'desc';
+
+export type YugiohOrderPart = {
+  field:             YugiohOrderField;
+  direction:         YugiohOrderDirection;
+  explicitDirection: boolean;
+};
+
+/** Parses comma-separated order keys with optional direction suffixes. */
+export function parseYugiohOrderValue(value: string): YugiohOrderPart[] | null {
+  const parts = value.trim().toLowerCase().split(',');
+  if (parts.length === 0) {
+    return null;
+  }
+
+  const parsed: YugiohOrderPart[] = [];
+  for (const rawPart of parts) {
+    const part = rawPart.trim();
+    if (part === '') {
+      return null;
+    }
+
+    const explicitDirection = part.endsWith('+') || part.endsWith('-');
+    const direction: YugiohOrderDirection = part.endsWith('-') ? 'desc' : 'asc';
+    const field = explicitDirection ? part.slice(0, -1) : part;
+    if (!(yugiohOrderFields as readonly string[]).includes(field)) {
+      return null;
+    }
+
+    parsed.push({
+      field: field as YugiohOrderField,
+      direction,
+      explicitDirection,
+    });
+  }
+
+  return parsed;
 }

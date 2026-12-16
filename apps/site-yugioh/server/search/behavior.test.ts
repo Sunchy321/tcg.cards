@@ -212,3 +212,52 @@ describePostgres('yu-gi-oh card field search behavior', () => {
     expect((await find('name=青眼白龙 !arrow:24')).result.some(card => card.cardId === '89631139')).toBe(true);
   });
 });
+
+describePostgres('yu-gi-oh format and order search behavior', () => {
+  test('format availability and exact statuses filter cards', async () => {
+    expect((await find('name=青眼白龙 f:ocg')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 f:ocg=legal')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 f:ocg=banned')).result).toHaveLength(0);
+    expect((await find('name=青眼白龙 !f:ocg=banned')).result.some(card => card.cardId === '89631139')).toBe(true);
+
+    expect((await find('name=青眼白龙 f:ocg-genesys=score')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 f:ocg-genesys=legal')).result).toHaveLength(0);
+  });
+
+  test('format points compare legal as zero and include non-comparable statuses under negation', async () => {
+    expect((await find('name=青眼白龙 f:ocg-genesys>1')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 f:ocg-genesys>2')).result).toHaveLength(0);
+    expect((await find('name=青眼白龙 f:ocg-genesys>=2')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 f:ocg-genesys<=2')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 f:ocg-genesys<2')).result).toHaveLength(0);
+    expect((await find('name=青眼白龙 f:ocg-genesys=2')).result.some(card => card.cardId === '89631139')).toBe(true);
+    expect((await find('name=青眼白龙 !f:ocg-genesys>100')).result.some(card => card.cardId === '89631139')).toBe(true);
+  });
+
+  test('order sorts card fields and keeps pagination stable', async () => {
+    const byAttack = await find('type:monster order:attack-', { pageSize: 20 });
+    const attacks = byAttack.result.flatMap(card =>
+      typeof card.stats.attack === 'number' ? [card.stats.attack] : []);
+    expect(attacks.length).toBeGreaterThan(0);
+    expect(attacks).toEqual([...attacks].sort((left, right) => right - left));
+
+    const page1 = await find('type:monster order:level-,name+', { page: 1, pageSize: 10 });
+    const page2 = await find('type:monster order:level-,name+', { page: 2, pageSize: 10 });
+    const first20 = await find('type:monster order:level-,name+', { page: 1, pageSize: 20 });
+    const ids1 = page1.result.map(card => card.cardId);
+    const ids2 = page2.result.map(card => card.cardId);
+
+    expect(new Set([...ids1, ...ids2]).size).toBe(ids1.length + ids2.length);
+    expect([...ids1, ...ids2]).toEqual(first20.result.map(card => card.cardId));
+  });
+
+  test('order name sorts consistently in both directions', async () => {
+    const ascending = await find('name:青眼 order:name+', { lang: 'zhs', pageSize: 100 });
+    const descending = await find('name:青眼 order:name-', { lang: 'zhs', pageSize: 100 });
+    const ascendingNames = ascending.result.map(card => card.name ?? card.cardId);
+    const descendingNames = descending.result.map(card => card.name ?? card.cardId);
+
+    expect(ascendingNames.length).toBeGreaterThan(1);
+    expect(descendingNames).toEqual([...ascendingNames].reverse());
+  });
+});

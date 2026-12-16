@@ -144,4 +144,23 @@ export const cid = c
   })
   .done();
 
+export const format = c
+  .simple
+  .alt('f')
+  .logical({
+    expansion: ['legalities'],
+  })
+  .done();
+
+export const order = c
+  .simple
+  .logical({
+    valueClass:          'sort',
+    nullSemantics:       'not-applicable',
+    textSemantics:       'not-applicable',
+    collectionSemantics: 'not-applicable',
+    witness:             [],
+  })
+  .done();
+
 export { ambit } from '#search/index';

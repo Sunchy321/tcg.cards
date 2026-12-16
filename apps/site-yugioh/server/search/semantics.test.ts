@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
 import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 
 import Parser from '#search/parser';
 import { simplify } from '#search/parser/simplify';
@@ -514,5 +515,145 @@ describe('yu-gi-oh card field commands', () => {
     expect(sql.sql).toContain('"card_search_view"."attribute" &');
     expect(sql.params).toContain('破坏');
     expect(sql.params).toContain(32);
+  });
+});
+
+describe('yu-gi-oh format and order commands', () => {
+  test('format alias resolves and bare format matches playable statuses', () => {
+    expect(compile('f:ocg')).toEqual(compile('format:ocg'));
+
+    const query = compile('f:ocg');
+    expect(query.sql).toContain('jsonb_typeof');
+    expect(query.sql).toContain("'legal', 'limited', 'semi-limited', 'score'");
+    expect(query.params).toEqual(['ocg']);
+  });
+
+  test('format exact statuses match stored statuses including score', () => {
+    for (const status of ['legal', 'limited', 'semi-limited', 'banned', 'unavailable'] as const) {
+      expect(compile(`f:ocg=${status}`).params).toEqual(['ocg', status]);
+    }
+
+    const score = compile('f:ocg-genesys=score');
+    expect(score.sql).toContain("= 'score'");
+    expect(score.sql).toContain('> 0');
+    expect(score.params).toContain('ocg-genesys');
+  });
+
+  test('format points comparisons accept supported operators and decimals', () => {
+    for (const [query, operator] of [
+      ['f:ocg-genesys>100', '>'],
+      ['f:ocg-genesys>=100', '>='],
+      ['f:ocg-genesys<100', '<'],
+      ['f:ocg-genesys<=100', '<='],
+      ['f:ocg-genesys=100', '='],
+    ] as const) {
+      const compiled = compile(query);
+      expect(compiled.sql).toContain(`${operator} $`);
+      expect(compiled.params).toContain(100);
+      expect(compiled.params).toContain('ocg-genesys');
+    }
+
+    expect(compile('f:ocg-genesys>1.5').params).toContain(1.5);
+    expect(compile('f:trinity<=0.5').params).toContain(0.5);
+  });
+
+  test('format negation is a logical complement including non-comparable states', () => {
+    for (const query of [
+      '!f:ocg',
+      '!f:ocg=banned',
+      '!f:ocg-genesys>100',
+      '!f:ocg-genesys=score',
+    ]) {
+      expect(compile(query).sql).toContain('not (coalesce(');
+    }
+  });
+
+  test('format rejects unknown formats, statuses, and malformed point comparisons', () => {
+    for (const query of [
+      'f:unknown',
+      'f:ocg=maybe',
+      'f:ocg=score:2',
+      'f:ocg>abc',
+      'f:ocg>=',
+      'f:ocg-genesys=1.2.3',
+      'f:ocg-genesys!=100',
+    ]) {
+      expect(errorType(query)).toBe('invalid-query');
+    }
+  });
+
+  test('format supports every model format identifier', () => {
+    for (const format of [
+      'ocg', 'ocg-sc', 'ocg-ae', 'ocg-kr', 'ocg-genesys', 'master-duel',
+      'tcg-advanced', 'tcg-traditional', 'tcg-genesys', 'trinity', 'domain',
+      'goat', 'edison', 'the-project',
+    ]) {
+      expect(compile(`f:${format}`).params).toEqual([format]);
+    }
+  });
+
+  test('order supports fields, directions, multi-key sorting, and stable tail keys', () => {
+    const sorterSql = (value: string) => (
+      commandList.order.call({ value, operator: ':', qualifier: [] }, {
+        meta:  {},
+        table: CardSearchView,
+      }) as unknown as unknown[]
+    ).map(fragment => dialect.sqlToQuery(fragment as SQL).sql);
+
+    const nameAsc = sorterSql('name+');
+    expect(nameAsc[0]).toContain('"card_search_view"."name"');
+    expect(nameAsc[0]).toContain('asc nulls last');
+    expect(nameAsc.at(-1)).toContain('"card_search_view"."id"');
+
+    const multi = sorterSql('level-,name+');
+    expect(multi).toHaveLength(3);
+    expect(multi[0]).toContain('desc nulls last');
+    expect(multi[0]).toContain('"card_search_view"."level"');
+    expect(multi[1]).toContain('"card_search_view"."name"');
+    expect(multi[1]).toContain('asc nulls last');
+    expect(multi[2]).toContain('"card_search_view"."id"');
+
+    const explicitId = sorterSql('id-');
+    expect(explicitId).toHaveLength(1);
+    expect(explicitId[0]).toContain('"card_search_view"."id"');
+    expect(explicitId[0]).toContain('desc');
+
+    const defaultDirection = sorterSql('attack');
+    expect(defaultDirection[0]).toContain('asc nulls last');
+    expect(defaultDirection[0]).toContain('"card_search_view"."attack"');
+  });
+
+  test('order supports every supported field and rejects invalid keys', () => {
+    for (const field of ['name', 'id', 'level', 'rank', 'link', 'attack', 'defense']) {
+      expect(() => (
+        commandList.order.call({ value: field, operator: ':', qualifier: [] }, {
+          meta:  {},
+          table: CardSearchView,
+        })
+      )).not.toThrow();
+    }
+
+    for (const query of ['order:unknown', 'order:name,', 'order:name--', 'order:name+,bad']) {
+      expect(() => build(query)).toThrow(QueryError);
+    }
+  });
+
+  test('order-only queries resolve to sort actions without filters', () => {
+    const request = resolveQueryRequest(
+      simplify(new Parser('order:level-,name+').parse()),
+      commands,
+    );
+
+    expect(request.filter).toBeNull();
+    expect(request.result.sort).toHaveLength(1);
+    expect(request.result.sort[0]).toMatchObject({ kind: 'dsl' });
+  });
+
+  test('order command has no record witness while format stays on one record', () => {
+    expect(resolvedLeaves('f:ocg')).toEqual([
+      expect.objectContaining({ commandId: 'format', witness: expect.arrayContaining(['same-record']) }),
+    ]);
+    const request = resolveQueryRequest(simplify(new Parser('order:name+').parse()), commands);
+    expect(request.result.sort).toHaveLength(1);
   });
 });
