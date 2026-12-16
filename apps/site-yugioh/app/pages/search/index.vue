@@ -24,7 +24,7 @@
           size="sm"
           color="primary"
           class="text-white! ring-white!"
-          to="/search/advanced"
+          @click="openAdvanced"
         >
           {{ t('yugioh.search.advanced.$self') }}
         </UButton>
@@ -64,6 +64,439 @@
         />
       </div>
     </Teleport>
+
+    <Transition name="filter-panel">
+      <div
+        v-if="isAdvancedOpen"
+        class="filter-panel-container pb-6"
+      >
+        <div class="sticky top-0 z-10 mb-4 flex min-h-12 items-center gap-2 border-b border-[rgba(200,150,90,0.2)] bg-[rgba(30,20,18,0.97)] px-4">
+          <code class="min-w-0 flex-1 truncate font-mono text-xs text-yugioh-100/70">
+            {{ dslExplained || t('yugioh.search.advanced.emptyQuery') }}
+          </code>
+          <div class="flex items-center gap-2">
+            <UButton
+              icon="lucide:rotate-ccw"
+              variant="outline"
+              color="primary"
+              size="sm"
+              class="text-white! ring-white!"
+              @click="resetAdvancedSearch"
+            >
+              {{ t('yugioh.search.advanced.reset') }}
+            </UButton>
+            <UButton
+              icon="lucide:search"
+              size="sm"
+              color="primary"
+              variant="solid"
+              :disabled="dsl === ''"
+              @click="commitAdvancedSearch"
+            >
+              {{ t('yugioh.search.advanced.search') }}
+            </UButton>
+            <UButton
+              icon="lucide:x"
+              variant="ghost"
+              size="sm"
+              :aria-label="t('yugioh.search.advanced.close')"
+              @click="closeAdvancedSearch"
+            />
+          </div>
+        </div>
+
+        <div class="mx-auto max-w-5xl px-4 xl:mx-0 xl:max-w-none">
+          <div
+            v-if="preserved.length > 0"
+            class="mb-4 rounded-lg border border-yugioh-200/20 bg-yugioh-500/10 px-4 py-2 text-xs text-yugioh-100/80"
+          >
+            {{ t('yugioh.search.advanced.preservedHint') }}
+          </div>
+
+          <div class="columns-1 gap-x-4 lg:columns-2 xl:columns-3">
+            <!-- Keyword and search scope -->
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-yugioh-100">
+                  <UIcon name="lucide:text" class="size-5" />
+                  <span>{{ t('yugioh.search.advanced.keyword') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow :label="t('yugioh.search.advanced.scope')" icon="lucide:list-filter">
+                  <USelect
+                    :model-value="state.scope"
+                    :items="scopeItems"
+                    size="sm"
+                    class="w-full"
+                    @update:model-value="value => state.scope = value as KeywordScope"
+                  />
+                </FieldRow>
+                <FieldRow :label="t('yugioh.search.advanced.keyword')" icon="lucide:search">
+                  <UInput
+                    v-model="state.keyword"
+                    size="sm"
+                    class="w-full"
+                    :inputmode="isNumericKeywordScope ? 'numeric' : 'text'"
+                    :placeholder="t('yugioh.search.advanced.keywordPlaceholder')"
+                    @input="validateKeywordInput"
+                  />
+                </FieldRow>
+                <FieldRow :label="t('yugioh.search.advanced.language')" icon="lucide:languages">
+                  <USelect
+                    :model-value="state.lang"
+                    :items="languageItems"
+                    size="sm"
+                    class="w-full"
+                    @update:model-value="value => state.lang = String(value ?? ALL_LANGUAGES)"
+                  />
+                </FieldRow>
+              </div>
+            </section>
+
+            <!-- Card kind and subtypes -->
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-yugioh-100">
+                  <UIcon name="lucide:tags" class="size-5" />
+                  <span>{{ t('yugioh.search.advanced.cardType') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-4 px-5 pb-5">
+                <div>
+                  <p class="mb-2 text-xs text-gray-500 dark:text-white/50">
+                    {{ t('yugioh.search.advanced.cardKind') }}
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-for="item in kindItems"
+                      :key="item.value"
+                      type="button"
+                      class="chip-btn"
+                      :class="{ active: state.kinds.includes(item.value) }"
+                      :aria-pressed="state.kinds.includes(item.value)"
+                      @click="toggleValue(state.kinds, item.value)"
+                    >
+                      {{ item.label }}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <p class="mb-2 text-xs text-gray-500 dark:text-white/50">
+                    {{ t('yugioh.search.advanced.subtype') }}
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-for="item in subtypeItems"
+                      :key="item.value"
+                      type="button"
+                      class="chip-btn"
+                      :class="{ active: state.subtypes.includes(item.value) }"
+                      :aria-pressed="state.subtypes.includes(item.value)"
+                      @click="toggleValue(state.subtypes, item.value)"
+                    >
+                      {{ item.label }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Attribute -->
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-yugioh-100">
+                  <UIcon name="lucide:sparkles" class="size-5" />
+                  <span>{{ t('yugioh.search.advanced.attribute') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="flex flex-wrap gap-2 px-5 pb-5">
+                <button
+                  v-for="item in attributeItems"
+                  :key="item.value"
+                  type="button"
+                  class="chip-btn"
+                  :class="{ active: state.attributes.includes(item.value) }"
+                  :aria-pressed="state.attributes.includes(item.value)"
+                  @click="toggleValue(state.attributes, item.value)"
+                >
+                  <img :src="item.icon" alt="" class="chip-icon">
+                  <span>{{ item.label }}</span>
+                </button>
+              </div>
+            </section>
+
+            <!-- Race -->
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-yugioh-100">
+                  <UIcon name="lucide:paw-print" class="size-5" />
+                  <span>{{ t('yugioh.search.advanced.race') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="flex flex-wrap gap-2 px-5 pb-5">
+                <button
+                  v-for="item in raceItems"
+                  :key="item.value"
+                  type="button"
+                  class="chip-btn"
+                  :class="{ active: state.races.includes(item.value) }"
+                  :aria-pressed="state.races.includes(item.value)"
+                  @click="toggleValue(state.races, item.value)"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
+            </section>
+
+            <!-- Numeric stats -->
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-yugioh-100">
+                  <UIcon name="lucide:bar-chart-3" class="size-5" />
+                  <span>{{ t('yugioh.search.advanced.stats') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow
+                  v-for="field in numericFields"
+                  :key="field.key"
+                  :label="t(field.labelKey)"
+                >
+                  <div class="flex items-center gap-2">
+                    <USelect
+                      :model-value="state[field.key].operator"
+                      :items="numericOperatorItems"
+                      size="sm"
+                      class="w-20"
+                      @update:model-value="value => setNumericOperator(field.key, String(value))"
+                    />
+                    <UInput
+                      :model-value="state[field.key].value"
+                      size="sm"
+                      class="w-28"
+                      inputmode="numeric"
+                      :placeholder="t(field.labelKey)"
+                      @update:model-value="value => setNumericValue(field.key, String(value))"
+                      @input="validateNumericInput"
+                    />
+                  </div>
+                </FieldRow>
+              </div>
+            </section>
+
+            <!-- Link arrows -->
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-yugioh-100">
+                  <UIcon name="lucide:move-diagonal" class="size-5" />
+                  <span>{{ t('yugioh.search.advanced.linkArrows') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="px-5 pb-5">
+                <div class="grid w-fit grid-cols-3 gap-1">
+                  <template
+                    v-for="(digit, index) in linkArrowGrid"
+                    :key="digit === '' ? `center-${index}` : digit"
+                  >
+                    <button
+                      v-if="digit === ''"
+                      type="button"
+                      disabled
+                      class="flex size-10 items-center justify-center rounded-md border border-dashed border-yugioh-200/20 text-xs text-yugioh-100/30"
+                    >
+                      5
+                    </button>
+                    <button
+                      v-else
+                      type="button"
+                      class="flex size-10 flex-col items-center justify-center gap-0.5 rounded-md border text-sm leading-none transition"
+                      :class="state.arrows.includes(digit)
+                        ? 'border-yugioh-300/80 bg-yugioh-600/90 text-white shadow-[0_0_12px_rgba(240,160,80,0.35)]'
+                        : 'border-yugioh-200/25 bg-black/20 text-yugioh-50 hover:border-yugioh-200/50 hover:bg-yugioh-200/10'"
+                      :aria-label="t(`yugioh.search.parameter.link-arrow.${digit}`)"
+                      :aria-pressed="state.arrows.includes(digit)"
+                      @click="toggleValue(state.arrows, digit)"
+                    >
+                      <span class="text-[10px] leading-none opacity-70">{{ digit }}</span>
+                      <span class="text-sm leading-none">{{ linkArrowGlyphs[digit] }}</span>
+                    </button>
+                  </template>
+                </div>
+                <p class="mt-3 text-xs text-gray-500 dark:text-white/50">
+                  {{ t('yugioh.search.advanced.linkArrowsHint') }}
+                </p>
+              </div>
+            </section>
+
+            <!-- Attack and defense -->
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-yugioh-100">
+                  <UIcon name="lucide:swords" class="size-5" />
+                  <span>{{ t('yugioh.search.advanced.attackDefense') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow :label="t('yugioh.search.command.attack')" icon="lucide:sword">
+                  <div class="flex items-center gap-2">
+                    <USelect
+                      :model-value="state.attack.operator"
+                      :items="numericOperatorItems"
+                      size="sm"
+                      class="w-20"
+                      :disabled="state.attack.unknown"
+                      @update:model-value="value => state.attack.operator = value as NumericOperator"
+                    />
+                    <UInput
+                      v-model="state.attack.value"
+                      size="sm"
+                      class="w-28"
+                      inputmode="numeric"
+                      :disabled="state.attack.unknown"
+                      :placeholder="t('yugioh.search.command.attack')"
+                      @input="validateNumericInput"
+                    />
+                    <UButton
+                      :color="state.attack.unknown ? 'primary' : 'neutral'"
+                      :variant="state.attack.unknown ? 'soft' : 'outline'"
+                      size="sm"
+                      class="w-9 justify-center"
+                      :aria-pressed="state.attack.unknown"
+                      :title="t('yugioh.search.advanced.unknownValue')"
+                      :aria-label="t('yugioh.search.advanced.unknownValue')"
+                      @click="state.attack.unknown = !state.attack.unknown"
+                    >
+                      ?
+                    </UButton>
+                  </div>
+                </FieldRow>
+                <FieldRow :label="t('yugioh.search.command.defense')" icon="lucide:shield">
+                  <div class="flex items-center gap-2">
+                    <USelect
+                      :model-value="state.defense.operator"
+                      :items="numericOperatorItems"
+                      size="sm"
+                      class="w-20"
+                      :disabled="state.defense.unknown"
+                      @update:model-value="value => state.defense.operator = value as NumericOperator"
+                    />
+                    <UInput
+                      v-model="state.defense.value"
+                      size="sm"
+                      class="w-28"
+                      inputmode="numeric"
+                      :disabled="state.defense.unknown"
+                      :placeholder="t('yugioh.search.command.defense')"
+                      @input="validateNumericInput"
+                    />
+                    <UButton
+                      :color="state.defense.unknown ? 'primary' : 'neutral'"
+                      :variant="state.defense.unknown ? 'soft' : 'outline'"
+                      size="sm"
+                      class="w-9 justify-center"
+                      :aria-pressed="state.defense.unknown"
+                      :title="t('yugioh.search.advanced.unknownValue')"
+                      :aria-label="t('yugioh.search.advanced.unknownValue')"
+                      @click="state.defense.unknown = !state.defense.unknown"
+                    >
+                      ?
+                    </UButton>
+                  </div>
+                </FieldRow>
+              </div>
+            </section>
+
+            <!-- Format legality -->
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-yugioh-100">
+                  <UIcon name="lucide:trophy" class="size-5" />
+                  <span>{{ t('yugioh.search.advanced.formatLegality') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow :label="t('yugioh.search.advanced.format')" icon="lucide:trophy">
+                  <div class="flex items-center gap-2">
+                    <USelect
+                      :model-value="state.format.format || undefined"
+                      :items="formatItems"
+                      size="sm"
+                      class="min-w-0 flex-1"
+                      :placeholder="t('yugioh.search.advanced.any')"
+                      @update:model-value="value => state.format.format = String(value ?? '')"
+                    />
+                    <UButton
+                      v-if="state.format.format !== ''"
+                      icon="lucide:x"
+                      variant="ghost"
+                      color="neutral"
+                      size="sm"
+                      :aria-label="t('yugioh.search.advanced.any')"
+                      @click="state.format.format = ''"
+                    />
+                  </div>
+                </FieldRow>
+                <template v-if="state.format.format !== ''">
+                  <FieldRow :label="t('yugioh.search.advanced.condition')" icon="lucide:filter">
+                    <USelect
+                      :model-value="state.format.mode"
+                      :items="formatModeItems"
+                      size="sm"
+                      class="w-full"
+                      @update:model-value="value => state.format.mode = value as FormatMode"
+                    />
+                  </FieldRow>
+                  <FieldRow
+                    v-if="state.format.mode === 'status'"
+                    :label="t('yugioh.search.advanced.status')"
+                    icon="lucide:badge-check"
+                  >
+                    <USelect
+                      :model-value="state.format.status"
+                      :items="formatStatusItems"
+                      size="sm"
+                      class="w-full"
+                      @update:model-value="value => state.format.status = String(value ?? '')"
+                    />
+                  </FieldRow>
+                  <FieldRow
+                    v-if="state.format.mode === 'points'"
+                    :label="t('yugioh.search.advanced.points')"
+                    icon="lucide:hash"
+                  >
+                    <div class="flex items-center gap-2">
+                      <USelect
+                        :model-value="state.format.operator"
+                        :items="pointsOperatorItems"
+                        size="sm"
+                        class="w-20"
+                        @update:model-value="value => state.format.operator = value as PointsOperator"
+                      />
+                      <UInput
+                        v-model="state.format.value"
+                        size="sm"
+                        class="min-w-0 flex-1"
+                        inputmode="decimal"
+                        @input="validateDecimalInput"
+                      />
+                    </div>
+                  </FieldRow>
+                </template>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </Transition>
 
     <div
       v-if="q.trim() === ''"
@@ -309,9 +742,28 @@ import type { EssentialCardSearchItem, EssentialSearchResult } from '@tcg-cards/
 import { AMBITS, detectAmbit } from '#search/ambit';
 import type { Ambit } from '#search/ambit';
 
+import { cardTypeSubTokens, yugiohFormatIds, yugiohFormatStatuses } from '@tcg-cards/model/yugioh/search/tokens';
+
+import FieldRow from '~/components/search/FieldRow.vue';
 import TextPreviewPopover from '~/components/search/TextPreviewPopover.vue';
+import { useAdvancedSearch } from '~/composables/advanced-search';
+import type {
+  FormatMode,
+  NumericOperator,
+  PointsOperator,
+} from '~/utils/advanced-search';
 import { explain } from '~/search';
 import { createSearchExplainI18n } from '~/search/explain';
+import {
+  ALL_LANGUAGES,
+  attributeFilterTokens,
+  keywordScopes,
+  linkArrowGlyphs,
+  linkArrowGrid,
+  numericOperators,
+  pointsOperators,
+  raceFilterTokens,
+} from '~/utils/advanced-search';
 import type { SearchLayout, SearchSortState, SearchTableColumnKey } from '~/utils/search-results';
 import {
   SEARCH_TABLE_COLUMNS,
@@ -379,6 +831,191 @@ const explainText = computed(() => {
 
   return explained.value.text;
 });
+
+// ── Advanced filters ──────────────────────────────────────────────────────────
+
+const {
+  state: advancedState,
+  dsl,
+  preserved,
+  reset: resetAdvancedState,
+  load: loadAdvancedState,
+} = useAdvancedSearch();
+const state = advancedState;
+
+const isAdvancedOpen = computed(() => route.query.advanced !== undefined);
+
+const dslExplained = computed(() => {
+  const value = dsl.value.trim();
+  if (value === '') {
+    return '';
+  }
+
+  return explain.explain(value, explainI18n).text;
+});
+
+type NumericFieldKey = 'level' | 'rank' | 'link' | 'scale';
+
+const numericFields: Array<{ key: NumericFieldKey; labelKey: string }> = [
+  { key: 'level', labelKey: 'yugioh.search.command.level' },
+  { key: 'rank',  labelKey: 'yugioh.search.command.rank' },
+  { key: 'link',  labelKey: 'yugioh.search.command.link' },
+  { key: 'scale', labelKey: 'yugioh.search.command.scale' },
+];
+
+const scopeItems = computed(() => keywordScopes.map(value => ({
+  value,
+  label: t(`yugioh.search.command.${value}`),
+})));
+
+const languageItems = computed(() => [
+  { value: ALL_LANGUAGES, label: t('yugioh.search.advanced.anyLanguage') },
+  ...yugiohLocale.options.map(value => ({
+    value,
+    label: t(`yugioh.search.parameter.lang.${value}`),
+  })),
+]);
+
+const kindItems = computed(() => ['monster', 'spell', 'trap'].map(value => ({
+  value,
+  label: t(`yugioh.search.parameter.type.${value}`),
+})));
+
+const subtypeItems = computed(() => cardTypeSubTokens.map(value => ({
+  value,
+  label: t(`yugioh.search.parameter.type.${value}`),
+})));
+
+const attributeItems = computed(() => attributeFilterTokens.map(value => ({
+  value,
+  label: t(`yugioh.search.parameter.attribute.${value}`),
+  icon:  `/yugioh-icons/attribute-${value}-jp.png`,
+})));
+
+const raceItems = computed(() => raceFilterTokens.map(value => ({
+  value,
+  label: t(`yugioh.search.parameter.race.${value}`),
+})));
+
+const formatItems = computed(() => yugiohFormatIds.map(value => ({
+  value,
+  label: t(`yugioh.search.parameter.format.${value}`),
+})));
+
+const formatStatusItems = computed<Array<{ value: string; label: string }>>(() => yugiohFormatStatuses.map(value => ({
+  value,
+  label: t(`yugioh.search.parameter.format-status.${value}`),
+})));
+
+const numericOperatorItems = numericOperators.map(value => ({ value, label: value }));
+const pointsOperatorItems = pointsOperators.map(value => ({ value, label: value }));
+
+const formatModeItems = computed(() => [
+  { value: 'available', label: t('yugioh.search.advanced.formatAvailable') },
+  { value: 'status',    label: t('yugioh.search.advanced.formatStatus') },
+  { value: 'points',    label: t('yugioh.search.advanced.formatPoints') },
+]);
+
+const isNumericKeywordScope = computed(() =>
+  state.value.scope === 'code' || state.value.scope === 'password' || state.value.scope === 'cid');
+
+const advancedSectionClass = 'mb-4 break-inside-avoid overflow-hidden rounded-2xl border border-yugioh-200/25 bg-[rgba(42,26,18,0.82)] shadow-[0_4px_16px_rgba(0,0,0,0.3)] backdrop-blur-sm';
+
+/** Adds or removes one token from a selected-values array. */
+function toggleValue(values: string[], value: string) {
+  const index = values.indexOf(value);
+  if (index >= 0) {
+    values.splice(index, 1);
+  } else {
+    values.push(value);
+  }
+}
+
+/** Updates one numeric comparison operator from a select control. */
+function setNumericOperator(key: NumericFieldKey, value: string) {
+  state.value[key].operator = value as NumericOperator;
+}
+
+/** Updates one numeric comparison value from an input control. */
+function setNumericValue(key: NumericFieldKey, value: string) {
+  state.value[key].value = value;
+}
+
+/** Strips non-digit characters from a numeric filter input. */
+function validateNumericInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const cleaned = input.value.replace(/[^0-9]/g, '');
+  if (cleaned !== input.value) {
+    input.value = cleaned;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+/** Keeps numeric keyword scopes digits-only and limits passwords to eight digits. */
+function validateKeywordInput(event: Event) {
+  if (!isNumericKeywordScope.value) {
+    return;
+  }
+
+  const input = event.target as HTMLInputElement;
+  const max = state.value.scope === 'password' ? 8 : undefined;
+  let cleaned = input.value.replace(/[^0-9]/g, '');
+  if (max != null) {
+    cleaned = cleaned.slice(0, max);
+  }
+
+  if (cleaned !== input.value) {
+    input.value = cleaned;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+/** Allows digits and at most one decimal point in a points input. */
+function validateDecimalInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  let cleaned = input.value.replace(/[^0-9.]/g, '');
+  const firstDot = cleaned.indexOf('.');
+  if (firstDot >= 0) {
+    cleaned = `${cleaned.slice(0, firstDot + 1)}${cleaned.slice(firstDot + 1).replace(/\./g, '')}`;
+  }
+
+  if (cleaned !== input.value) {
+    input.value = cleaned;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+/** Opens the advanced filter overlay and loads the current query into its controls. */
+function openAdvanced() {
+  if (isAdvancedOpen.value) {
+    return;
+  }
+
+  resetAdvancedState();
+  loadAdvancedState(q.value);
+  void router.replace({ query: { ...route.query, advanced: null } });
+}
+
+/** Closes the advanced filter overlay without changing the current results. */
+function closeAdvancedSearch() {
+  const query = { ...route.query };
+  delete query.advanced;
+  void router.replace({ query });
+}
+
+/** Clears all advanced filter controls while keeping the overlay open. */
+function resetAdvancedSearch() {
+  resetAdvancedState();
+}
+
+/** Submits the generated DSL query and closes the advanced overlay. */
+function commitAdvancedSearch() {
+  if (dsl.value.trim() === '') {
+    return;
+  }
+
+  void router.replace({ path: '/search', query: { q: dsl.value } });
+}
 
 const cards = computed<EssentialCardSearchItem[]>(() => data.value?.result?.result ?? []);
 const total = computed(() => data.value?.result?.total ?? 0);
@@ -692,3 +1329,77 @@ onMounted(() => {
   subheaderReady.value = true;
 });
 </script>
+
+<style lang="scss" scoped>
+.filter-panel-container {
+  position: fixed;
+  top: var(--ui-header-height, 64px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  background: rgba(30, 20, 18, 0.97);
+  overflow-y: auto;
+}
+
+.filter-panel-enter-active {
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.filter-panel-leave-active {
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.filter-panel-enter-from {
+  transform: translateY(-10px);
+  opacity: 0;
+}
+
+.filter-panel-leave-to {
+  transform: translateY(-10px);
+  opacity: 0;
+}
+
+.panel-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(220, 160, 100, 0.4) 50%, transparent 100%);
+  margin-bottom: 16px;
+}
+
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(220, 160, 100, 0.45);
+  background: rgba(45, 25, 8, 0.85);
+  color: #f5eee0;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: rgba(235, 185, 120, 0.7);
+    background: rgba(55, 32, 10, 0.9);
+  }
+
+  &.active {
+    background: linear-gradient(135deg, rgba(200, 120, 30, 0.85) 0%, rgba(180, 90, 20, 0.95) 100%);
+    border-color: rgba(240, 180, 100, 0.7);
+    color: #ffffff;
+    box-shadow: 0 0 12px rgba(240, 160, 80, 0.4);
+  }
+}
+
+.chip-icon {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
+}
+</style>

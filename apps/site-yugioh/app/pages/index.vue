@@ -2,7 +2,7 @@
   <div class="grid grid-cols-3 gap-4 mt-8">
     <div class="flex flex-col gap-2 justify-start items-center">
       <NuxtLink
-        to="/search/advanced"
+        to="/search?advanced"
         class="entry-link"
       >
         <UIcon name="lucide:sliders-horizontal" class="text-md shrink-0" />
