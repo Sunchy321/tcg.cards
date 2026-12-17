@@ -159,6 +159,49 @@ export const CardCorpusCounterpart = dataSchema.table('cardcorpus_counterparts',
   check('cardcorpus_counterparts_via_chk', sql`${table.via} is null or ${table.via} in ('original', 'reprint')`),
 ]);
 
+/** Current species snapshots keyed by National Pokédex number, including their forms. */
+export const CardCorpusSpecies = dataSchema.table('cardcorpus_species', {
+  dex:        integer('dex').primaryKey(),
+  name:       text('name').notNull(),
+  generation: integer('generation').notNull(),
+  familyId:   text('family_id').notNull(),
+  data:       jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:       text('hash').notNull(),
+}, table => [
+  check('cardcorpus_species_dex_positive_chk', sql`${table.dex} >= 1`),
+  check('cardcorpus_species_generation_positive_chk', sql`${table.generation} >= 1`),
+  check('cardcorpus_species_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Current evolution family snapshots keyed by the source family identifier. */
+export const CardCorpusFamily = dataSchema.table('cardcorpus_families', {
+  familyId: text('family_id').primaryKey(),
+  data:     jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:     text('hash').notNull(),
+}, table => [
+  check('cardcorpus_families_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Current artist snapshots keyed by the source artist identifier. */
+export const CardCorpusArtist = dataSchema.table('cardcorpus_artists', {
+  artistId: text('artist_id').primaryKey(),
+  name:     text('name').notNull(),
+  data:     jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:     text('hash').notNull(),
+}, table => [
+  check('cardcorpus_artists_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Current character snapshots keyed by the source character identifier. */
+export const CardCorpusCharacter = dataSchema.table('cardcorpus_characters', {
+  characterId: text('character_id').primaryKey(),
+  name:        text('name').notNull(),
+  data:        jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:        text('hash').notNull(),
+}, table => [
+  check('cardcorpus_characters_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
 /** One table's execution record inside a desktop CardCorpus import task. */
 export const CardCorpusImport = dataSchema.table('cardcorpus_imports', {
   id:        uuid('id').primaryKey().defaultRandom(),

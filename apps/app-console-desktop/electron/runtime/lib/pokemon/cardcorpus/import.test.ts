@@ -7,9 +7,12 @@ import { dirname, join } from 'node:path';
 import { createDb } from '@tcg-cards/db';
 import { eq } from 'drizzle-orm';
 import {
+  CardCorpusArtist,
   CardCorpusCard,
   CardCorpusChange,
+  CardCorpusCharacter,
   CardCorpusCounterpart,
+  CardCorpusFamily,
   CardCorpusImport,
   CardCorpusMetadata,
   CardCorpusPainting,
@@ -17,6 +20,7 @@ import {
   CardCorpusPlay,
   CardCorpusPlayMember,
   CardCorpusSet,
+  CardCorpusSpecies,
   CardCorpusText,
 } from '@tcg-cards/db/schema/local/pokemon';
 
@@ -670,6 +674,180 @@ function relationFiles(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Minimal card summary used inside artist, character and species reverse-index fixtures. */
+function speciesPersonCardSummaryFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    $kind:          'card',
+    set:            'english/base-set',
+    id:             '007',
+    name:           'Meowth',
+    englishName:    'Meowth',
+    language:       'en',
+    released:       { date: '1999-01-09', sort: '1999-01-09.00 english/base-set 00007' },
+    defaultVariant: 'plain',
+    ...overrides,
+  };
+}
+
+/** Minimal species listing fixture with numeric dex values and form identifiers retained. */
+function speciesFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    speciesCount:    2,
+    formCount:       3,
+    familyCount:     1,
+    transitionCount: 1,
+    generations:     [{ generation: 1, region: 'Kanto' }],
+    regions:         { galar: { label: 'Galar', term: 'galarian' } },
+    species:         [{
+      dex:        52,
+      name:       'Meowth',
+      generation: 1,
+      category:   'Scratch Cat Pokémon',
+      family:     { $kind: 'pokemon-family', id: 'meowth' },
+      names:      { en: 'Meowth', ja: 'ニャース' },
+      types:      ['normal'],
+      tagline:    'Curious.',
+      forms:      [
+        { id: '52', name: 'Meowth', generation: 1, cardCount: 2 },
+        { id: '52:galar', name: 'Galarian Meowth', category: 'regional', generation: 8, cardCount: 1 },
+      ],
+      cardCount:         2,
+      catalogs:          ['english'],
+      totalCardCount:    3,
+      pictures:          { artwork: 'a'.repeat(32) },
+      extraSpeciesField: 'kept',
+    }, {
+      dex:            53,
+      name:           'Persian',
+      generation:     1,
+      category:       'Classy Cat Pokémon',
+      family:         { $kind: 'pokemon-family', id: 'meowth' },
+      names:          { en: 'Persian' },
+      types:          ['normal'],
+      forms:          [{ id: '53', name: 'Persian', generation: 1, cardCount: 1 }],
+      cardCount:      1,
+      catalogs:       ['english'],
+      totalCardCount: 1,
+    }],
+    extraRootField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal evolution family fixture with form ids, evolution pointers and transitions. */
+function familyFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id:      'meowth',
+    species: [{
+      dex:         52,
+      name:        'Meowth',
+      generation:  1,
+      category:    'Scratch Cat Pokémon',
+      family:      { $kind: 'pokemon-family', id: 'meowth' },
+      names:       { en: 'Meowth' },
+      description: { fun: 'Playful.' },
+      forms:       [{
+        id:          '52',
+        name:        'Meowth',
+        generation:  1,
+        types:       ['normal'],
+        evolvesInto: [{ $kind: 'form', species: 53, id: '53' }],
+      }, {
+        id:         '52:galar',
+        name:       'Galarian Meowth',
+        category:   'regional',
+        region:     'galar',
+        generation: 8,
+        types:      ['steel'],
+      }],
+      extraSpeciesField: 'kept',
+    }, {
+      dex:        53,
+      name:       'Persian',
+      generation: 1,
+      family:     { $kind: 'pokemon-family', id: 'meowth' },
+      names:      { en: 'Persian' },
+      forms:      [{ id: '53', name: 'Persian', generation: 1, types: ['normal'] }],
+    }],
+    transitions: [{
+      from:   { $kind: 'form', species: 52, id: '52' },
+      to:     { $kind: 'form', species: 53, id: '53' },
+      change: 'evolves',
+      how:    'At level 28.',
+    }],
+    extraFamilyField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal artist listing fixture preserving credits and catalog declarations. */
+function artistsFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    artistCount: 2,
+    artists:     [{
+      id:          'ken-sugimori',
+      name:        'Ken Sugimori',
+      cardCount:   2,
+      catalogs:    ['english'],
+      credits:     ['K. Sugimori'],
+      extraArtist: 'kept',
+    }, {
+      id:        'mitsuhiro-arita',
+      name:      'Mitsuhiro Arita',
+      cardCount: 1,
+      catalogs:  ['english'],
+    }],
+    extraRootField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal character listing fixture with catalog declarations and counts. */
+function charactersFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    characterCount: 1,
+    characters:     [{
+      id:             'misty',
+      name:           'Misty',
+      cardCount:      2,
+      catalogs:       ['english'],
+      extraCharacter: 'kept',
+    }],
+    extraRootField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Source files including summary and reverse-index lists that must not be stored as card rows. */
+function speciesPeopleFiles(overrides: Record<string, unknown> = {}) {
+  return {
+    ...metadataFiles(),
+    'v1/pokemon.json':                  speciesFixture(),
+    'v1/pokemon-families/meowth.json':  familyFixture(),
+    'v1/artists.json':                  artistsFixture(),
+    'v1/characters.json':               charactersFixture(),
+    'v1/pokemon-cards/english/52.json': {
+      dex:     52,
+      name:    'Meowth',
+      catalog: 'english',
+      cards:   [speciesPersonCardSummaryFixture()],
+    },
+    'v1/artists/english/ken-sugimori.json': {
+      id:      'ken-sugimori',
+      name:    'Ken Sugimori',
+      catalog: 'english',
+      cards:   [speciesPersonCardSummaryFixture()],
+    },
+    'v1/characters/english/misty.json': {
+      id:      'misty',
+      name:    'Misty',
+      catalog: 'english',
+      cards:   [speciesPersonCardSummaryFixture({ id: '098', roles: ['subject'] })],
+    },
+    ...overrides,
+  };
+}
+
 /** Recursively rewrites an object with reversed key insertion order while preserving values. */
 function reverseKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(item => reverseKeys(item));
@@ -806,6 +984,26 @@ async function readCounterpartRows() {
   return database!.select().from(CardCorpusCounterpart);
 }
 
+/** Reads all current species rows from the isolated test database. */
+async function readSpeciesRows() {
+  return database!.select().from(CardCorpusSpecies);
+}
+
+/** Reads all current evolution family rows from the isolated test database. */
+async function readFamilyRows() {
+  return database!.select().from(CardCorpusFamily);
+}
+
+/** Reads all current artist rows from the isolated test database. */
+async function readArtistRows() {
+  return database!.select().from(CardCorpusArtist);
+}
+
+/** Reads all current character rows from the isolated test database. */
+async function readCharacterRows() {
+  return database!.select().from(CardCorpusCharacter);
+}
+
 const metadataParams = { tables: ['metadata'] };
 
 interface TableSummary {
@@ -843,7 +1041,11 @@ beforeEach(async () => {
       pokemon_data.cardcorpus_play_members,
       pokemon_data.cardcorpus_paintings,
       pokemon_data.cardcorpus_painting_members,
-      pokemon_data.cardcorpus_counterparts
+      pokemon_data.cardcorpus_counterparts,
+      pokemon_data.cardcorpus_species,
+      pokemon_data.cardcorpus_families,
+      pokemon_data.cardcorpus_artists,
+      pokemon_data.cardcorpus_characters
   `;
 });
 
@@ -2665,6 +2867,444 @@ describe('CardCorpus metadata import task', () => {
     ))).toBe(true);
     expect((await readPaintingMemberRows()).some(row => row.cardId === '999')).toBe(true);
     expect((await readPaintingRows())[0]?.firstPrintCardId).toBe('999');
+  });
+
+  test.skipIf(!testDatabase)('imports species, families, artists and characters independently without storing card summary lists', async () => {
+    const files = speciesPeopleFiles();
+    const filesRecord = files as Record<string, unknown>;
+    const { root, commit } = createRepository(files);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const preview = await runImportTask({
+      root,
+      params: { tables: ['species', 'families', 'artists', 'characters'], dryRun: true },
+    });
+    const previewTables = resultTables(preview.result);
+    expect(previewTables.map(table => [table.table, table.label])).toEqual([
+      ['species', '物种'],
+      ['families', '进化家族'],
+      ['artists', '画师'],
+      ['characters', '人物'],
+    ]);
+    expect(previewTables.map(table => table.counts)).toEqual([
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+    ]);
+    expect(previewTables.every(table => table.status === 'completed' && table.diagnostics.length === 0)).toBe(true);
+    expect(await readSpeciesRows()).toHaveLength(0);
+    expect(await readFamilyRows()).toHaveLength(0);
+    expect(await readArtistRows()).toHaveLength(0);
+    expect(await readCharacterRows()).toHaveLength(0);
+    expect(await allChanges()).toHaveLength(0);
+    const previewImports = await allImports();
+    expect(previewImports.every(row => row.dryRun && row.status === 'completed' && row.commit === commit)).toBe(true);
+
+    const artistsRun = await runImportTask({ root, params: { tables: ['artists'] } });
+    const artistsTable = resultTables(artistsRun.result)[0]!;
+    expect(artistsTable).toMatchObject({
+      table:       'artists',
+      label:       '画师',
+      status:      'completed',
+      counts:      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      diagnostics: [],
+    });
+    const expectedArtistsBytes = Buffer.byteLength(JSON.stringify(filesRecord['v1/artists.json'], null, 2));
+    expect(artistsTable.timings.fileCount).toBe(1);
+    expect(artistsTable.timings.byteCount).toBe(expectedArtistsBytes);
+    expect(artistsTable.timings.parseMs).toBeGreaterThanOrEqual(0);
+    expect(artistsTable.timings.stageMs).toBeGreaterThanOrEqual(0);
+    expect(await readSpeciesRows()).toHaveLength(0);
+    expect(await readFamilyRows()).toHaveLength(0);
+    expect(await readCharacterRows()).toHaveLength(0);
+    expect((await allImports()).filter(row => !row.dryRun).map(row => row.tableName)).toEqual(['artists']);
+
+    const artists = await readArtistRows();
+    const artistRow = artists.find(row => row.artistId === 'ken-sugimori')!;
+    expect(artistRow).toMatchObject({ artistId: 'ken-sugimori', name: 'Ken Sugimori' });
+    expect(artistRow.data).toEqual(artistsFixture().artists[0]);
+    expect(artistRow.hash).toBe(hashJson(artistsFixture().artists[0]));
+    expect(artistRow.data.credits).toEqual(['K. Sugimori']);
+    expect(artistRow.data.extraArtist).toBe('kept');
+
+    const run = await runImportTask({ root, params: { tables: ['species', 'families', 'characters'] } });
+    const tables = resultTables(run.result);
+    expect(tables.map(table => [table.table, table.label])).toEqual([
+      ['species', '物种'],
+      ['families', '进化家族'],
+      ['characters', '人物'],
+    ]);
+    expect(tables.map(table => table.status)).toEqual(['completed', 'completed', 'completed']);
+    expect(tables.map(table => table.counts)).toEqual([
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+    ]);
+    expect(tables.every(table => table.diagnostics.length === 0)).toBe(true);
+
+    const readPaths = ['v1/pokemon.json', 'v1/pokemon-families/meowth.json'];
+    const expectedSpeciesBytes = readPaths
+      .map(path => Buffer.byteLength(JSON.stringify(filesRecord[path], null, 2)))
+      .reduce((sum, size) => sum + size, 0);
+    expect(tables[0]!.timings.fileCount).toBe(readPaths.length);
+    expect(tables[0]!.timings.byteCount).toBe(expectedSpeciesBytes);
+    expect(tables[1]!.timings.fileCount).toBe(0);
+    expect(tables[1]!.timings.byteCount).toBe(0);
+    expect(tables[1]!.timings.parseMs).toBe(0);
+    expect(tables[1]!.timings.stageMs).toBeGreaterThanOrEqual(0);
+    const expectedCharactersBytes = Buffer.byteLength(JSON.stringify(filesRecord['v1/characters.json'], null, 2));
+    expect(tables[2]!.timings.fileCount).toBe(1);
+    expect(tables[2]!.timings.byteCount).toBe(expectedCharactersBytes);
+
+    const speciesRows = (await readSpeciesRows()).sort((left, right) => left.dex - right.dex);
+    expect(speciesRows.map(row => ({
+      dex:        row.dex,
+      name:       row.name,
+      generation: row.generation,
+      familyId:   row.familyId,
+    }))).toEqual([
+      { dex: 52, name: 'Meowth', generation: 1, familyId: 'meowth' },
+      { dex: 53, name: 'Persian', generation: 1, familyId: 'meowth' },
+    ]);
+    const rawSpecies = speciesFixture().species as Array<Record<string, unknown>>;
+    const firstSpecies = speciesRows[0]!;
+    expect(firstSpecies.data).toEqual(rawSpecies[0]);
+    expect(firstSpecies.hash).toBe(hashJson(rawSpecies[0]));
+    expect((firstSpecies.data.forms as Array<{ id: string }>).map(form => form.id)).toEqual(['52', '52:galar']);
+    expect(firstSpecies.data.extraSpeciesField).toBe('kept');
+
+    const families = await readFamilyRows();
+    expect(families).toHaveLength(1);
+    expect(families[0]).toMatchObject({ familyId: 'meowth' });
+    expect(families[0]?.data).toEqual(familyFixture());
+    expect(families[0]?.hash).toBe(hashJson(familyFixture()));
+    expect((families[0]?.data.transitions as Array<{ change: string }>)[0]?.change).toBe('evolves');
+
+    const characters = await readCharacterRows();
+    expect(characters).toHaveLength(1);
+    expect(characters[0]).toMatchObject({ characterId: 'misty', name: 'Misty' });
+    expect(characters[0]?.data).toEqual(charactersFixture().characters[0]);
+    expect(characters[0]?.hash).toBe(hashJson(charactersFixture().characters[0]));
+    expect(characters[0]?.data.extraCharacter).toBe('kept');
+
+    expect(await readArtistRows()).toHaveLength(2);
+    expect(await readCardRows()).toHaveLength(0);
+    expect(await allChanges()).toHaveLength(0);
+
+    const skipped = await runImportTask({
+      root,
+      params: { tables: ['species', 'families', 'artists', 'characters'] },
+    });
+    expect(resultTables(skipped.result).map(table => table.status)).toEqual([
+      'skipped',
+      'skipped',
+      'skipped',
+      'skipped',
+    ]);
+  });
+
+  test.skipIf(!testDatabase)('updates and deletes one table while leaving other tables and their versions untouched', async () => {
+    const { root, repo } = createRepository(speciesPeopleFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({
+      root,
+      params: { tables: ['species', 'families', 'artists', 'characters'] },
+    });
+    const baselineFamilies = await readFamilyRows();
+    const baselineArtists = await readArtistRows();
+    const baselineCharacters = await readCharacterRows();
+
+    const revisedSpecies = speciesFixture({
+      speciesCount: 1,
+      formCount:    2,
+      species:      [{
+        ...speciesFixture().species[0],
+        name: 'Meowth Revised',
+      }],
+    });
+    await commitMetadata(repo, { 'v1/pokemon.json': revisedSpecies });
+    const speciesRun = await runImportTask({ root, params: { tables: ['species'] } });
+    expect(resultTables(speciesRun.result)[0]).toMatchObject({
+      table:  'species',
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 1, unchanged: 0 },
+    });
+    const speciesAfter = await readSpeciesRows();
+    expect(speciesAfter).toHaveLength(1);
+    expect(speciesAfter[0]).toMatchObject({ dex: 52, name: 'Meowth Revised' });
+    expect(speciesAfter[0]?.hash).toBe(hashJson((revisedSpecies.species as Array<Record<string, unknown>>)[0]));
+    expect(await readFamilyRows()).toEqual(baselineFamilies);
+    expect(await readArtistRows()).toEqual(baselineArtists);
+    expect(await readCharacterRows()).toEqual(baselineCharacters);
+
+    const speciesChanges = await allChanges();
+    expect(speciesChanges).toHaveLength(2);
+    expect(speciesChanges.find(change => change.changeType === 'updated')).toMatchObject({
+      tableName:  'species',
+      sourceKey:  { dex: 52 },
+      beforeHash: hashJson(speciesFixture().species[0]),
+      afterHash:  hashJson((revisedSpecies.species as Array<Record<string, unknown>>)[0]),
+    });
+    expect(speciesChanges.find(change => change.changeType === 'deleted')).toMatchObject({
+      tableName:  'species',
+      sourceKey:  { dex: 53 },
+      beforeHash: hashJson(speciesFixture().species[1]),
+      afterHash:  null,
+    });
+    for (const tableName of ['families', 'artists', 'characters']) {
+      expect((await allImports()).filter(row => row.tableName === tableName && !row.dryRun)).toHaveLength(1);
+    }
+
+    const revisedArtists = artistsFixture({
+      artistCount: 1,
+      artists:     [{
+        ...artistsFixture().artists[0],
+        name:    'Ken Sugimori Revised',
+        credits: ['Kei Hoshiba'],
+      }],
+    });
+    await commitMetadata(repo, { 'v1/artists.json': revisedArtists });
+    const artistsRun = await runImportTask({ root, params: { tables: ['artists'] } });
+    expect(resultTables(artistsRun.result)[0]).toMatchObject({
+      table:  'artists',
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 1, unchanged: 0 },
+    });
+    const artistsAfter = await readArtistRows();
+    expect(artistsAfter).toHaveLength(1);
+    expect(artistsAfter[0]).toMatchObject({ artistId: 'ken-sugimori', name: 'Ken Sugimori Revised' });
+    expect(artistsAfter[0]?.data.credits).toEqual(['Kei Hoshiba']);
+    expect(await readSpeciesRows()).toEqual(speciesAfter);
+    expect(await readFamilyRows()).toEqual(baselineFamilies);
+    expect(await readCharacterRows()).toEqual(baselineCharacters);
+    expect(await allChanges()).toHaveLength(4);
+  });
+
+  test.skipIf(!testDatabase)('keeps species and people rows with broken references and declared count mismatches while warning', async () => {
+    const brokenFamily = familyFixture({
+      species: [{
+        ...familyFixture().species[1],
+        family: { $kind: 'pokemon-family', id: 'wrong' },
+      }, {
+        dex:        999,
+        name:       'Missingno',
+        generation: 1,
+        family:     { $kind: 'pokemon-family', id: 'meowth' },
+        forms:      [{ id: '999', name: 'Missingno', generation: 1, types: ['normal'] }],
+      }],
+      transitions: [{
+        from:   { $kind: 'form', species: 52, id: '52' },
+        to:     { $kind: 'form', species: 53, id: '53:missing' },
+        change: 'evolves',
+      }],
+    });
+    const files = speciesPeopleFiles({
+      'v1/pokemon.json': speciesFixture({
+        speciesCount:    9,
+        familyCount:     2,
+        transitionCount: 2,
+        species:         [{
+          ...speciesFixture().species[0],
+          catalogs: ['english', 'japanese'],
+        }, speciesFixture().species[1]],
+      }),
+      'v1/pokemon-families/meowth.json': brokenFamily,
+      'v1/artists.json':                 artistsFixture({
+        artistCount: 3,
+        artists:     [{
+          ...artistsFixture().artists[0],
+          catalogs: ['english', 'japanese'],
+        }, artistsFixture().artists[1]],
+      }),
+      'v1/characters.json': charactersFixture({
+        characterCount: 2,
+        characters:     [{
+          ...charactersFixture().characters[0],
+          catalogs: ['english', 'japanese'],
+        }],
+      }),
+    });
+    const { root } = createRepository(files);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const run = await runImportTask({
+      root,
+      params: { tables: ['species', 'families', 'artists', 'characters'] },
+    });
+    const tables = resultTables(run.result);
+    expect(tables.map(table => table.status)).toEqual(['completed', 'completed', 'completed', 'completed']);
+    expect(tables.map(table => table.counts)).toEqual([
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+    ]);
+
+    const speciesCounts = tables[0]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(speciesCounts.total).toBe(1);
+    expect(speciesCounts.samples[0]).toMatchObject({
+      file:     'v1/pokemon.json',
+      recordId: 'speciesCount',
+      reason:   '声明 9 个物种，实际 2 个。',
+    });
+    const speciesBroken = tables[0]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(speciesBroken.total).toBe(2);
+    expect(speciesBroken.samples).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        file:     'v1/pokemon.json',
+        recordId: '52',
+        reason:   '引用的进化家族 meowth 不包含物种 52。',
+      }),
+      expect.objectContaining({
+        file:     'v1/pokemon.json',
+        recordId: '52',
+        reason:   '引用的系列目录 japanese 不在清单中。',
+      }),
+    ]));
+
+    const familiesCounts = tables[1]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(familiesCounts.total).toBe(2);
+    expect(familiesCounts.samples).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        file:     'v1/pokemon.json',
+        recordId: 'familyCount',
+        reason:   '声明 2 个进化家族，实际 1 个。',
+      }),
+      expect.objectContaining({
+        file:     'v1/pokemon.json',
+        recordId: 'transitionCount',
+        reason:   '声明 2 条形态转换，实际 1 条。',
+      }),
+    ]));
+    const familiesBroken = tables[1]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(familiesBroken.total).toBe(3);
+    expect(familiesBroken.samples).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        file:     'v1/pokemon-families/meowth.json',
+        recordId: 'meowth/999',
+        reason:   '引用的物种 999 不在物种资料中。',
+      }),
+      expect.objectContaining({
+        file:     'v1/pokemon-families/meowth.json',
+        recordId: 'meowth/53',
+        reason:   '引用的进化家族 wrong 与当前家族 meowth 不一致。',
+      }),
+      expect.objectContaining({
+        file:     'v1/pokemon-families/meowth.json',
+        recordId: 'meowth/transitions/0',
+        reason:   '引用的形态 53:missing 不在物种 53 的形态中。',
+      }),
+    ]));
+
+    const artistCounts = tables[2]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(artistCounts.total).toBe(1);
+    expect(artistCounts.samples[0]).toMatchObject({
+      file:     'v1/artists.json',
+      recordId: 'artistCount',
+      reason:   '声明 3 位画师，实际 2 位。',
+    });
+    const artistBroken = tables[2]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(artistBroken.total).toBe(1);
+    expect(artistBroken.samples[0]).toMatchObject({
+      file:     'v1/artists.json',
+      recordId: 'ken-sugimori',
+      reason:   '引用的系列目录 japanese 不在清单中。',
+    });
+
+    const characterCounts = tables[3]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(characterCounts.total).toBe(1);
+    expect(characterCounts.samples[0]).toMatchObject({
+      file:     'v1/characters.json',
+      recordId: 'characterCount',
+      reason:   '声明 2 位人物，实际 1 位。',
+    });
+    const characterBroken = tables[3]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(characterBroken.total).toBe(1);
+    expect(characterBroken.samples[0]).toMatchObject({
+      file:     'v1/characters.json',
+      recordId: 'misty',
+      reason:   '引用的系列目录 japanese 不在清单中。',
+    });
+
+    expect(await readSpeciesRows()).toHaveLength(2);
+    expect(await readFamilyRows()).toHaveLength(1);
+    expect(await readArtistRows()).toHaveLength(2);
+    expect(await readCharacterRows()).toHaveLength(1);
+    expect(await allChanges()).toHaveLength(0);
+  });
+
+  test.skipIf(!testDatabase)('blocks shared family parse failures and keeps the committed species when family validation fails', async () => {
+    const { root, repo } = createRepository(speciesPeopleFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({ root, params: { tables: ['species', 'families'] } });
+    const baselineSpecies = await readSpeciesRows();
+    const baselineFamilies = await readFamilyRows();
+
+    await commitMetadata(repo, { 'v1/pokemon-families/meowth.json': '{broken' });
+    const brokenRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['species', 'families'] },
+      taskRunId: brokenRunId,
+    })).rejects.toThrow('v1/pokemon-families/meowth.json');
+    expect(await readSpeciesRows()).toEqual(baselineSpecies);
+    expect(await readFamilyRows()).toEqual(baselineFamilies);
+    expect(await allChanges()).toHaveLength(0);
+    const brokenImports = (await allImports()).filter(row => row.taskRunId === brokenRunId);
+    expect(brokenImports.find(row => row.tableName === 'species')).toMatchObject({ status: 'failed' });
+    expect(brokenImports.find(row => row.tableName === 'families')).toMatchObject({ status: 'not_run' });
+
+    const revisedSpecies = speciesFixture({
+      species: [{
+        ...speciesFixture().species[0],
+        name: 'Meowth Updated',
+      }, speciesFixture().species[1]],
+    });
+    await commitMetadata(repo, {
+      'v1/pokemon-families/meowth.json':    familyFixture(),
+      'v1/pokemon-families/duplicate.json': familyFixture(),
+      'v1/pokemon.json':                    revisedSpecies,
+    });
+    const duplicateRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['species', 'families'] },
+      taskRunId: duplicateRunId,
+    })).rejects.toThrow('主键重复');
+    const speciesAfter = await readSpeciesRows();
+    expect(speciesAfter).toHaveLength(2);
+    expect(speciesAfter.find(row => row.dex === 52)?.name).toBe('Meowth Updated');
+    expect(await readFamilyRows()).toEqual(baselineFamilies);
+    const duplicateImports = (await allImports()).filter(row => row.taskRunId === duplicateRunId);
+    expect(duplicateImports.find(row => row.tableName === 'species')).toMatchObject({
+      status:       'completed',
+      updatedCount: 1,
+    });
+    expect(duplicateImports.find(row => row.tableName === 'families')).toMatchObject({ status: 'failed' });
+    const changes = await allChanges();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      tableName:  'species',
+      sourceKey:  { dex: 52 },
+      changeType: 'updated',
+    });
+
+    rmSync(join(repo, 'v1/pokemon-families/meowth.json'));
+    rmSync(join(repo, 'v1/pokemon-families/duplicate.json'));
+    commitAll(repo, 'remove family');
+    const missingRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['species'] },
+      taskRunId: missingRunId,
+    })).rejects.toThrow('CardCorpus 仓库缺少进化家族文件 v1/pokemon-families/meowth.json。');
+    expect(await readSpeciesRows()).toEqual(speciesAfter);
+    expect(await readFamilyRows()).toEqual(baselineFamilies);
   });
 
   test('diagnostics retain totals while capping samples at 20', () => {
