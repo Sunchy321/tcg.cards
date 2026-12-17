@@ -1,6 +1,7 @@
 import type { createDb } from '@tcg-cards/db';
 
 import type { DiagnosticCollector } from './diagnostics';
+import type { Manifest } from './manifest';
 import type { CommitTree } from './repository';
 
 type LocalDb = ReturnType<typeof createDb>;
@@ -32,6 +33,28 @@ export interface TableStageContext {
   diagnostics: DiagnosticCollector;
 }
 
+/** Shared staging context for source tables that parse the same files once. */
+export interface GroupStageContext {
+  connection: ImportConnection;
+  repoPath:   string;
+  commit:     string;
+  tree:       CommitTree;
+  manifest:   Manifest;
+  control:    ImportControl;
+  tables:     readonly CardCorpusTableDefinition[];
+  diagnosticsFor(tableName: string): DiagnosticCollector;
+}
+
+/** Per-table validation context available after shared or individual staging. */
+export interface TableValidationContext {
+  connection:  ImportConnection;
+  repoPath:    string;
+  commit:      string;
+  tree:        CommitTree;
+  manifest:    Manifest;
+  diagnostics: DiagnosticCollector;
+}
+
 /** Per-table work and timing produced while reading and staging one source table. */
 export interface StageOutcome {
   fileCount: number;
@@ -40,14 +63,24 @@ export interface StageOutcome {
   stageMs:   number;
 }
 
+/** Shared staging group that fills related temp tables from one parse of the same files. */
+export interface CardCorpusSourceGroup {
+  name: string;
+  stage(context: GroupStageContext): Promise<Map<string, StageOutcome>>;
+}
+
 /** Definition of one CardCorpus source table supported by the shared import engine. */
 export interface CardCorpusTableDefinition {
-  name:         string;
-  label:        string;
-  keyColumns:   readonly string[];
-  columns:      readonly string[];
-  hashColumn:   string;
-  stagingTable: string;
+  name:            string;
+  label:           string;
+  group?:          string;
+  keyColumns:      readonly string[];
+  /** Natural-key names used in change records when they differ from SQL column names. */
+  sourceKeyNames?: readonly string[];
+  columns:         readonly string[];
+  hashColumn:      string;
+  stagingTable:    string;
   createStaging(connection: ImportConnection): Promise<void>;
-  stage(context: TableStageContext): Promise<StageOutcome>;
+  stage?(context: TableStageContext): Promise<StageOutcome>;
+  validate?(context: TableValidationContext): Promise<void>;
 }

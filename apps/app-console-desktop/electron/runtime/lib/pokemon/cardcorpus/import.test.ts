@@ -7,9 +7,11 @@ import { dirname, join } from 'node:path';
 import { createDb } from '@tcg-cards/db';
 import { eq } from 'drizzle-orm';
 import {
+  CardCorpusCard,
   CardCorpusChange,
   CardCorpusImport,
   CardCorpusMetadata,
+  CardCorpusSet,
 } from '@tcg-cards/db/schema/local/pokemon';
 
 import { closeLocalDb } from '../../hearthstone/hsdata-local-db';
@@ -199,6 +201,127 @@ function metadataFiles() {
   };
 }
 
+/** Minimal valid card fixture with leading-zero identifiers and a full variant array. */
+function cardFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    $kind:          'card',
+    set:            'english/base-set',
+    id:             '007',
+    name:           'Squirtle',
+    englishName:    'Squirtle',
+    number:         { printed: '007/102', short: '007' },
+    rarity:         'Common',
+    cardType:       'pokemon',
+    language:       'en',
+    released:       { date: '1999-01-09', sort: '1999-01-09.00 english/base-set 00007' },
+    credit:         'Ken Sugimori',
+    artists:        [{ $kind: 'artist', id: 'ken-sugimori', name: 'Ken Sugimori' }],
+    picture:        { front: { image: 'c'.repeat(32) } },
+    defaultVariant: 'plain',
+    variants:       [
+      { id: 'plain', name: 'Plain', role: 'standard', finish: 'non_holo' },
+      { id: 'reverse', name: 'Reverse holo', role: 'parallel', finish: 'reverse_holo' },
+    ],
+    extraCardField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Second card fixture with one variant. */
+function secondCardFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    $kind:          'card',
+    set:            'english/base-set',
+    id:             '012',
+    name:           'Blastoise',
+    englishName:    'Blastoise',
+    number:         { printed: '012/102', short: '012' },
+    rarity:         'Holo Rare',
+    cardType:       'pokemon',
+    language:       'en',
+    released:       { date: '1999-01-09', sort: '1999-01-09.00 english/base-set 00012' },
+    defaultVariant: 'holo',
+    variants:       [{ id: 'holo', name: 'Holo', role: 'standard', finish: 'holo' }],
+    ...overrides,
+  };
+}
+
+/** Minimal valid set listing fixture for one catalog. */
+function setListingFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    catalog:  'english',
+    setCount: 1,
+    sets:     [{
+      id:           'english/base-set',
+      catalog:      'english',
+      name:         'Base Set',
+      englishName:  'Base Set',
+      era:          { $kind: 'era', id: 'english/original-series', name: 'Original Series' },
+      type:         'expansion',
+      language:     'en',
+      printedTotal: 2,
+      actualTotal:  2,
+      cardCount:    2,
+      released:     { date: '1999-01-09' },
+      code:         'BS',
+      logo:         'a'.repeat(32),
+      symbol:       'b'.repeat(32),
+      linkCount:    0,
+      extraSummary: 'kept',
+    }],
+    ...overrides,
+  };
+}
+
+/** Minimal valid full set fixture with two cards and unknown fields retained. */
+function setFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id:            'english/base-set',
+    catalog:       'english',
+    name:          'Base Set',
+    englishName:   'Base Set',
+    era:           { $kind: 'era', id: 'english/original-series', name: 'Original Series' },
+    type:          'expansion',
+    language:      'en',
+    printedTotal:  102,
+    actualTotal:   102,
+    cardCount:     2,
+    released:      { date: '1999-01-09' },
+    code:          'BS',
+    links:         [],
+    cards:         [cardFixture(), secondCardFixture()],
+    extraSetField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Full source file set for one set/card test commit, sharing the metadata manifest. */
+function cardFiles(overrides: Record<string, unknown> = {}) {
+  const manifest = manifestFixture();
+  manifest.catalogs = [{ ...manifest.catalogs[0], setCount: 1, cardCount: 2, variantCount: 3 }];
+  (manifest as { counts: Record<string, number> }).counts = { setCount: 1, cardCount: 2, variantCount: 3 };
+  return {
+    ...metadataFiles(),
+    'v1/index.json':                 manifest,
+    'v1/sets/english.json':          setListingFixture(),
+    'v1/sets/english/base-set.json': setFixture(),
+    ...overrides,
+  };
+}
+
+/** Recursively rewrites an object with reversed key insertion order while preserving values. */
+function reverseKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(item => reverseKeys(item));
+  if (value && typeof value === 'object') {
+    const result: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).reverse()) {
+      result[key] = reverseKeys((value as Record<string, unknown>)[key]);
+    }
+    return result;
+  }
+  return value;
+}
+
 /** Creates a temporary CardCorpus repository with one initial metadata commit. */
 function createRepository(files = metadataFiles()): { root: string, repo: string, commit: string } {
   const root = createRoot();
@@ -282,9 +405,49 @@ async function allChanges() {
   return database!.select().from(CardCorpusChange);
 }
 
+/** Reads all current set rows from the isolated test database. */
+async function readSetRows() {
+  return database!.select().from(CardCorpusSet);
+}
+
+/** Reads all current card rows from the isolated test database. */
+async function readCardRows() {
+  return database!.select().from(CardCorpusCard);
+}
+
+const metadataParams = { tables: ['metadata'] };
+
+interface TableSummary {
+  table:       string;
+  label:       string;
+  status:      string;
+  counts:      { inserted: number, updated: number, deleted: number, unchanged: number };
+  diagnostics: Array<{ type: string, total: number, samples: Array<{ file: string, recordId: string, reason: string }> }>;
+  error:       string | null;
+  timings: {
+    fileCount: number;
+    byteCount: number;
+    parseMs:   number;
+    stageMs:   number;
+    mergeMs:   number;
+    totalMs:   number;
+  };
+}
+
+/** Extracts typed per-table summaries from a saved task result. */
+function resultTables(result: Record<string, unknown> | null): TableSummary[] {
+  return ((result ?? {}) as { tables?: TableSummary[] }).tables ?? [];
+}
+
 beforeEach(async () => {
   if (!database) return;
-  await database.$client`TRUNCATE pokemon_data.cardcorpus_changes, pokemon_data.cardcorpus_imports, pokemon_data.cardcorpus_metadata`;
+  await database.$client`
+    TRUNCATE pokemon_data.cardcorpus_changes,
+      pokemon_data.cardcorpus_imports,
+      pokemon_data.cardcorpus_metadata,
+      pokemon_data.cardcorpus_sets,
+      pokemon_data.cardcorpus_cards
+  `;
 });
 
 afterEach(() => {
@@ -310,7 +473,7 @@ describe('CardCorpus metadata import task', () => {
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
 
-    const run = await runImportTask({ root });
+    const run = await runImportTask({ root, params: metadataParams });
     expect(run.result).not.toBeNull();
     const result = run.result as {
       dryRun:        boolean;
@@ -375,7 +538,7 @@ describe('CardCorpus metadata import task', () => {
     expect(await allChanges()).toHaveLength(0);
 
     // A follow-up run with the same commit and importer version skips without rewriting.
-    const skipped = await runImportTask({ root });
+    const skipped = await runImportTask({ root, params: metadataParams });
     const skippedTable = (skipped.result as { tables: Array<{ status: string, counts: Record<string, number> }> }).tables[0]!;
     expect(skippedTable.status).toBe('skipped');
     expect(skippedTable.counts).toEqual({ inserted: 0, updated: 0, deleted: 0, unchanged: 0 });
@@ -390,21 +553,21 @@ describe('CardCorpus metadata import task', () => {
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
 
-    const first = await runImportTask({ root });
+    const first = await runImportTask({ root, params: metadataParams });
     expect((first.result as { tables: Array<{ status: string }> }).tables[0]?.status).toBe('completed');
 
-    const second = await runImportTask({ root });
+    const second = await runImportTask({ root, params: metadataParams });
     expect((second.result as { tables: Array<{ status: string }> }).tables[0]?.status).toBe('skipped');
 
     // Upgrade the importer version on the latest successful row and rerun: it must reread.
     await database!.update(CardCorpusImport).set({ importerVersion: 'old-importer:v0' });
-    const upgraded = await runImportTask({ root });
+    const upgraded = await runImportTask({ root, params: metadataParams });
     expect((upgraded.result as { tables: Array<{ status: string, counts: Record<string, number> }> }).tables[0]).toMatchObject({
       status: 'completed',
       counts: { inserted: 0, updated: 0, deleted: 0, unchanged: 6 },
     });
 
-    const forced = await runImportTask({ root, params: { force: true } });
+    const forced = await runImportTask({ root, params: { ...metadataParams, force: true } });
     expect((forced.result as { tables: Array<{ status: string, counts: Record<string, number> }> }).tables[0]).toMatchObject({
       status: 'completed',
       counts: { inserted: 0, updated: 0, deleted: 0, unchanged: 6 },
@@ -422,7 +585,7 @@ describe('CardCorpus metadata import task', () => {
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
 
-    const previewFirst = await runImportTask({ root, params: { dryRun: true } });
+    const previewFirst = await runImportTask({ root, params: { ...metadataParams, dryRun: true } });
     const previewTable = previewFirst.result as {
       dryRun: boolean;
       tables: Array<{ status: string, counts: Record<string, number> }>;
@@ -440,7 +603,7 @@ describe('CardCorpus metadata import task', () => {
     expect(previewImports[0]?.status).toBe('completed');
 
     // Preview must not consume the first-import baseline.
-    const baseline = await runImportTask({ root });
+    const baseline = await runImportTask({ root, params: metadataParams });
     expect((baseline.result as { tables: Array<{ counts: Record<string, number> }> }).tables[0]?.counts)
       .toEqual({ inserted: 6, updated: 0, deleted: 0, unchanged: 0 });
     expect(await allChanges()).toHaveLength(0);
@@ -454,7 +617,7 @@ describe('CardCorpus metadata import task', () => {
       .set({ data: staleData, hash: staleHash })
       .where(eq(CardCorpusMetadata.kind, 'formats'));
 
-    const sameVersionPreview = await runImportTask({ root, params: { dryRun: true } });
+    const sameVersionPreview = await runImportTask({ root, params: { ...metadataParams, dryRun: true } });
     expect((sameVersionPreview.result as {
       tables: Array<{ counts: Record<string, number> }>;
     }).tables[0]?.counts).toEqual({ inserted: 0, updated: 1, deleted: 0, unchanged: 5 });
@@ -464,9 +627,9 @@ describe('CardCorpus metadata import task', () => {
     expect((await allImports()).filter(row => row.status === 'completed' && !row.dryRun)).toHaveLength(1);
 
     // A normal import now sees the same version and skips; forced import repairs the row and records the change.
-    const skipped = await runImportTask({ root });
+    const skipped = await runImportTask({ root, params: metadataParams });
     expect((skipped.result as { tables: Array<{ status: string }> }).tables[0]?.status).toBe('skipped');
-    const repaired = await runImportTask({ root, params: { force: true } });
+    const repaired = await runImportTask({ root, params: { ...metadataParams, force: true } });
     expect((repaired.result as { tables: Array<{ counts: Record<string, number> }> }).tables[0]?.counts)
       .toEqual({ inserted: 0, updated: 1, deleted: 0, unchanged: 5 });
     expect((await readMetadataMap()).get('formats')?.data).toEqual(formatsFixture());
@@ -487,7 +650,7 @@ describe('CardCorpus metadata import task', () => {
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
 
-    await runImportTask({ root });
+    await runImportTask({ root, params: metadataParams });
 
     // Object key order changes do not alter the canonical hash.
     const vocab = vocabularyFixture();
@@ -510,7 +673,7 @@ describe('CardCorpus metadata import task', () => {
       role:         vocab.role,
     };
     await commitMetadata(repo, { 'v1/vocabulary.json': reorderedVocabulary });
-    const afterKeyOrder = await runImportTask({ root });
+    const afterKeyOrder = await runImportTask({ root, params: metadataParams });
     expect((afterKeyOrder.result as { tables: Array<{ counts: Record<string, number> }> }).tables[0]?.counts)
       .toEqual({ inserted: 0, updated: 0, deleted: 0, unchanged: 6 });
     expect(await allChanges()).toHaveLength(0);
@@ -528,7 +691,7 @@ describe('CardCorpus metadata import task', () => {
       'v1/formats.json': changedFormats,
       'v1/lines.json':   changedLines,
     });
-    const changed = await runImportTask({ root });
+    const changed = await runImportTask({ root, params: metadataParams });
     expect((changed.result as { tables: Array<{ counts: Record<string, number> }> }).tables[0]?.counts)
       .toEqual({ inserted: 0, updated: 2, deleted: 1, unchanged: 4 });
 
@@ -569,7 +732,7 @@ describe('CardCorpus metadata import task', () => {
 
     // Deleting a local row and forcing a reimport records an insert without dropping earlier history.
     await database!.delete(CardCorpusMetadata).where(eq(CardCorpusMetadata.kind, 'eras'));
-    const restored = await runImportTask({ root, params: { force: true } });
+    const restored = await runImportTask({ root, params: { ...metadataParams, force: true } });
     expect((restored.result as { tables: Array<{ counts: Record<string, number> }> }).tables[0]?.counts)
       .toEqual({ inserted: 1, updated: 0, deleted: 0, unchanged: 5 });
     expect((await readMetadataMap()).get('eras')?.data).toEqual(erasFixture());
@@ -590,7 +753,7 @@ describe('CardCorpus metadata import task', () => {
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
 
-    const run = await runImportTask({ root });
+    const run = await runImportTask({ root, params: metadataParams });
     expect((run.result as { tables: Array<{ status: string }> }).tables[0]?.status).toBe('completed');
     const row = (await database!.select().from(CardCorpusImport))[0]!;
     expect(row.diagnostics).toEqual([{
@@ -609,12 +772,16 @@ describe('CardCorpus metadata import task', () => {
     const { root, repo } = createRepository();
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
-    await runImportTask({ root });
+    await runImportTask({ root, params: metadataParams });
     const before = await readMetadataMap();
 
     const brokenCommit = await commitMetadata(repo, { 'v1/vocabulary.json': '{broken' });
     const failedTaskRunId = crypto.randomUUID();
-    await expect(runImportTask({ root, taskRunId: failedTaskRunId })).rejects.toThrow('v1/vocabulary.json');
+    await expect(runImportTask({
+      root,
+      params:    metadataParams,
+      taskRunId: failedTaskRunId,
+    })).rejects.toThrow('v1/vocabulary.json');
 
     const failedImport = (await allImports()).find(row => row.taskRunId === failedTaskRunId)!;
     expect(failedImport).toMatchObject({
@@ -637,7 +804,7 @@ describe('CardCorpus metadata import task', () => {
     const changedVocabulary = vocabularyFixture();
     changedVocabulary.role.standard!.label = 'Standard copy revised';
     const fixedCommit = await commitMetadata(repo, { 'v1/vocabulary.json': changedVocabulary });
-    const rerun = await runImportTask({ root });
+    const rerun = await runImportTask({ root, params: metadataParams });
     expect((rerun.result as { tables: Array<{ counts: Record<string, number> }> }).tables[0]?.counts)
       .toEqual({ inserted: 0, updated: 1, deleted: 0, unchanged: 5 });
     expect((await readMetadataMap()).get('vocabulary')?.data).toEqual(changedVocabulary);
@@ -657,7 +824,7 @@ describe('CardCorpus metadata import task', () => {
     const { root, repo } = createRepository();
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
-    await runImportTask({ root });
+    await runImportTask({ root, params: metadataParams });
     const baseline = await readMetadataMap();
 
     const changedFormats = formatsFixture();
@@ -667,6 +834,7 @@ describe('CardCorpus metadata import task', () => {
     const canceledTaskRunId = crypto.randomUUID();
     await expect(runImportTask({
       root,
+      params:    metadataParams,
       taskRunId: canceledTaskRunId,
       onCheckpoint(token) {
         if (token.phase === 'stage') {
@@ -689,7 +857,7 @@ describe('CardCorpus metadata import task', () => {
     expect(await allChanges()).toHaveLength(0);
 
     // Cancellation is not resumed; a fresh task reads the commit again and completes.
-    const rerun = await runImportTask({ root });
+    const rerun = await runImportTask({ root, params: metadataParams });
     expect((rerun.result as { tables: Array<{ counts: Record<string, number> }> }).tables[0]?.counts)
       .toEqual({ inserted: 0, updated: 1, deleted: 0, unchanged: 5 });
     expect((await readMetadataMap()).get('formats')?.data).toEqual(changedFormats);
@@ -700,7 +868,7 @@ describe('CardCorpus metadata import task', () => {
     const { root, repo } = createRepository();
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
-    await runImportTask({ root });
+    await runImportTask({ root, params: metadataParams });
 
     const changedFormats = formatsFixture();
     changedFormats.asOf = '2026-04-04';
@@ -710,6 +878,7 @@ describe('CardCorpus metadata import task', () => {
     let observedAfterMerge = false;
     await expect(runImportTask({
       root,
+      params:    metadataParams,
       taskRunId: canceledTaskRunId,
       onCheckpoint(token) {
         if (token.phase === 'merged') {
@@ -736,6 +905,468 @@ describe('CardCorpus metadata import task', () => {
       changeType: 'updated',
       sourceKey:  { kind: 'formats' },
     });
+  });
+
+  test.skipIf(!testDatabase)('imports sets and cards from one shared parse with extracted fields and raw objects', async () => {
+    const files = cardFiles();
+    const { root } = createRepository(files);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const run = await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    const tables = resultTables(run.result);
+    expect(tables.map(table => table.table)).toEqual(['sets', 'cards']);
+    const setsResult = tables[0]!;
+    const cardsResult = tables[1]!;
+    expect(setsResult).toMatchObject({
+      label:  '系列',
+      status: 'completed',
+      counts: { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+    });
+    expect(cardsResult).toMatchObject({
+      label:  '卡牌',
+      status: 'completed',
+      counts: { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+    });
+
+    // Shared reading/parsing is measured once across the group.
+    const listingBytes = Buffer.byteLength(JSON.stringify(files['v1/sets/english.json'], null, 2));
+    const setBytes = Buffer.byteLength(JSON.stringify(files['v1/sets/english/base-set.json'], null, 2));
+    expect(setsResult.timings.fileCount).toBe(2);
+    expect(setsResult.timings.byteCount).toBe(listingBytes + setBytes);
+    expect(cardsResult.timings.fileCount).toBe(0);
+    expect(cardsResult.timings.byteCount).toBe(0);
+    expect(cardsResult.timings.parseMs).toBe(0);
+    expect(cardsResult.timings.stageMs).toBeGreaterThanOrEqual(0);
+    expect(cardsResult.timings.mergeMs).toBeGreaterThanOrEqual(0);
+
+    const expectedSet = setFixture();
+    const { cards: _cards, ...expectedSetData } = expectedSet;
+    const sets = await readSetRows();
+    expect(sets).toHaveLength(1);
+    const setRow = sets[0]!;
+    expect(setRow).toMatchObject({
+      setId:       'english/base-set',
+      catalog:     'english',
+      language:    'en',
+      name:        'Base Set',
+      englishName: 'Base Set',
+      code:        'BS',
+      eraId:       'english/original-series',
+    });
+    expect(setRow.data).toEqual(expectedSetData);
+    expect(setRow.data).not.toHaveProperty('cards');
+    expect(setRow.hash).toBe(hashJson(expectedSetData));
+
+    const cards = new Map((await readCardRows()).map(row => [row.cardId, row]));
+    expect(cards.size).toBe(2);
+    const squirtle = cards.get('007')!;
+    expect(squirtle).toMatchObject({
+      setId:       'english/base-set',
+      cardId:      '007',
+      language:    'en',
+      name:        'Squirtle',
+      englishName: 'Squirtle',
+      cardType:    'pokemon',
+      number:      '007',
+      playId:      null,
+      paintingId:  null,
+    });
+    expect(squirtle.data).toEqual(cardFixture());
+    expect((squirtle.data.variants as unknown[]).length).toBe(2);
+    expect(squirtle.hash).toBe(hashJson(cardFixture()));
+    expect(cards.get('012')?.number).toBe('012');
+
+    const imports = await allImports();
+    expect(imports).toHaveLength(2);
+    expect(imports.every(row => row.status === 'completed')).toBe(true);
+    expect(await allChanges()).toHaveLength(0);
+  });
+
+  test.skipIf(!testDatabase)('selects sets and cards independently and leaves unselected tables untouched', async () => {
+    const { root } = createRepository(cardFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const setsOnly = await runImportTask({ root, params: { tables: ['sets'] } });
+    expect(resultTables(setsOnly.result).map(table => table.table)).toEqual(['sets']);
+    expect(resultTables(setsOnly.result)[0]?.timings.fileCount).toBe(2);
+    expect(await readSetRows()).toHaveLength(1);
+    expect(await readCardRows()).toHaveLength(0);
+    expect((await allImports()).map(row => row.tableName)).toEqual(['sets']);
+
+    const setsBefore = await readSetRows();
+    const cardsOnly = await runImportTask({ root, params: { tables: ['cards'] } });
+    expect(resultTables(cardsOnly.result).map(table => table.table)).toEqual(['cards']);
+    expect(resultTables(cardsOnly.result)[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+    });
+    expect(resultTables(cardsOnly.result)[0]?.timings.fileCount).toBe(2);
+    expect(await readCardRows()).toHaveLength(2);
+    expect(await readSetRows()).toEqual(setsBefore);
+    const imports = await allImports();
+    expect(imports.filter(row => row.tableName === 'sets')).toHaveLength(1);
+    expect(imports.filter(row => row.tableName === 'cards')).toHaveLength(1);
+
+    // Re-running only one selected table does not modify the unselected table.
+    const setsRerun = await runImportTask({ root, params: { tables: ['sets'], force: true } });
+    expect(resultTables(setsRerun.result)[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 0, updated: 0, deleted: 0, unchanged: 1 },
+    });
+    expect(await readCardRows()).toHaveLength(2);
+    expect((await allImports()).filter(row => row.tableName === 'cards')).toHaveLength(1);
+  });
+
+  test.skipIf(!testDatabase)('blocks a shared parse failure without writing either table', async () => {
+    const { root, repo } = createRepository(cardFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    const baselineSets = await readSetRows();
+    const baselineCards = await readCardRows();
+
+    const brokenCommit = await commitMetadata(repo, { 'v1/sets/english/base-set.json': '{broken' });
+    const failedTaskRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['sets', 'cards'] },
+      taskRunId: failedTaskRunId,
+    })).rejects.toThrow('v1/sets/english/base-set.json');
+
+    expect(await readSetRows()).toEqual(baselineSets);
+    expect(await readCardRows()).toEqual(baselineCards);
+    expect(await allChanges()).toHaveLength(0);
+    const imports = (await allImports()).filter(row => row.taskRunId === failedTaskRunId);
+    expect(imports.find(row => row.tableName === 'sets')).toMatchObject({
+      commit: brokenCommit,
+      status: 'failed',
+    });
+    expect(imports.find(row => row.tableName === 'sets')?.error).toContain('v1/sets/english/base-set.json');
+    expect(imports.find(row => row.tableName === 'cards')).toMatchObject({
+      commit: brokenCommit,
+      status: 'not_run',
+    });
+  });
+
+  test.skipIf(!testDatabase)('keeps committed sets when card validation fails and preserves previous cards', async () => {
+    const { root, repo } = createRepository(cardFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    const baselineCards = await readCardRows();
+    const baselineSet = (await readSetRows())[0]!;
+
+    const revisedSet = setFixture({
+      name:        'Base Set Revised',
+      englishName: 'Base Set Revised',
+      cards:       [cardFixture(), cardFixture()],
+    });
+    const revisedCommit = await commitMetadata(repo, {
+      'v1/sets/english/base-set.json': revisedSet,
+    });
+
+    const failedTaskRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['sets', 'cards'] },
+      taskRunId: failedTaskRunId,
+    })).rejects.toThrow('主键重复');
+
+    const sets = await readSetRows();
+    expect(sets).toHaveLength(1);
+    expect(sets[0]?.name).toBe('Base Set Revised');
+    expect(sets[0]?.hash).toBe(hashJson((({ cards: _cards, ...data }) => data)(revisedSet)));
+    expect(await readCardRows()).toEqual(baselineCards);
+
+    const imports = (await allImports()).filter(row => row.taskRunId === failedTaskRunId);
+    expect(imports.find(row => row.tableName === 'sets')).toMatchObject({
+      commit:         revisedCommit,
+      status:         'completed',
+      updatedCount:   1,
+      insertedCount:  0,
+      unchangedCount: 0,
+    });
+    expect(imports.find(row => row.tableName === 'cards')).toMatchObject({
+      commit: revisedCommit,
+      status: 'failed',
+    });
+    expect(imports.find(row => row.tableName === 'cards')?.error).toContain('007');
+    const changes = await allChanges();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      tableName:  'sets',
+      changeType: 'updated',
+      sourceKey:  { setId: 'english/base-set' },
+      beforeHash: baselineSet.hash,
+    });
+  });
+
+  test.skipIf(!testDatabase)('blocks cards when explicitly referenced play or painting files are missing', async () => {
+    const referencedCard = cardFixture({
+      play:     { $kind: 'play', id: 'squirtle-1234' },
+      painting: { $kind: 'painting', id: 'squirtle-abcd' },
+    });
+    const files = cardFiles({
+      'v1/sets/english/base-set.json':   setFixture({ cards: [referencedCard, secondCardFixture()] }),
+      'v1/plays/squirtle-1234.json':     { $kind: 'play', id: 'squirtle-1234' },
+      'v1/paintings/squirtle-abcd.json': { $kind: 'painting', id: 'squirtle-abcd' },
+    });
+    const { root, repo } = createRepository(files);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    await runImportTask({ root, params: { tables: ['cards'] } });
+    const imported = new Map((await readCardRows()).map(row => [row.cardId, row]));
+    expect(imported.get('007')).toMatchObject({
+      playId:     'squirtle-1234',
+      paintingId: 'squirtle-abcd',
+    });
+    const baselineCards = await readCardRows();
+
+    rmSync(join(repo, 'v1/plays/squirtle-1234.json'));
+    const missingPlayCommit = commitMetadata(repo, {});
+    const missingPlayRun = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['cards'] },
+      taskRunId: missingPlayRun,
+    })).rejects.toThrow('v1/plays/squirtle-1234.json');
+    expect(await readCardRows()).toEqual(baselineCards);
+    expect((await allImports()).find(row => row.taskRunId === missingPlayRun)).toMatchObject({
+      commit: missingPlayCommit,
+      status: 'failed',
+    });
+
+    writeFile(repo, 'v1/plays/squirtle-1234.json', JSON.stringify({ $kind: 'play', id: 'squirtle-1234' }, null, 2));
+    rmSync(join(repo, 'v1/paintings/squirtle-abcd.json'));
+    const missingPaintingCommit = commitMetadata(repo, {});
+    const missingPaintingRun = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['cards'] },
+      taskRunId: missingPaintingRun,
+    })).rejects.toThrow('v1/paintings/squirtle-abcd.json');
+    expect(await readCardRows()).toEqual(baselineCards);
+    expect((await allImports()).find(row => row.taskRunId === missingPaintingRun)).toMatchObject({
+      commit: missingPaintingCommit,
+      status: 'failed',
+    });
+  });
+
+  test.skipIf(!testDatabase)('ignores object key order and applies card-only diffs without set changes', async () => {
+    const { root, repo } = createRepository(cardFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    const baselineSet = (await readSetRows())[0]!;
+
+    await commitMetadata(repo, {
+      'v1/sets/english/base-set.json': reverseKeys(setFixture()),
+    });
+    const reordered = await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    expect(resultTables(reordered.result)[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 0, updated: 0, deleted: 0, unchanged: 1 },
+    });
+    expect(resultTables(reordered.result)[1]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 0, updated: 0, deleted: 0, unchanged: 2 },
+    });
+    expect(await allChanges()).toHaveLength(0);
+
+    const revisedCard = cardFixture({ name: 'Squirtle Revised' });
+    await commitMetadata(repo, {
+      'v1/sets/english/base-set.json': setFixture({ cards: [revisedCard, secondCardFixture()] }),
+    });
+    const changed = await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    expect(resultTables(changed.result)[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 0, updated: 0, deleted: 0, unchanged: 1 },
+    });
+    expect(resultTables(changed.result)[1]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 0, unchanged: 1 },
+    });
+    const setsAfter = await readSetRows();
+    expect(setsAfter[0]?.hash).toBe(baselineSet.hash);
+    expect(setsAfter[0]?.data).toEqual(baselineSet.data);
+    const changes = await allChanges();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      tableName:  'cards',
+      changeType: 'updated',
+      sourceKey:  { setId: 'english/base-set', cardId: '007' },
+      beforeHash: hashJson(cardFixture()),
+      afterHash:  hashJson(revisedCard),
+    });
+  });
+
+  test.skipIf(!testDatabase)('records source renumbering as deletion and insertion without identity inference', async () => {
+    const { root, repo } = createRepository(cardFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+
+    const renumbered = cardFixture({
+      id:     '009',
+      number: { printed: '009/102', short: '009' },
+    });
+    await commitMetadata(repo, {
+      'v1/sets/english/base-set.json': setFixture({ cards: [renumbered, secondCardFixture()] }),
+    });
+    const changed = await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    expect(resultTables(changed.result)[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 0, updated: 0, deleted: 0, unchanged: 1 },
+    });
+    expect(resultTables(changed.result)[1]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 1, updated: 0, deleted: 1, unchanged: 1 },
+    });
+
+    const changes = await allChanges();
+    expect(changes).toHaveLength(2);
+    expect(changes.find(row => row.changeType === 'deleted')).toMatchObject({
+      tableName:  'cards',
+      sourceKey:  { setId: 'english/base-set', cardId: '007' },
+      beforeHash: hashJson(cardFixture()),
+      afterHash:  null,
+    });
+    expect(changes.find(row => row.changeType === 'inserted')).toMatchObject({
+      tableName:  'cards',
+      sourceKey:  { setId: 'english/base-set', cardId: '009' },
+      beforeHash: null,
+      afterHash:  hashJson(renumbered),
+    });
+    const cards = new Map((await readCardRows()).map(row => [row.cardId, row]));
+    expect(cards.has('007')).toBe(false);
+    expect(cards.get('009')?.number).toBe('009');
+  });
+
+  test.skipIf(!testDatabase)('blocks missing declared set files and duplicate set primary keys', async () => {
+    const listing = setListingFixture();
+    const baseSummary = listing.sets[0]!;
+    const missingFiles = cardFiles({
+      'v1/sets/english.json': setListingFixture({
+        setCount: 2,
+        sets:     [baseSummary, { ...baseSummary, id: 'english/missing-set', name: 'Missing Set' }],
+      }),
+    });
+    const missingRepo = createRepository(missingFiles);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', missingRepo.root);
+    const missingRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root:      missingRepo.root,
+      params:    { tables: ['sets', 'cards'] },
+      taskRunId: missingRunId,
+    })).rejects.toThrow('v1/sets/english/missing-set.json');
+    expect(await readSetRows()).toHaveLength(0);
+    expect(await readCardRows()).toHaveLength(0);
+    expect((await allImports()).find(row => row.taskRunId === missingRunId && row.tableName === 'sets')?.status).toBe('failed');
+    expect((await allImports()).find(row => row.taskRunId === missingRunId && row.tableName === 'cards')?.status).toBe('not_run');
+
+    const duplicateFiles = cardFiles({
+      'v1/sets/english.json': setListingFixture({
+        setCount: 2,
+        sets:     [
+          baseSummary,
+          { ...baseSummary, id: 'english/copy-set', name: 'Copy Set' },
+        ],
+      }),
+      'v1/sets/english/copy-set.json': setFixture(),
+    });
+    const duplicateRepo = createRepository(duplicateFiles);
+    setPathOverride('pokemon.data', duplicateRepo.root);
+    const duplicateRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root:      duplicateRepo.root,
+      params:    { tables: ['sets', 'cards'] },
+      taskRunId: duplicateRunId,
+    })).rejects.toThrow('主键重复');
+    expect(await readSetRows()).toHaveLength(0);
+    expect(await readCardRows()).toHaveLength(0);
+    expect((await allImports()).find(row => row.taskRunId === duplicateRunId && row.tableName === 'sets')?.status).toBe('failed');
+
+    const missingListing = cardFiles();
+    delete (missingListing as Record<string, unknown>)['v1/sets/english.json'];
+    const missingListingRepo = createRepository(missingListing);
+    setPathOverride('pokemon.data', missingListingRepo.root);
+    await expect(runImportTask({
+      root:   missingListingRepo.root,
+      params: { tables: ['sets'] },
+    })).rejects.toThrow('v1/sets/english.json');
+  });
+
+  test.skipIf(!testDatabase)('reports source count mismatches as warnings while importing actual rows', async () => {
+    const manifest = manifestFixture();
+    manifest.catalogs = [{ ...manifest.catalogs[0], setCount: 2, cardCount: 3, variantCount: 5 }];
+    (manifest as { counts: Record<string, number> }).counts = { setCount: 2, cardCount: 3, variantCount: 5 };
+    const { root } = createRepository(cardFiles({
+      'v1/index.json':                 manifest,
+      'v1/sets/english.json':          setListingFixture({ setCount: 2 }),
+      'v1/sets/english/base-set.json': setFixture({ cardCount: 5 }),
+    }));
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const run = await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    const tables = resultTables(run.result);
+    expect(tables[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+    });
+    expect(tables[1]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+    });
+    expect(await readSetRows()).toHaveLength(1);
+    expect(await readCardRows()).toHaveLength(2);
+
+    const setsDiagnostics = tables[0]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(setsDiagnostics.total).toBe(2);
+    expect(setsDiagnostics.samples).toEqual(expect.arrayContaining([
+      expect.objectContaining({ file: 'v1/sets/english.json', recordId: 'setCount' }),
+      expect.objectContaining({ file: 'v1/index.json', recordId: 'setCount' }),
+    ]));
+    const cardsDiagnostics = tables[1]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(cardsDiagnostics.total).toBe(3);
+    expect(cardsDiagnostics.samples).toEqual(expect.arrayContaining([
+      expect.objectContaining({ file: 'v1/sets/english/base-set.json', recordId: 'cardCount' }),
+      expect.objectContaining({ file: 'v1/index.json', recordId: 'cardCount' }),
+      expect.objectContaining({ file: 'v1/index.json', recordId: 'variantCount' }),
+    ]));
+    expect(cardsDiagnostics.samples.find(sample => sample.recordId === 'variantCount')?.reason)
+      .toBe('声明 5 个变体，实际 3 个。');
+    expect(await allChanges()).toHaveLength(0);
+  });
+
+  test.skipIf(!testDatabase)('preview reports set and card changes without writing formal data or baselines', async () => {
+    const { root } = createRepository(cardFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const preview = await runImportTask({ root, params: { tables: ['sets', 'cards'], dryRun: true } });
+    const previewTables = resultTables(preview.result);
+    expect(previewTables[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+    });
+    expect(previewTables[1]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+    });
+    expect(await readSetRows()).toHaveLength(0);
+    expect(await readCardRows()).toHaveLength(0);
+    expect(await allChanges()).toHaveLength(0);
+    expect((await allImports()).every(row => row.dryRun && row.status === 'completed')).toBe(true);
+
+    const baseline = await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    expect(resultTables(baseline.result)[0]?.counts).toEqual({ inserted: 1, updated: 0, deleted: 0, unchanged: 0 });
+    expect(resultTables(baseline.result)[1]?.counts).toEqual({ inserted: 2, updated: 0, deleted: 0, unchanged: 0 });
+    expect(await allChanges()).toHaveLength(0);
   });
 
   test('diagnostics retain totals while capping samples at 20', () => {

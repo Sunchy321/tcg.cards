@@ -6,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -50,6 +51,39 @@ export const CardCorpusMetadata = dataSchema.table('cardcorpus_metadata', {
   hash: text('hash').notNull(),
 }, table => [
   check('cardcorpus_metadata_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Current set snapshots keyed by the complete source set identifier. */
+export const CardCorpusSet = dataSchema.table('cardcorpus_sets', {
+  setId:       text('set_id').primaryKey(),
+  catalog:     text('catalog').notNull(),
+  language:    text('language').notNull(),
+  name:        text('name').notNull(),
+  englishName: text('english_name').notNull(),
+  code:        text('code'),
+  eraId:       text('era_id'),
+  data:        jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:        text('hash').notNull(),
+}, table => [
+  check('cardcorpus_sets_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Current card snapshots keyed by set identifier and leading-zero-preserving card identifier. */
+export const CardCorpusCard = dataSchema.table('cardcorpus_cards', {
+  setId:       text('set_id').notNull(),
+  cardId:      text('card_id').notNull(),
+  language:    text('language').notNull(),
+  name:        text('name').notNull(),
+  englishName: text('english_name'),
+  cardType:    text('card_type'),
+  number:      text('number'),
+  playId:      text('play_id'),
+  paintingId:  text('painting_id'),
+  data:        jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:        text('hash').notNull(),
+}, table => [
+  primaryKey({ columns: [table.setId, table.cardId] }),
+  check('cardcorpus_cards_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
 ]);
 
 /** One table's execution record inside a desktop CardCorpus import task. */

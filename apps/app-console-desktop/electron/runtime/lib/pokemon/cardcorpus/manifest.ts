@@ -9,13 +9,27 @@ export const cardCorpusManifestPath = 'v1/index.json';
 /** Structural major version supported by this desktop build; minor and patch changes remain compatible. */
 export const supportedCardCorpusMajorVersion = 2;
 
+/** One catalog declaration used to discover the set listings to import. */
+export const manifestCatalog = z.looseObject({
+  id:           z.string().trim().min(1),
+  name:         z.string().optional(),
+  language:     z.string().optional(),
+  languages:    z.array(z.string()).optional(),
+  setCount:     z.int().nonnegative().optional(),
+  cardCount:    z.int().nonnegative().optional(),
+  variantCount: z.int().nonnegative().optional(),
+});
+
 /** Minimal manifest identity schema retaining unknown fields for later source models. */
 export const manifest = z.looseObject({
-  version: z.string().trim().min(1),
+  version:  z.string().trim().min(1),
+  catalogs: z.array(manifestCatalog).optional(),
+  counts:   z.record(z.string(), z.int().nonnegative()).optional(),
 });
 
 /** Source manifest identity parsed from the repository. */
 export type Manifest = z.infer<typeof manifest>;
+export type ManifestCatalog = z.infer<typeof manifestCatalog>;
 
 /** Parsed three-part structure version from the manifest. */
 export interface StructureVersion {

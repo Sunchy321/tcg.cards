@@ -8,6 +8,7 @@ import { cardCorpusImporterVersion } from './constants';
 import { DiagnosticCollector } from './diagnostics';
 import { readManifestFromTree } from './manifest';
 import { readCommitTree, resolveCardCorpusRepository, resolveHeadCommit } from './repository';
+import { cardCorpusSourceGroups } from './sets-cards';
 import { selectedCardCorpusTables } from './tables';
 import type {
   CardCorpusTableDefinition,
@@ -121,8 +122,9 @@ function keyJoin(table: CardCorpusTableDefinition, left: string, right: string):
 
 /** Builds the SQL source-key JSON expression from one table alias. */
 function sourceKeyExpression(table: CardCorpusTableDefinition, alias: string): string {
-  const pairs = table.keyColumns.map(column => (
-    `'${column.replaceAll('\'', '\'\'')}', ${alias}.${quoteIdent(column)}`
+  const names = table.sourceKeyNames ?? table.keyColumns;
+  const pairs = table.keyColumns.map((column, index) => (
+    `'${(names[index] ?? column).replaceAll('\'', '\'\'')}', ${alias}.${quoteIdent(column)}`
   ));
   return `jsonb_build_object(${pairs.join(', ')})`;
 }
@@ -304,6 +306,23 @@ export async function runCardCorpusImport(options: CardCorpusImportOptions): Pro
 
   const connection = await db.$client.reserve();
   const results: CardCorpusTableResult[] = [];
+  const skipCache = new Map<string, boolean>();
+  const groupDiagnostics = new Map<string, Map<string, DiagnosticCollector>>();
+  const stagedGroups = new Map<string, Map<string, StageOutcome>>();
+  const groupStartedAt = new Map<string, number>();
+  const temporaryStagingTables = new Set<string>();
+
+  const shouldSkip = async (table: CardCorpusTableDefinition): Promise<boolean> => {
+    const cached = skipCache.get(table.name);
+    if (cached !== undefined) return cached;
+    let skip = false;
+    if (!dryRun && !force) {
+      const latest = await latestSuccessfulImport(db, table.name);
+      skip = !!latest && latest.commit === commit && latest.importerVersion === importerVersion;
+    }
+    skipCache.set(table.name, skip);
+    return skip;
+  };
 
   try {
     let processed = 0;
@@ -312,58 +331,119 @@ export async function runCardCorpusImport(options: CardCorpusImportOptions): Pro
       if (!importId) {
         throw new Error('无法创建资料导入记录。');
       }
-      const tableStarted = performance.now();
 
-      if (!dryRun && !force) {
-        const latest = await latestSuccessfulImport(db, table.name);
-        if (latest && latest.commit === commit && latest.importerVersion === importerVersion) {
-          const finishedAt = new Date();
-          await db.update(CardCorpusImport).set({
-            status:    'skipped',
-            startedAt: finishedAt,
-            finishedAt,
-            error:     null,
-          }).where(eq(CardCorpusImport.id, importId));
-          results.push({
-            table:       table.name,
-            label:       table.label,
-            status:      'skipped',
-            counts:      { ...emptyCounts },
-            diagnostics: [],
-            error:       null,
-            timings:     { ...emptyTimings },
-          });
-          processed++;
-          await control.progress({ done: processed, total: tables.length });
-          await control.checkpoint({ phase: 'skipped', tableName: table.name });
-          continue;
-        }
+      if (await shouldSkip(table)) {
+        const finishedAt = new Date();
+        await db.update(CardCorpusImport).set({
+          status:    'skipped',
+          startedAt: finishedAt,
+          finishedAt,
+          error:     null,
+        }).where(eq(CardCorpusImport.id, importId));
+        results.push({
+          table:       table.name,
+          label:       table.label,
+          status:      'skipped',
+          counts:      { ...emptyCounts },
+          diagnostics: [],
+          error:       null,
+          timings:     { ...emptyTimings },
+        });
+        processed++;
+        await control.progress({ done: processed, total: tables.length });
+        await control.checkpoint({ phase: 'skipped', tableName: table.name });
+        continue;
       }
 
       await db.update(CardCorpusImport).set({ startedAt: new Date() })
         .where(eq(CardCorpusImport.id, importId));
 
-      const diagnostics = new DiagnosticCollector();
+      const tableStarted = performance.now();
+      let diagnostics = new DiagnosticCollector();
       let outcome: StageOutcome = { fileCount: 0, byteCount: 0, parseMs: 0, stageMs: 0 };
 
       try {
-        await table.createStaging(connection);
-        outcome = await table.stage({
+        const groupName = table.group;
+        if (groupName) {
+          let diagnosticsByName = groupDiagnostics.get(groupName);
+          if (!diagnosticsByName) {
+            const group = cardCorpusSourceGroups.get(groupName);
+            if (!group) {
+              throw new Error('无法找到资料共享解析阶段。');
+            }
+            const members: CardCorpusTableDefinition[] = [];
+            for (const candidate of tables) {
+              if (candidate.group !== groupName) continue;
+              if (!(await shouldSkip(candidate))) members.push(candidate);
+            }
+            diagnosticsByName = new Map(members.map(member => [member.name, new DiagnosticCollector()]));
+            groupDiagnostics.set(groupName, diagnosticsByName);
+            const currentDiagnostics = diagnosticsByName.get(table.name);
+            if (currentDiagnostics) diagnostics = currentDiagnostics;
+            for (const member of members) {
+              await member.createStaging(connection);
+              temporaryStagingTables.add(member.stagingTable);
+            }
+            groupStartedAt.set(groupName, performance.now());
+            const outcomes = await group.stage({
+              connection,
+              repoPath,
+              commit,
+              tree,
+              manifest,
+              control,
+              tables: members,
+              diagnosticsFor(name) {
+                const found = diagnosticsByName!.get(name);
+                if (!found) throw new Error('无法找到资料暂存上下文。');
+                return found;
+              },
+            });
+            stagedGroups.set(groupName, outcomes);
+          }
+          const currentDiagnostics = diagnosticsByName.get(table.name);
+          if (!currentDiagnostics) {
+            throw new Error('无法找到资料暂存上下文。');
+          }
+          diagnostics = currentDiagnostics;
+          const outcomes = stagedGroups.get(groupName);
+          if (!outcomes) {
+            throw new Error('无法找到资料共享解析结果。');
+          }
+          outcome = outcomes.get(table.name) ?? outcome;
+        } else {
+          await table.createStaging(connection);
+          temporaryStagingTables.add(table.stagingTable);
+          if (!table.stage) {
+            throw new Error('资料表缺少暂存阶段。');
+          }
+          outcome = await table.stage({
+            connection,
+            repoPath,
+            commit,
+            tree,
+            control,
+            diagnostics,
+          });
+        }
+
+        await table.validate?.({
           connection,
           repoPath,
           commit,
           tree,
-          control,
+          manifest,
           diagnostics,
         });
+
         const merged = await mergeStagedTable({
           connection,
           table,
           importId,
           dryRun,
-          diagnostics: diagnostics.list(),
+          diagnostics:  diagnostics.list(),
           outcome,
-          tableStarted,
+          tableStarted: groupName ? (groupStartedAt.get(groupName) ?? tableStarted) : tableStarted,
         });
         results.push({
           table:       table.name,
@@ -405,6 +485,7 @@ export async function runCardCorpusImport(options: CardCorpusImportOptions): Pro
         throw error;
       } finally {
         await dropStagingTable(connection, table.stagingTable);
+        temporaryStagingTables.delete(table.stagingTable);
       }
     }
 
@@ -417,6 +498,9 @@ export async function runCardCorpusImport(options: CardCorpusImportOptions): Pro
       tables:        results,
     };
   } finally {
+    for (const stagingTable of [...temporaryStagingTables]) {
+      await dropStagingTable(connection, stagingTable);
+    }
     connection.release();
   }
 }

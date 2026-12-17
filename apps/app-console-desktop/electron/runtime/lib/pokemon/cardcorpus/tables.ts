@@ -13,6 +13,7 @@ import { vocabulary as vocabularyModel } from '@tcg-cards/model/pokemon/schema/d
 import { hashJson } from './canonical';
 import { copyRows, csvRow } from './copy';
 import { readBlobs } from './repository';
+import { setsAndCardsTables } from './sets-cards';
 import type { CardCorpusTableDefinition, ImportConnection, StageOutcome, TableStageContext } from './types';
 
 /** One metadata category file and the model used to validate its complete object. */
@@ -169,7 +170,7 @@ const metadataTable: CardCorpusTableDefinition = {
 };
 
 /** Source tables supported by the shared CardCorpus import engine, in execution order. */
-export const cardCorpusTables: readonly CardCorpusTableDefinition[] = [metadataTable];
+export const cardCorpusTables: readonly CardCorpusTableDefinition[] = [metadataTable, ...setsAndCardsTables];
 
 /** Resolves the requested source tables while defaulting to every registered table. */
 export function selectedCardCorpusTables(params: Record<string, unknown>): CardCorpusTableDefinition[] {
