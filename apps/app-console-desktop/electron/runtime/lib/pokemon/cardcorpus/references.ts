@@ -14,9 +14,10 @@ export interface ReferenceReadStats {
   parseMs:   number;
 }
 
-/** Read-only lookup of card identifiers declared by the same fixed commit. */
+/** Read-only lookup of catalog, set and card identifiers declared by the same fixed commit. */
 export interface CardReferenceChecker {
   checkCard(setId: string, cardId: string): Promise<string | null>;
+  checkSet(setId: string): Promise<string | null>;
   checkCatalog(catalogId: string): string | null;
 }
 
@@ -118,6 +119,17 @@ export function createCardReferenceChecker(options: {
       }
       if (!index.cardIdsBySet.get(setId)?.has(cardId)) {
         return `引用的卡牌 ${cardId} 不在系列 ${setId} 中。`;
+      }
+      return null;
+    },
+    async checkSet(setId: string): Promise<string | null> {
+      const catalogId = setId.split('/')[0] ?? '';
+      if (!catalogId || !declaredCatalogs.has(catalogId)) {
+        return `引用的系列目录 ${catalogId} 不在清单中。`;
+      }
+      const index = await indexFor(catalogId);
+      if (!index.setIds.has(setId)) {
+        return `引用的系列 ${setId} 不在系列目录中。`;
       }
       return null;
     },

@@ -14,6 +14,10 @@ import { artistsTables } from './artists';
 import { hashJson } from './canonical';
 import { charactersTables } from './characters';
 import { copyRows, csvRow } from './copy';
+import { distributionsSourceGroups, distributionsTables } from './distributions';
+import { externalIdsTables } from './external-ids';
+import { marketplacesTables } from './marketplaces';
+import { movedTables } from './moved';
 import { paintingsSourceGroups, paintingsTables } from './paintings';
 import { playsSourceGroups, playsTables } from './plays';
 import { readBlobs } from './repository';
@@ -191,6 +195,10 @@ export const cardCorpusTables: readonly CardCorpusTableDefinition[] = [
   ...speciesTables,
   ...artistsTables,
   ...charactersTables,
+  ...distributionsTables,
+  ...externalIdsTables,
+  ...marketplacesTables,
+  ...movedTables,
 ];
 
 /** Shared source groups keyed by the group names referenced from table definitions. */
@@ -199,6 +207,7 @@ export const cardCorpusSourceGroups: ReadonlyMap<string, CardCorpusSourceGroup> 
   ...playsSourceGroups,
   ...paintingsSourceGroups,
   ...speciesSourceGroups,
+  ...distributionsSourceGroups,
 ]);
 
 /** Resolves the requested source tables while defaulting to every registered table. */

@@ -202,6 +202,171 @@ export const CardCorpusCharacter = dataSchema.table('cardcorpus_characters', {
   check('cardcorpus_characters_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
 ]);
 
+/** Current distribution snapshots keyed by source distribution id, including their series pointer. */
+export const CardCorpusDistribution = dataSchema.table('cardcorpus_distributions', {
+  distributionId: text('distribution_id').primaryKey(),
+  name:           text('name').notNull(),
+  category:       text('category').notNull(),
+  seriesId:       text('series_id'),
+  data:           jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:           text('hash').notNull(),
+}, table => [
+  check('cardcorpus_distributions_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Current distribution series snapshots keyed by source series id. */
+export const CardCorpusDistributionSeries = dataSchema.table('cardcorpus_distribution_series', {
+  seriesId: text('series_id').primaryKey(),
+  name:     text('name').notNull(),
+  category: text('category').notNull(),
+  data:     jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:     text('hash').notNull(),
+}, table => [
+  check('cardcorpus_distribution_series_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** External card identifiers, scoped by platform and optional language, with paired target or unpaired reason. */
+export const CardCorpusExternalId = dataSchema.table('cardcorpus_external_ids', {
+  platform:        text('platform').notNull(),
+  languageScope:   text('language_scope').notNull().default(''),
+  externalId:      text('external_id').notNull(),
+  status:          text('status').notNull(),
+  targetKind:      text('target_kind'),
+  targetSetId:     text('target_set_id'),
+  targetCardId:    text('target_card_id'),
+  targetVariantId: text('target_variant_id'),
+  reason:          text('reason'),
+  data:            jsonb('data').$type<Record<string, unknown> | string>().notNull(),
+  hash:            text('hash').notNull(),
+}, table => [
+  primaryKey({ columns: [table.platform, table.languageScope, table.externalId] }),
+  check(
+    'cardcorpus_external_ids_platform_chk',
+    sql`${table.platform} in ('pokemontcg-io', 'tcgdex', 'tcgplayer', 'cardmarket')`,
+  ),
+  check(
+    'cardcorpus_external_ids_status_chk',
+    sql`${table.status} in ('paired', 'checked', 'not_yet')`,
+  ),
+  check(
+    'cardcorpus_external_ids_target_kind_chk',
+    sql`${table.targetKind} is null or ${table.targetKind} in ('card', 'variant')`,
+  ),
+  check(
+    'cardcorpus_external_ids_pairing_chk',
+    sql`(
+      ${table.status} = 'paired'
+      and ${table.targetKind} in ('card', 'variant')
+      and ${table.targetSetId} is not null
+      and ${table.targetCardId} is not null
+      and ${table.reason} is null
+      and ((${table.targetKind} = 'variant' and ${table.targetVariantId} is not null)
+        or (${table.targetKind} = 'card' and ${table.targetVariantId} is null))
+    ) or (
+      ${table.status} in ('checked', 'not_yet')
+      and ${table.targetKind} is null
+      and ${table.targetSetId} is null
+      and ${table.targetCardId} is null
+      and ${table.targetVariantId} is null
+      and ${table.reason} is not null
+    )`,
+  ),
+  check('cardcorpus_external_ids_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Marketplace product associations split into card-level and variant-level rows. */
+export const CardCorpusMarketplace = dataSchema.table('cardcorpus_marketplaces', {
+  setId:                 text('set_id').notNull(),
+  cardId:                text('card_id').notNull(),
+  targetKind:            text('target_kind').notNull(),
+  variantId:             text('variant_id').notNull(),
+  tcgplayerProductIds:   integer('tcgplayer_product_ids').array(),
+  cardmarketProductIds:  integer('cardmarket_product_ids').array(),
+  tcgplayerProductId:    integer('tcgplayer_product_id'),
+  tcgplayerSubtype:      text('tcgplayer_subtype'),
+  cardmarketProductId:   integer('cardmarket_product_id'),
+  cardmarketReverseHolo: boolean('cardmarket_reverse_holo'),
+  data:                  jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:                  text('hash').notNull(),
+}, table => [
+  primaryKey({ columns: [table.setId, table.cardId, table.targetKind, table.variantId] }),
+  check(
+    'cardcorpus_marketplaces_target_kind_chk',
+    sql`${table.targetKind} in ('card', 'variant')`,
+  ),
+  check(
+    'cardcorpus_marketplaces_shape_chk',
+    sql`((
+      ${table.targetKind} = 'card'
+      and ${table.variantId} = ''
+      and ${table.tcgplayerProductId} is null
+      and ${table.tcgplayerSubtype} is null
+      and ${table.cardmarketProductId} is null
+      and ${table.cardmarketReverseHolo} is null
+    ) or (
+      ${table.targetKind} = 'variant'
+      and ${table.variantId} <> ''
+      and ${table.tcgplayerProductIds} is null
+      and ${table.cardmarketProductIds} is null
+    ))`,
+  ),
+  check('cardcorpus_marketplaces_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Retired source addresses and their move, merge, split or removal declarations. */
+export const CardCorpusMoved = dataSchema.table('cardcorpus_moved', {
+  addressKey:      text('address_key').primaryKey(),
+  kind:            text('kind').notNull(),
+  setId:           text('set_id'),
+  cardId:          text('card_id'),
+  addressId:       text('address_id').notNull(),
+  declaration:     text('declaration').notNull(),
+  targetKind:      text('target_kind'),
+  targetSetId:     text('target_set_id'),
+  targetCardId:    text('target_card_id'),
+  targetAddressId: text('target_address_id'),
+  targets:         jsonb('targets').$type<Array<Record<string, unknown>>>().notNull(),
+  data:            jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:            text('hash').notNull(),
+}, table => [
+  check(
+    'cardcorpus_moved_kind_chk',
+    sql`${table.kind} in ('catalog', 'set', 'card', 'variant', 'painting')`,
+  ),
+  check(
+    'cardcorpus_moved_declaration_chk',
+    sql`${table.declaration} in ('merged', 'moved', 'split', 'removed')`,
+  ),
+  check(
+    'cardcorpus_moved_target_kind_chk',
+    sql`${table.targetKind} is null or ${table.targetKind} in ('catalog', 'set', 'card', 'variant', 'painting')`,
+  ),
+  check(
+    'cardcorpus_moved_declaration_shape_chk',
+    sql`(
+      ${table.declaration} in ('merged', 'moved')
+      and ${table.targetKind} is not null
+      and ${table.targetAddressId} is not null
+      and jsonb_array_length(${table.targets}) = 1
+    ) or (
+      ${table.declaration} = 'split'
+      and ${table.targetKind} is null
+      and ${table.targetSetId} is null
+      and ${table.targetCardId} is null
+      and ${table.targetAddressId} is null
+      and jsonb_array_length(${table.targets}) >= 2
+    ) or (
+      ${table.declaration} = 'removed'
+      and ${table.targetKind} is null
+      and ${table.targetSetId} is null
+      and ${table.targetCardId} is null
+      and ${table.targetAddressId} is null
+      and jsonb_array_length(${table.targets}) = 0
+    )`,
+  ),
+  check('cardcorpus_moved_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
 /** One table's execution record inside a desktop CardCorpus import task. */
 export const CardCorpusImport = dataSchema.table('cardcorpus_imports', {
   id:        uuid('id').primaryKey().defaultRandom(),

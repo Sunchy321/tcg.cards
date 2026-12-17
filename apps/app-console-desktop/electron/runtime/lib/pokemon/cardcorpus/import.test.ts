@@ -12,9 +12,14 @@ import {
   CardCorpusChange,
   CardCorpusCharacter,
   CardCorpusCounterpart,
+  CardCorpusDistribution,
+  CardCorpusDistributionSeries,
+  CardCorpusExternalId,
   CardCorpusFamily,
   CardCorpusImport,
+  CardCorpusMarketplace,
   CardCorpusMetadata,
+  CardCorpusMoved,
   CardCorpusPainting,
   CardCorpusPaintingMember,
   CardCorpusPlay,
@@ -29,7 +34,7 @@ import { setLocalDatabaseUrlOverride, setPathOverride } from '../../../runtime-c
 import { getTask, TaskBoundarySignal } from '../../../../task/registry';
 import type { TaskStageContext } from '../../../../task/registry';
 import '../../../../task/pokemon.task';
-import { hashJson } from './canonical';
+import { canonicalJson, hashJson } from './canonical';
 import { cardCorpusImporterVersion, cardCorpusImportTaskType } from './constants';
 import { DiagnosticCollector } from './diagnostics';
 
@@ -848,6 +853,329 @@ function speciesPeopleFiles(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Minimal full distribution file fixture with series pointer, sets and one variant. */
+function springTinsFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id:       'spring-tins',
+    name:     'Spring Tins',
+    short:    'Spring',
+    category: 'product_promotion',
+    series:   {
+      $kind:       'distribution-series',
+      id:          'collector-s-tins',
+      name:        'Collector\'s Tins',
+      extraSeries: 'kept',
+    },
+    description: { text: 'Spring tins.' },
+    sets:        [{
+      $kind:        'set',
+      id:           'english/base-set',
+      name:         'Base Set',
+      catalog:      'english',
+      released:     { date: '1999-01-09' },
+      cardCount:    2,
+      variantCount: 3,
+      image:        'a'.repeat(32),
+      as:           'prize',
+      region:       'US',
+      extraSet:     'kept',
+    }],
+    variants: [{
+      $kind:          'card',
+      set:            'english/base-set',
+      id:             '007',
+      name:           'Squirtle',
+      englishName:    'Squirtle',
+      language:       'en',
+      released:       { date: '1999-01-09', sort: '1999-01-09.00 english/base-set 00007' },
+      defaultVariant: 'plain',
+      variant:        {
+        $kind:        'variant',
+        set:          'english/base-set',
+        card:         '007',
+        id:           'plain',
+        name:         'Plain',
+        picture:      { front: { image: 'd'.repeat(32) } },
+        extraVariant: 'kept',
+      },
+      as:         'staff',
+      region:     'CA',
+      extraEntry: 'kept',
+    }],
+    extraDistribution: 'kept',
+    ...overrides,
+  };
+}
+
+/** Second minimal distribution fixture without a series or sets declaration. */
+function fallTinsFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id:       'fall-tins',
+    name:     'Fall Tins',
+    category: 'event',
+    variants: [{
+      $kind:          'card',
+      set:            'english/base-set',
+      id:             '012',
+      name:           'Blastoise',
+      englishName:    'Blastoise',
+      language:       'en',
+      released:       { date: '1999-01-09', sort: '1999-01-09.00 english/base-set 00012' },
+      defaultVariant: 'holo',
+      variant:        {
+        $kind:        'variant',
+        set:          'english/base-set',
+        card:         '012',
+        id:           'holo',
+        name:         'Holo',
+        extraVariant: 'kept',
+      },
+      extraEntry: 'kept',
+    }],
+    extraDistribution: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal distributions summary fixture with declared counts and series listing. */
+function distributionsSummaryFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    distributionCount: 2,
+    distributions:     [{
+      id:           'spring-tins',
+      name:         'Spring Tins',
+      category:     'product_promotion',
+      series:       { $kind: 'distribution-series', id: 'collector-s-tins', name: 'Collector\'s Tins' },
+      variantCount: 1,
+      setCount:     1,
+      catalogs:     ['english'],
+      extraSummary: 'kept',
+    }, {
+      id:           'fall-tins',
+      name:         'Fall Tins',
+      category:     'event',
+      variantCount: 1,
+      setCount:     0,
+      catalogs:     ['english'],
+    }],
+    series: [{
+      id:            'collector-s-tins',
+      name:          'Collector\'s Tins',
+      category:      'product_promotion',
+      distributions: [
+        { $kind: 'distribution', id: 'spring-tins' },
+        { $kind: 'distribution', id: 'fall-tins' },
+      ],
+      variantCount: 2,
+      catalogs:     ['english'],
+      extraSeries:  'kept',
+    }],
+    extraRoot: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal distribution series file fixture with its ordered distribution summaries. */
+function distributionSeriesFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id:            'collector-s-tins',
+    name:          'Collector\'s Tins',
+    category:      'product_promotion',
+    description:   { text: 'Collector tins.' },
+    distributions: [
+      {
+        $kind:        'distribution',
+        id:           'spring-tins',
+        name:         'Spring Tins',
+        short:        'Spring',
+        variantCount: 1,
+        setCount:     1,
+        catalogs:     ['english'],
+        image:        'e'.repeat(32),
+        extraMember:  'kept',
+      },
+      {
+        $kind:        'distribution',
+        id:           'fall-tins',
+        name:         'Fall Tins',
+        short:        'Fall',
+        variantCount: 1,
+        setCount:     0,
+        catalogs:     ['english'],
+      },
+    ],
+    extraSeries: 'kept',
+    ...overrides,
+  };
+}
+
+/** Source file map for all four external id platforms and their unpaired listings. */
+function externalIdFiles(overrides: Record<string, unknown> = {}) {
+  return {
+    'v1/ids/pokemontcg-io.json': {
+      cardCount: 2,
+      cards:     {
+        'base1-7':  { $kind: 'card', set: 'english/base-set', id: '007', extraField: 'kept' },
+        'base1-12': { $kind: 'variant', set: 'english/base-set', card: '012', id: 'holo' },
+      },
+    },
+    'v1/ids/pokemontcg-io-unpaired.json': {
+      checkedCount: 1,
+      notYetCount:  0,
+      checked:      { 'bwp-BW77': 'Never released.' },
+      notYet:       {},
+    },
+    'v1/ids/tcgdex.json': {
+      cardCount: 2,
+      cards:     {
+        en: { '2011bw-7': { $kind: 'card', set: 'english/base-set', id: '007' } },
+        fr: { '2011bw-7': { $kind: 'card', set: 'english/base-set', id: '012' } },
+      },
+    },
+    'v1/ids/tcgdex-unpaired.json': {
+      checkedCount: 1,
+      notYetCount:  1,
+      checked:      { en: { 'bwp-BW77': 'Never released.' } },
+      notYet:       { fr: { 'bwp-BW78': 'Not paired yet.' } },
+    },
+    'v1/ids/tcgplayer.json': {
+      cardCount: 2,
+      cards:     {
+        42382: { $kind: 'card', set: 'english/base-set', id: '007' },
+        42383: { $kind: 'variant', set: 'english/base-set', card: '012', id: 'holo' },
+      },
+    },
+    'v1/ids/tcgplayer-unpaired.json': {
+      checkedCount: 0,
+      notYetCount:  1,
+      checked:      {},
+      notYet:       { 84682: 'Not paired yet.' },
+    },
+    'v1/ids/cardmarket.json': {
+      cardCount: 2,
+      cards:     {
+        42382:  { $kind: 'card', set: 'english/base-set', id: '007' },
+        273533: { $kind: 'variant', set: 'english/base-set', card: '012', id: 'holo' },
+      },
+    },
+    'v1/ids/cardmarket-unpaired.json': {
+      checkedCount: 1,
+      notYetCount:  1,
+      checked:      { 605408: 'Sells two prints as one product.' },
+      notYet:       { 273703: 'Not paired yet.' },
+    },
+    ...overrides,
+  };
+}
+
+/** Minimal marketplace listing index fixture. */
+function marketplacesSummaryFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    sets:      ['english/base-set'],
+    hashes:    { 'english/base-set': '0123456789abcdef' },
+    extraRoot: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal real-shaped marketplace file fixture with card-level and variant-level products. */
+function marketplaceSetFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    set:   'english/base-set',
+    cards: {
+      '007': {
+        tcgplayer:  [477367],
+        cardmarket: [871795],
+        variants:   {
+          plain: {
+            tcgplayer:    { product: 477367, subtype: 'normal', extraTcgplayer: 'kept' },
+            cardmarket:   { product: 871795, extraCardmarket: 'kept' },
+            extraVariant: 'kept',
+          },
+          reverse: {
+            tcgplayer:  { product: 477368, subtype: 'Reverse Holofoil' },
+            cardmarket: { product: 871796, reverseHolo: true },
+          },
+        },
+        extraCard: 'kept',
+      },
+      '012': {
+        tcgplayer: [477400],
+        variants:  {
+          holo: {
+            tcgplayer: { product: 477400, subtype: 'normal' },
+          },
+        },
+      },
+    },
+    extraRoot: 'kept',
+    ...overrides,
+  };
+}
+
+/** Retired address entries covering move, merge, split and removal declarations. */
+function movedEntriesFixture() {
+  return [
+    {
+      from:       { $kind: 'card', set: 'english/base-set', id: '099' },
+      moved:      { $kind: 'card', set: 'english/base-set', id: '012' },
+      extraEntry: 'kept',
+    },
+    {
+      from:   { $kind: 'set', id: 'english/old-set' },
+      merged: { $kind: 'set', id: 'english/base-set' },
+    },
+    {
+      from:  { $kind: 'variant', set: 'english/base-set', card: '007', id: 'old-variant' },
+      split: [
+        { $kind: 'variant', set: 'english/base-set', card: '007', id: 'plain' },
+        { $kind: 'variant', set: 'english/base-set', card: '007', id: 'reverse' },
+      ],
+      extraSplit: 'kept',
+    },
+    {
+      from:    { $kind: 'painting', id: 'old-painting' },
+      removed: true,
+    },
+  ];
+}
+
+/** Complete moved source file fixture. */
+function movedFileFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    moved:     movedEntriesFixture(),
+    extraRoot: 'kept',
+    ...overrides,
+  };
+}
+
+/** Full source file set for distribution, external id, marketplace and moved tests. */
+function ticket08Files(overrides: Record<string, unknown> = {}) {
+  const manifest = manifestFixture();
+  (manifest as { counts: Record<string, number> }).counts = {
+    setCount:                1,
+    cardCount:               2,
+    variantCount:            3,
+    distributionCount:       2,
+    distributionSeriesCount: 1,
+  };
+  return {
+    ...metadataFiles(),
+    'v1/index.json':                                manifest,
+    'v1/sets/english.json':                         setListingFixture(),
+    'v1/cards/english.json':                        cardListFixture(),
+    'v1/distributions.json':                        distributionsSummaryFixture(),
+    'v1/distributions/spring-tins.json':            springTinsFixture(),
+    'v1/distributions/fall-tins.json':              fallTinsFixture(),
+    'v1/distribution-series/collector-s-tins.json': distributionSeriesFixture(),
+    ...externalIdFiles(),
+    'v1/marketplaces.json':                         marketplacesSummaryFixture(),
+    'v1/marketplaces/english/base-set.json':        marketplaceSetFixture(),
+    'v1/moved.json':                                movedFileFixture(),
+    ...overrides,
+  };
+}
+
 /** Recursively rewrites an object with reversed key insertion order while preserving values. */
 function reverseKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(item => reverseKeys(item));
@@ -1004,6 +1332,31 @@ async function readCharacterRows() {
   return database!.select().from(CardCorpusCharacter);
 }
 
+/** Reads all current distribution rows from the isolated test database. */
+async function readDistributionRows() {
+  return database!.select().from(CardCorpusDistribution);
+}
+
+/** Reads all current distribution series rows from the isolated test database. */
+async function readDistributionSeriesRows() {
+  return database!.select().from(CardCorpusDistributionSeries);
+}
+
+/** Reads all current external id rows from the isolated test database. */
+async function readExternalIdRows() {
+  return database!.select().from(CardCorpusExternalId);
+}
+
+/** Reads all current marketplace rows from the isolated test database. */
+async function readMarketplaceRows() {
+  return database!.select().from(CardCorpusMarketplace);
+}
+
+/** Reads all current moved address rows from the isolated test database. */
+async function readMovedRows() {
+  return database!.select().from(CardCorpusMoved);
+}
+
 const metadataParams = { tables: ['metadata'] };
 
 interface TableSummary {
@@ -1045,7 +1398,12 @@ beforeEach(async () => {
       pokemon_data.cardcorpus_species,
       pokemon_data.cardcorpus_families,
       pokemon_data.cardcorpus_artists,
-      pokemon_data.cardcorpus_characters
+      pokemon_data.cardcorpus_characters,
+      pokemon_data.cardcorpus_distributions,
+      pokemon_data.cardcorpus_distribution_series,
+      pokemon_data.cardcorpus_external_ids,
+      pokemon_data.cardcorpus_marketplaces,
+      pokemon_data.cardcorpus_moved
   `;
 });
 
@@ -3305,6 +3663,520 @@ describe('CardCorpus metadata import task', () => {
     })).rejects.toThrow('CardCorpus 仓库缺少进化家族文件 v1/pokemon-families/meowth.json。');
     expect(await readSpeciesRows()).toEqual(speciesAfter);
     expect(await readFamilyRows()).toEqual(baselineFamilies);
+  });
+
+  test.skipIf(!testDatabase)('previews and imports distributions, external ids, marketplaces and moved addresses without touching formal data on preview', async () => {
+    const files = ticket08Files();
+    const { root, commit } = createRepository(files);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    const params = { tables: ['distributions', 'distribution_series', 'external_ids', 'marketplaces', 'moved'] };
+
+    const preview = await runImportTask({ root, params: { ...params, dryRun: true } });
+    const previewTables = resultTables(preview.result);
+    expect(previewTables.map(table => [table.table, table.label])).toEqual([
+      ['distributions', '发行渠道'],
+      ['distribution_series', '发行渠道系列'],
+      ['external_ids', '外部编号'],
+      ['marketplaces', '交易平台'],
+      ['moved', '地址变更'],
+    ]);
+    expect(previewTables.map(table => table.counts)).toEqual([
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 14, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 5, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+    ]);
+    expect(previewTables.every(table => table.status === 'completed' && table.diagnostics.length === 0)).toBe(true);
+    expect(await readDistributionRows()).toHaveLength(0);
+    expect(await readDistributionSeriesRows()).toHaveLength(0);
+    expect(await readExternalIdRows()).toHaveLength(0);
+    expect(await readMarketplaceRows()).toHaveLength(0);
+    expect(await readMovedRows()).toHaveLength(0);
+    expect(await allChanges()).toHaveLength(0);
+    const previewImports = await allImports();
+    expect(previewImports).toHaveLength(5);
+    expect(previewImports.every(row => row.dryRun && row.status === 'completed' && row.commit === commit)).toBe(true);
+
+    const run = await runImportTask({ root, params });
+    const tables = resultTables(run.result);
+    expect(tables.map(table => table.status)).toEqual(['completed', 'completed', 'completed', 'completed', 'completed']);
+    expect(tables.map(table => table.counts)).toEqual([
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 14, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 5, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+    ]);
+    expect(tables.every(table => table.diagnostics.length === 0)).toBe(true);
+
+    const filesRecord = files as Record<string, unknown>;
+    const sharedPaths = [
+      'v1/distributions.json',
+      'v1/distributions/spring-tins.json',
+      'v1/distributions/fall-tins.json',
+      'v1/distribution-series/collector-s-tins.json',
+    ];
+    const sharedBytes = sharedPaths
+      .map(path => Buffer.byteLength(JSON.stringify(filesRecord[path], null, 2)))
+      .reduce((sum, size) => sum + size, 0);
+    expect(tables[0]!.timings.fileCount).toBe(sharedPaths.length);
+    expect(tables[0]!.timings.byteCount).toBe(sharedBytes);
+    expect(tables[1]!.timings).toMatchObject({ fileCount: 0, byteCount: 0, parseMs: 0 });
+    expect(tables[2]!.timings.fileCount).toBeGreaterThanOrEqual(8);
+    expect(tables[3]!.timings.fileCount).toBeGreaterThanOrEqual(2);
+    expect(tables[4]!.timings.fileCount).toBeGreaterThanOrEqual(1);
+
+    const rawSpring = springTinsFixture();
+    const rawFall = fallTinsFixture();
+    const rawSeries = distributionSeriesFixture();
+    const distributionRows = await readDistributionRows();
+    expect(distributionRows).toHaveLength(2);
+    const springRow = distributionRows.find(row => row.distributionId === 'spring-tins')!;
+    expect(springRow).toMatchObject({
+      name:     'Spring Tins',
+      category: 'product_promotion',
+      seriesId: 'collector-s-tins',
+    });
+    expect(springRow.data).toEqual(rawSpring);
+    expect(springRow.hash).toBe(hashJson(rawSpring));
+    const fallRow = distributionRows.find(row => row.distributionId === 'fall-tins')!;
+    expect(fallRow).toMatchObject({ name: 'Fall Tins', category: 'event', seriesId: null });
+    expect(fallRow.data).toEqual(rawFall);
+    expect(fallRow.hash).toBe(hashJson(rawFall));
+
+    const seriesRows = await readDistributionSeriesRows();
+    expect(seriesRows).toHaveLength(1);
+    expect(seriesRows[0]).toMatchObject({
+      seriesId: 'collector-s-tins',
+      name:     'Collector\'s Tins',
+      category: 'product_promotion',
+    });
+    expect(seriesRows[0]?.data).toEqual(rawSeries);
+    expect(seriesRows[0]?.hash).toBe(hashJson(rawSeries));
+
+    const externalRows = await readExternalIdRows();
+    expect(externalRows).toHaveLength(14);
+    const externalByKey = new Map(externalRows.map(row => [
+      `${row.platform}|${row.languageScope}|${row.externalId}`,
+      row,
+    ]));
+    expect(externalByKey.get('tcgdex|en|2011bw-7')).toMatchObject({
+      status:          'paired',
+      targetKind:      'card',
+      targetSetId:     'english/base-set',
+      targetCardId:    '007',
+      targetVariantId: null,
+    });
+    expect(externalByKey.get('tcgdex|fr|2011bw-7')).toMatchObject({
+      status:       'paired',
+      targetKind:   'card',
+      targetCardId: '012',
+    });
+    expect(externalByKey.get('tcgplayer||42382')).toMatchObject({
+      status:       'paired',
+      targetKind:   'card',
+      targetCardId: '007',
+    });
+    expect(externalByKey.get('cardmarket||42382')).toMatchObject({
+      status:       'paired',
+      targetKind:   'card',
+      targetCardId: '007',
+    });
+    expect(externalRows.filter(row => row.externalId === '42382').map(row => row.platform).sort())
+      .toEqual(['cardmarket', 'tcgplayer']);
+    const variantExternal = externalByKey.get('pokemontcg-io||base1-12')!;
+    expect(variantExternal).toMatchObject({
+      status:          'paired',
+      targetKind:      'variant',
+      targetSetId:     'english/base-set',
+      targetCardId:    '012',
+      targetVariantId: 'holo',
+      reason:          null,
+    });
+    expect(variantExternal.data).toEqual({
+      $kind: 'variant',
+      set:   'english/base-set',
+      card:  '012',
+      id:    'holo',
+    });
+    expect(variantExternal.hash).toBe(hashJson(variantExternal.data));
+    const checkedExternal = externalByKey.get('pokemontcg-io||bwp-BW77')!;
+    expect(checkedExternal).toMatchObject({
+      status:          'checked',
+      targetKind:      null,
+      targetSetId:     null,
+      targetCardId:    null,
+      targetVariantId: null,
+      reason:          'Never released.',
+      data:            'Never released.',
+    });
+    expect(checkedExternal.hash).toBe(hashJson('Never released.'));
+    expect(externalByKey.get('tcgdex|fr|bwp-BW78')).toMatchObject({
+      status: 'not_yet',
+      reason: 'Not paired yet.',
+    });
+
+    const marketplaceRows = await readMarketplaceRows();
+    expect(marketplaceRows).toHaveLength(5);
+    const marketplaceByKey = new Map(marketplaceRows.map(row => [
+      `${row.setId}/${row.cardId}/${row.targetKind}/${row.variantId}`,
+      row,
+    ]));
+    const rawMarketplace = marketplaceSetFixture();
+    const rawMarketplaceCard = rawMarketplace.cards['007']!;
+    const { variants: _rawVariants, ...rawCardLevel } = rawMarketplaceCard;
+    const cardMarketplace = marketplaceByKey.get('english/base-set/007/card/')!;
+    expect(cardMarketplace).toMatchObject({
+      targetKind:            'card',
+      variantId:             '',
+      tcgplayerProductIds:   [477367],
+      cardmarketProductIds:  [871795],
+      tcgplayerProductId:    null,
+      tcgplayerSubtype:      null,
+      cardmarketProductId:   null,
+      cardmarketReverseHolo: null,
+    });
+    expect(cardMarketplace.data).toEqual(rawCardLevel);
+    expect(cardMarketplace.hash).toBe(hashJson(rawCardLevel));
+    const plainMarketplace = marketplaceByKey.get('english/base-set/007/variant/plain')!;
+    expect(plainMarketplace).toMatchObject({
+      targetKind:            'variant',
+      variantId:             'plain',
+      tcgplayerProductIds:   null,
+      cardmarketProductIds:  null,
+      tcgplayerProductId:    477367,
+      tcgplayerSubtype:      'normal',
+      cardmarketProductId:   871795,
+      cardmarketReverseHolo: null,
+    });
+    expect(plainMarketplace.data).toEqual(rawMarketplaceCard.variants.plain);
+    expect(plainMarketplace.hash).toBe(hashJson(rawMarketplaceCard.variants.plain));
+    const reverseMarketplace = marketplaceByKey.get('english/base-set/007/variant/reverse')!;
+    expect(reverseMarketplace).toMatchObject({
+      targetKind:            'variant',
+      tcgplayerProductId:    477368,
+      tcgplayerSubtype:      'Reverse Holofoil',
+      cardmarketProductId:   871796,
+      cardmarketReverseHolo: true,
+    });
+    expect(marketplaceByKey.has('english/base-set/012/card/')).toBe(true);
+    expect(marketplaceByKey.has('english/base-set/012/variant/holo')).toBe(true);
+
+    const movedRows = await readMovedRows();
+    expect(movedRows).toHaveLength(4);
+    const movedByKey = new Map(movedRows.map(row => [`${row.kind}|${row.addressId}`, row]));
+    const rawMovedEntries = movedEntriesFixture();
+    const movedRow = movedByKey.get('card|099')!;
+    expect(movedRow).toMatchObject({
+      kind:            'card',
+      setId:           'english/base-set',
+      cardId:          null,
+      addressId:       '099',
+      declaration:     'moved',
+      targetKind:      'card',
+      targetSetId:     'english/base-set',
+      targetCardId:    null,
+      targetAddressId: '012',
+      targets:         [{ $kind: 'card', set: 'english/base-set', id: '012' }],
+    });
+    expect(movedRow.data).toEqual(rawMovedEntries[0]);
+    expect(movedRow.hash).toBe(hashJson(rawMovedEntries[0]));
+    const mergedRow = movedByKey.get('set|english/old-set')!;
+    expect(mergedRow).toMatchObject({
+      declaration:     'merged',
+      targetKind:      'set',
+      targetSetId:     null,
+      targetCardId:    null,
+      targetAddressId: 'english/base-set',
+    });
+    expect(mergedRow.data).toEqual(rawMovedEntries[1]);
+    const splitRow = movedByKey.get('variant|old-variant')!;
+    expect(splitRow).toMatchObject({
+      kind:            'variant',
+      setId:           'english/base-set',
+      cardId:          '007',
+      addressId:       'old-variant',
+      declaration:     'split',
+      targetKind:      null,
+      targetSetId:     null,
+      targetCardId:    null,
+      targetAddressId: null,
+    });
+    expect(splitRow.targets).toHaveLength(2);
+    expect(splitRow.data).toEqual(rawMovedEntries[2]);
+    const removedRow = movedByKey.get('painting|old-painting')!;
+    expect(removedRow).toMatchObject({
+      declaration:     'removed',
+      targetKind:      null,
+      targetAddressId: null,
+      targets:         [],
+    });
+    expect(removedRow.data).toEqual(rawMovedEntries[3]);
+
+    expect(await allChanges()).toHaveLength(0);
+    const imports = await allImports();
+    expect(imports).toHaveLength(10);
+    expect(imports.filter(row => row.status === 'completed' && !row.dryRun)).toHaveLength(5);
+  });
+
+  test.skipIf(!testDatabase)('updates each ticket 08 table independently while validating references against the same commit', async () => {
+    const { root, repo } = createRepository(ticket08Files());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    const initial = await runImportTask({
+      root,
+      params: { tables: ['distributions', 'distribution_series', 'external_ids', 'marketplaces', 'moved'] },
+    });
+    expect(resultTables(initial.result).every(table => table.diagnostics.length === 0)).toBe(true);
+    expect(await readCardRows()).toHaveLength(0);
+    expect(await readSetRows()).toHaveLength(0);
+
+    const baselineSeries = await readDistributionSeriesRows();
+    const baselineExternal = await readExternalIdRows();
+    const baselineMarketplaces = await readMarketplaceRows();
+    const baselineMoved = await readMovedRows();
+
+    const updatedSpring = springTinsFixture({ name: 'Spring Tins Revised' });
+    const updatedSeries = distributionSeriesFixture({ name: 'Collector\'s Tins Revised' });
+    const updatedTcgplayer = {
+      cardCount: 2,
+      cards:     {
+        42382: { $kind: 'card', set: 'english/base-set', id: '012' },
+        42383: { $kind: 'variant', set: 'english/base-set', card: '012', id: 'holo' },
+      },
+    };
+    const updatedMarketplace = structuredClone(marketplaceSetFixture());
+    updatedMarketplace.cards['007'].variants.plain.tcgplayer.subtype = 'holofoil';
+    const updatedMovedEntries = structuredClone(movedEntriesFixture());
+    updatedMovedEntries[0]!.moved = { $kind: 'card', set: 'english/base-set', id: '007' };
+    const commit = await commitMetadata(repo, {
+      'v1/distributions/spring-tins.json':            updatedSpring,
+      'v1/distribution-series/collector-s-tins.json': updatedSeries,
+      'v1/ids/tcgplayer.json':                        updatedTcgplayer,
+      'v1/marketplaces/english/base-set.json':        updatedMarketplace,
+      'v1/moved.json':                                movedFileFixture({ moved: updatedMovedEntries }),
+    });
+
+    const distributionsRun = await runImportTask({ root, params: { tables: ['distributions'] } });
+    expect(resultTables(distributionsRun.result)[0]).toMatchObject({
+      table:  'distributions',
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 0, unchanged: 1 },
+    });
+    expect((await readDistributionRows()).find(row => row.distributionId === 'spring-tins')?.data)
+      .toEqual(updatedSpring);
+    expect(await readDistributionSeriesRows()).toEqual(baselineSeries);
+    expect(await readExternalIdRows()).toEqual(baselineExternal);
+    expect(await readMarketplaceRows()).toEqual(baselineMarketplaces);
+    expect(await readMovedRows()).toEqual(baselineMoved);
+    expect((await allImports()).filter(row => row.tableName === 'distribution_series' && !row.dryRun)).toHaveLength(1);
+
+    const seriesRun = await runImportTask({ root, params: { tables: ['distribution_series'] } });
+    expect(resultTables(seriesRun.result)[0]).toMatchObject({
+      table:  'distribution_series',
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 0, unchanged: 0 },
+    });
+    expect((await readDistributionSeriesRows())[0]?.name).toBe('Collector\'s Tins Revised');
+    expect(await readExternalIdRows()).toEqual(baselineExternal);
+    expect(await readMarketplaceRows()).toEqual(baselineMarketplaces);
+    expect(await readMovedRows()).toEqual(baselineMoved);
+
+    const externalRun = await runImportTask({ root, params: { tables: ['external_ids'] } });
+    expect(resultTables(externalRun.result)[0]).toMatchObject({
+      table:  'external_ids',
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 0, unchanged: 13 },
+    });
+    expect((await readExternalIdRows()).find(row => (
+      row.platform === 'tcgplayer' && row.languageScope === '' && row.externalId === '42382'
+    ))?.targetCardId).toBe('012');
+    expect(await readMarketplaceRows()).toEqual(baselineMarketplaces);
+    expect(await readMovedRows()).toEqual(baselineMoved);
+
+    const marketplaceRun = await runImportTask({ root, params: { tables: ['marketplaces'] } });
+    expect(resultTables(marketplaceRun.result)[0]).toMatchObject({
+      table:  'marketplaces',
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 0, unchanged: 4 },
+    });
+    expect((await readMarketplaceRows()).find(row => (
+      row.setId === 'english/base-set' && row.cardId === '007' && row.variantId === 'plain'
+    ))?.tcgplayerSubtype).toBe('holofoil');
+    expect(await readMovedRows()).toEqual(baselineMoved);
+
+    const movedRun = await runImportTask({ root, params: { tables: ['moved'] } });
+    expect(resultTables(movedRun.result)[0]).toMatchObject({
+      table:  'moved',
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 0, unchanged: 3 },
+    });
+    expect((await readMovedRows()).find(row => row.kind === 'card' && row.addressId === '099')?.targetAddressId)
+      .toBe('007');
+
+    const changes = await allChanges();
+    expect(changes).toHaveLength(5);
+    expect(changes.find(change => change.tableName === 'distributions')).toMatchObject({
+      sourceKey:  { distributionId: 'spring-tins' },
+      changeType: 'updated',
+    });
+    expect(changes.find(change => change.tableName === 'distribution_series')).toMatchObject({
+      sourceKey:  { seriesId: 'collector-s-tins' },
+      changeType: 'updated',
+    });
+    expect(changes.find(change => change.tableName === 'external_ids')).toMatchObject({
+      sourceKey:  { platform: 'tcgplayer', languageScope: '', externalId: '42382' },
+      changeType: 'updated',
+    });
+    expect(changes.find(change => change.tableName === 'marketplaces')).toMatchObject({
+      sourceKey:  { setId: 'english/base-set', cardId: '007', targetKind: 'variant', variantId: 'plain' },
+      changeType: 'updated',
+    });
+    expect(changes.find(change => change.tableName === 'moved')).toMatchObject({
+      sourceKey:  { addressKey: canonicalJson(['card', 'english/base-set', null, '099']) },
+      changeType: 'updated',
+    });
+    expect(await allImports()).toHaveLength(10);
+    const importsAfter = await allImports();
+    for (const tableName of ['distributions', 'distribution_series', 'external_ids', 'marketplaces', 'moved']) {
+      expect(importsAfter.filter(row => row.tableName === tableName && !row.dryRun)).toHaveLength(2);
+      expect(importsAfter.filter(row => row.tableName === tableName && !row.dryRun).map(row => row.commit))
+        .toContain(commit);
+    }
+  });
+
+  test.skipIf(!testDatabase)('keeps ticket 08 rows with broken same-commit references and declared count mismatches while warning', async () => {
+    const brokenDistribution = springTinsFixture({
+      series: { $kind: 'distribution-series', id: 'ghost-series', name: 'Ghost Series' },
+    });
+    const brokenSeries = distributionSeriesFixture({
+      distributions: [
+        ...distributionSeriesFixture().distributions,
+        {
+          $kind:        'distribution',
+          id:           'ghost-distribution',
+          name:         'Ghost Distribution',
+          short:        'Ghost',
+          variantCount: 0,
+          setCount:     0,
+          catalogs:     ['english'],
+        },
+      ],
+    });
+    const manifestFiles = ticket08Files();
+    const manifest = manifestFiles['v1/index.json'];
+    const manifestCounts = manifest.counts as unknown as Record<string, number>;
+    manifestCounts.distributionCount = 7;
+    manifestCounts.distributionSeriesCount = 5;
+    const brokenTcgplayer = {
+      cardCount: 9,
+      cards:     {
+        ...structuredClone(externalIdFiles()['v1/ids/tcgplayer.json'] as {
+          cards: Record<string, unknown>;
+        }).cards,
+        broken: { $kind: 'card', set: 'english/base-set', id: '999' },
+      },
+    };
+    const brokenMarketplace = structuredClone(marketplaceSetFixture());
+    (brokenMarketplace.cards as Record<string, unknown>)['999'] = { tcgplayer: [1] };
+    const brokenMovedEntries = structuredClone(movedEntriesFixture());
+    brokenMovedEntries[0]!.moved = { $kind: 'card', set: 'english/base-set', id: '999' };
+
+    const brokenFiles = {
+      ...manifestFiles,
+      'v1/index.json':                                manifest,
+      'v1/distributions.json':                        distributionsSummaryFixture({ distributionCount: 9 }),
+      'v1/distributions/spring-tins.json':            brokenDistribution,
+      'v1/distribution-series/collector-s-tins.json': brokenSeries,
+      'v1/ids/tcgplayer.json':                        brokenTcgplayer,
+      'v1/marketplaces/english/base-set.json':        brokenMarketplace,
+      'v1/moved.json':                                movedFileFixture({ moved: brokenMovedEntries }),
+    };
+    const { root } = createRepository(brokenFiles);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const run = await runImportTask({
+      root,
+      params: { tables: ['distributions', 'distribution_series', 'external_ids', 'marketplaces', 'moved'] },
+    });
+    const tables = resultTables(run.result);
+    expect(tables.map(table => table.status)).toEqual(['completed', 'completed', 'completed', 'completed', 'completed']);
+    expect(tables.map(table => table.counts)).toEqual([
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 15, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 6, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+    ]);
+
+    const distributionCounts = tables[0]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(distributionCounts.total).toBe(2);
+    expect(distributionCounts.samples).toEqual(expect.arrayContaining([
+      expect.objectContaining({ file: 'v1/distributions.json', recordId: 'distributionCount', reason: '声明 9 个发行渠道，实际 2 个。' }),
+      expect.objectContaining({ file: 'v1/index.json', recordId: 'distributionCount', reason: '声明 7 个发行渠道，实际 2 个。' }),
+    ]));
+    const distributionBroken = tables[0]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(distributionBroken.total).toBe(1);
+    expect(distributionBroken.samples[0]).toMatchObject({
+      file:     'v1/distributions/spring-tins.json',
+      recordId: 'spring-tins',
+      reason:   '引用的发行系列 ghost-series 不在发行系列资料中。',
+    });
+
+    const seriesBroken = tables[1]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(seriesBroken.total).toBe(1);
+    expect(seriesBroken.samples[0]).toMatchObject({
+      file:     'v1/distribution-series/collector-s-tins.json',
+      recordId: 'collector-s-tins/ghost-distribution',
+      reason:   '引用的发行渠道 ghost-distribution 不在发行渠道资料中。',
+    });
+    const seriesCounts = tables[1]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(seriesCounts.total).toBe(1);
+    expect(seriesCounts.samples[0]).toMatchObject({
+      file:     'v1/index.json',
+      recordId: 'distributionSeriesCount',
+      reason:   '声明 5 个发行渠道系列，实际 1 个。',
+    });
+
+    const externalCounts = tables[2]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(externalCounts.total).toBe(1);
+    expect(externalCounts.samples[0]).toMatchObject({
+      file:     'v1/ids/tcgplayer.json',
+      recordId: 'cardCount',
+      reason:   '声明 9 个外部编号，实际 3 个。',
+    });
+    const externalBroken = tables[2]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(externalBroken.total).toBe(1);
+    expect(externalBroken.samples[0]).toMatchObject({
+      file:     'v1/ids/tcgplayer.json',
+      recordId: 'broken',
+      reason:   '引用的卡牌 999 不在系列 english/base-set 中。',
+    });
+
+    const marketplaceBroken = tables[3]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(marketplaceBroken.total).toBe(1);
+    expect(marketplaceBroken.samples[0]).toMatchObject({
+      file:     'v1/marketplaces/english/base-set.json',
+      recordId: 'english/base-set/999',
+      reason:   '引用的卡牌 999 不在系列 english/base-set 中。',
+    });
+
+    const movedBroken = tables[4]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(movedBroken.total).toBe(1);
+    expect(movedBroken.samples[0]).toMatchObject({
+      file:     'v1/moved.json',
+      recordId: 'card:english/base-set/099',
+      reason:   '引用的卡牌 999 不在系列 english/base-set 中。',
+    });
+
+    expect(await readDistributionRows()).toHaveLength(2);
+    expect(await readDistributionSeriesRows()).toHaveLength(1);
+    expect(await readExternalIdRows()).toHaveLength(15);
+    expect(await readMarketplaceRows()).toHaveLength(6);
+    expect(await readMovedRows()).toHaveLength(4);
   });
 
   test('diagnostics retain totals while capping samples at 20', () => {
