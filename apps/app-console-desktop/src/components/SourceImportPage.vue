@@ -54,11 +54,12 @@
         </template>
       </TaskController>
 
-      <template v-if="taskResult">
-        <slot name="result" :result="taskResult">
-          <TaskResultCard :result="taskResult" :labels="props.resultLabels" />
-        </slot>
+      <template v-if="$slots.result || taskResult">
+        <slot name="result" :result="taskResult" />
+        <TaskResultCard v-if="!$slots.result && taskResult" :result="taskResult" :labels="props.resultLabels" />
       </template>
+
+      <slot name="history" />
     </div>
   </div>
 </template>
@@ -83,7 +84,12 @@ defineSlots<{
   meta(props: { dataState: TState | null, loading: boolean }): unknown;
   alert(props: { dataState: TState | null, loading: boolean }): unknown;
   params(props: { disabled: boolean, dataState: TState | null }): unknown;
-  result(props: { result: Record<string, unknown> }): unknown;
+  result(props: { result: Record<string, unknown> | null }): unknown;
+  history(): unknown;
+}>();
+
+const emit = defineEmits<{
+  'task-snapshot': [snapshot: TaskPageSnapshot];
 }>();
 
 const dataState = ref<TState | null>(null) as Ref<TState | null>;
@@ -143,6 +149,7 @@ function onSnapshot(snapshot: TaskPageSnapshot) {
     taskResult.value = null;
   }
   window.localStorage.setItem(taskRunKey.value, snapshot.pageTask.taskRunId);
+  emit('task-snapshot', snapshot);
 }
 
 /** Reattaches the last run recorded for this source when the page reopens mid-task or after completion. */

@@ -36,7 +36,7 @@ const playsGroup: CardCorpusSourceGroup = {
       .sort((left, right) => left.path.localeCompare(right.path));
 
     const stats = { fileCount: 0, byteCount: 0, parseMs: 0 };
-    let stageMs = 0;
+    const stageMsByTable = new Map<string, number>();
     const checker = createCardReferenceChecker({
       repoPath:  context.repoPath,
       tree:      context.tree,
@@ -55,7 +55,10 @@ const playsGroup: CardCorpusSourceGroup = {
         });
         const started = performance.now();
         await copyRows(context.connection, table.stagingTable, table.columns, rows.slice(index, index + playCopyBatchSize));
-        stageMs += Math.max(0, performance.now() - started);
+        stageMsByTable.set(
+          table.name,
+          (stageMsByTable.get(table.name) ?? 0) + Math.max(0, performance.now() - started),
+        );
       }
     };
 
@@ -150,7 +153,7 @@ const playsGroup: CardCorpusSourceGroup = {
         fileCount: table.name === owner.name ? stats.fileCount : 0,
         byteCount: table.name === owner.name ? stats.byteCount : 0,
         parseMs:   table.name === owner.name ? Math.max(0, Math.round(stats.parseMs)) : 0,
-        stageMs:   Math.max(0, Math.round(stageMs)),
+        stageMs:   Math.max(0, Math.round(stageMsByTable.get(table.name) ?? 0)),
       });
     }
     return outcomes;

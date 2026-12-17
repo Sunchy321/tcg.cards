@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { cardCorpusImportHistoryTask as cardCorpusImportHistoryTaskSchema } from '@tcg-cards/model/pokemon/cardcorpus-import';
 
 import { resolvePath } from '../lib/game-paths';
+import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
 import { inspectCardCorpus, readLatestImportAt } from '../lib/pokemon/cardcorpus/state';
 import { os } from './index';
 
@@ -23,7 +25,13 @@ const getDataState = os.output(cardCorpusState).handler(async () => {
   };
 });
 
+/** Lists persisted CardCorpus import tasks grouped with per-item statistics, newest first. */
+const listImportHistory = os.output(z.array(cardCorpusImportHistoryTaskSchema)).handler(async () => (
+  listCardCorpusImportHistory()
+));
+
 /** Desktop procedures for the Pokémon CardCorpus data source. */
 export const pokemonRouter = {
   getDataState,
+  listImportHistory,
 };

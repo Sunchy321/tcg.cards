@@ -7,6 +7,7 @@
     :operation="operation"
     settings-to="/settings/games/pokemon"
     :load-data-state="getPokemonDataState"
+    @task-snapshot="onTaskSnapshot"
   >
     <template #meta="{ dataState }">
       <div
@@ -39,133 +40,197 @@
     </template>
 
     <template #params="{ disabled }">
-      <div class="flex flex-wrap items-center gap-6 pt-4">
-        <UCheckbox v-model="dryRun" label="仅预览" :disabled="disabled" />
-        <UCheckbox v-model="force" label="强制重新导入" :disabled="disabled" />
-      </div>
-    </template>
-
-    <template #result="{ result }">
-      <UCard v-if="resultTables(result).length > 0">
-        <template #header>
-          <div class="flex items-center gap-2">
-            <span class="font-medium">{{ resultDryRun(result) ? '预览结果' : '导入结果' }}</span>
-            <UBadge
-              :label="resultDryRun(result) ? '预计变化' : '已完成'"
-              :color="resultDryRun(result) ? 'info' : 'success'"
-              variant="soft"
+      <div class="space-y-4 pt-4">
+        <div class="space-y-3 rounded-lg border border-default p-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-sm font-medium">导入范围</span>
+            <UCheckbox
+              :model-value="allSelectedValue"
+              label="全选"
+              :disabled="disabled"
+              @update:model-value="toggleAll"
             />
           </div>
-        </template>
-        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <div
-            v-for="table in resultTables(result)"
-            :key="table.table"
-            class="rounded-lg border border-default p-3"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-medium">{{ table.label }}</span>
-              <UBadge :label="statusLabel(table.status)" :color="statusColor(table.status)" variant="soft" />
-            </div>
-            <div class="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
-              <span>新增 {{ table.counts.inserted }}</span>
-              <span>更新 {{ table.counts.updated }}</span>
-              <span :class="table.counts.deleted > 0 ? 'font-medium text-warning' : ''">
-                移除 {{ table.counts.deleted }}
-              </span>
-              <span>未变化 {{ table.counts.unchanged }}</span>
+          <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <div
+              v-for="group in cardCorpusImportGroups"
+              :key="group.key"
+              class="rounded-md border border-default p-3"
+            >
+              <UCheckbox
+                :model-value="groupModelValue(group)"
+                :label="group.label"
+                :disabled="disabled"
+                @update:model-value="toggleGroup(group)"
+              />
+              <div class="mt-2 flex flex-wrap gap-x-4 gap-y-2 pl-6">
+                <UCheckbox
+                  v-for="item in group.items"
+                  :key="item.table"
+                  v-model="selection[item.table]"
+                  :label="item.label"
+                  :disabled="disabled"
+                />
+              </div>
             </div>
           </div>
         </div>
+
+        <div class="flex flex-wrap items-center gap-6">
+          <UCheckbox v-model="dryRun" label="仅预览" :disabled="disabled" />
+          <UCheckbox v-model="force" label="强制重新导入" :disabled="disabled" />
+          <span v-if="selectionCount === 0" class="text-sm text-error">请至少选择一项资料。</span>
+        </div>
+      </div>
+    </template>
+
+    <template #result>
+      <UCard v-if="currentResultTask">
+        <template #header>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium">{{ currentResultTask.dryRun ? '预览结果' : '导入结果' }}</span>
+            <UBadge v-if="currentResultTask.dryRun" label="预计变化" color="info" variant="soft" />
+            <UBadge
+              :label="cardCorpusTaskStatusLabel(currentResultTask.status)"
+              :color="cardCorpusTaskStatusColor(currentResultTask.status)"
+              variant="soft"
+            />
+            <span v-if="currentResultTask.dryRun" class="text-xs text-muted">以下为预计变化，尚未写入本地数据。</span>
+            <span class="ml-auto text-xs text-muted tabular-nums">总耗时 {{ formatDuration(currentResultTask.totalMs) }}</span>
+          </div>
+        </template>
+        <CardCorpusImportReport :task="currentResultTask" />
       </UCard>
+    </template>
+
+    <template #history>
+      <CardCorpusImportHistory
+        :tasks="historyTasks"
+        :loading="historyLoading"
+        :error="historyError"
+        @refresh="refreshHistory"
+      />
     </template>
   </SourceImportPage>
 </template>
 
 <script setup lang="ts">
+import type { CardCorpusImportHistoryTask } from '@tcg-cards/model/pokemon/cardcorpus-import';
+import type { TaskPageSnapshot } from '@tcg-cards/model/task';
+import CardCorpusImportHistory from '~/components/pokemon/CardCorpusImportHistory.vue';
+import CardCorpusImportReport from '~/components/pokemon/CardCorpusImportReport.vue';
 import type { TaskOperation } from '~/components/task/TaskController.vue';
 import { getPokemonDataState } from '~/composables/usePokemonData';
-import { startDesktopTask } from '~/lib/orpc';
+import { orpc, startDesktopTask } from '~/lib/orpc';
+import {
+  cardCorpusGroupModelValue,
+  cardCorpusImportGroups,
+  cardCorpusSelectionModelValue,
+  cardCorpusTaskStatusColor,
+  cardCorpusTaskStatusLabel,
+  defaultCardCorpusSelection,
+  formatDuration,
+  formatImportTime,
+  resetCardCorpusSelection,
+  selectedCardCorpusTableNames,
+  toggleAllCardCorpusTables,
+  toggleCardCorpusGroup,
+  type CardCorpusSelection,
+} from '~/utils/cardcorpus-import';
 
 definePageMeta({ layout: 'admin', title: 'CardCorpus 导入' });
 
-interface ImportCounts {
-  inserted:  number;
-  updated:   number;
-  deleted:   number;
-  unchanged: number;
-}
-
-interface TableResult {
-  table:   string;
-  label:   string;
-  status:  string;
-  counts:  ImportCounts;
-  timings: {
-    fileCount: number;
-    byteCount: number;
-    parseMs:   number;
-    stageMs:   number;
-    mergeMs:   number;
-    totalMs:   number;
-  };
-}
-
+const selection = reactive<CardCorpusSelection>(defaultCardCorpusSelection());
 const dryRun = ref(false);
 const force = ref(false);
+
+const selectionCount = computed(() => selectedCardCorpusTableNames(selection).length);
+const allSelectedValue = computed(() => cardCorpusSelectionModelValue(selection));
+
+/** Returns the checkbox state for one selectable import group. */
+function groupModelValue(group: typeof cardCorpusImportGroups[number]) {
+  return cardCorpusGroupModelValue(group, selection);
+}
+
+/** Selects or clears one import group while preserving the other groups. */
+function toggleGroup(group: typeof cardCorpusImportGroups[number]) {
+  toggleCardCorpusGroup(selection, group, cardCorpusGroupModelValue(group, selection) !== true);
+}
+
+/** Selects or clears every selectable import item. */
+function toggleAll() {
+  toggleAllCardCorpusTables(selection, cardCorpusSelectionModelValue(selection) !== true);
+}
 
 const operation = computed<TaskOperation>(() => ({
   key:      'cardcorpus',
   taskType: 'pokemon_cardcorpus_import',
   label:    dryRun.value ? '预览差异' : '开始导入',
   icon:     dryRun.value ? 'i-lucide-eye' : 'i-lucide-play',
+  disabled: selectionCount.value === 0,
   create:   () => startDesktopTask('pokemon_cardcorpus_import', {
+    tables: selectedCardCorpusTableNames(selection),
     dryRun: dryRun.value,
     force:  force.value,
   }),
 }));
 
-/** Formats an import completion timestamp, or states that no local import history exists yet. */
-function formatImportTime(value: string | null) {
-  if (!value) return '尚未导入';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN');
+const historyTasks = ref<CardCorpusImportHistoryTask[]>([]);
+const historyLoading = ref(false);
+const historyError = ref('');
+const currentTaskRunId = ref<string | null>(null);
+let historySequence = 0;
+let lastSnapshotKey = '';
+
+/** Loads grouped import history and ignores responses from superseded refreshes. */
+async function refreshHistory(): Promise<void> {
+  const sequence = ++historySequence;
+  historyLoading.value = true;
+  historyError.value = '';
+  try {
+    const tasks = await orpc.pokemon.listImportHistory() as CardCorpusImportHistoryTask[];
+    if (sequence === historySequence) {
+      historyTasks.value = tasks;
+    }
+  } catch {
+    if (sequence === historySequence) {
+      historyError.value = '无法读取导入记录，请检查本地数据库连接后重试。';
+    }
+  } finally {
+    if (sequence === historySequence) {
+      historyLoading.value = false;
+    }
+  }
 }
 
-/** Indicates whether the shown result came from a preview run. */
-function resultDryRun(result: Record<string, unknown>): boolean {
-  return result.dryRun === true;
+/** Restores the default range and switches for the next task. */
+function resetTaskOptions(): void {
+  dryRun.value = false;
+  force.value = false;
+  resetCardCorpusSelection(selection);
 }
 
-/** Extracts typed per-table result entries from the persisted task result. */
-function resultTables(result: Record<string, unknown>): TableResult[] {
-  if (!Array.isArray(result.tables)) return [];
-  return result.tables.filter((entry): entry is TableResult => {
-    if (!entry || typeof entry !== 'object') return false;
-    const candidate = entry as Partial<TableResult>;
-    return typeof candidate.table === 'string'
-      && typeof candidate.label === 'string'
-      && typeof candidate.status === 'string'
-      && typeof candidate.counts?.inserted === 'number'
-      && typeof candidate.counts?.updated === 'number'
-      && typeof candidate.counts?.deleted === 'number'
-      && typeof candidate.counts?.unchanged === 'number';
-  });
+const currentResultTask = computed(() => (
+  historyTasks.value.find(task => task.taskRunId === currentTaskRunId.value) ?? null
+));
+
+const terminalTaskStatuses = new Set(['completed', 'failed', 'canceled', 'abandoned']);
+
+/** Tracks the active task and refreshes persisted results when it reaches a terminal state. */
+function onTaskSnapshot(snapshot: TaskPageSnapshot): void {
+  const task = snapshot.pageTask;
+  if (task.kind !== 'attached') return;
+  const key = `${task.taskRunId}:${task.status}`;
+  if (key === lastSnapshotKey) return;
+  lastSnapshotKey = key;
+  currentTaskRunId.value = task.taskRunId;
+  if (terminalTaskStatuses.has(task.status)) {
+    resetTaskOptions();
+    void refreshHistory();
+  }
 }
 
-/** Maps a table execution status to maintainer-facing copy. */
-function statusLabel(status: string): string {
-  if (status === 'completed') return '已完成';
-  if (status === 'skipped') return '已跳过';
-  if (status === 'failed') return '失败';
-  return '未执行';
-}
-
-/** Maps a table execution status to its badge color. */
-function statusColor(status: string): 'success' | 'neutral' | 'error' | 'warning' {
-  if (status === 'completed') return 'success';
-  if (status === 'skipped') return 'neutral';
-  if (status === 'failed') return 'error';
-  return 'warning';
-}
+onMounted(() => {
+  void refreshHistory();
+});
 </script>

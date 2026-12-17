@@ -37,6 +37,7 @@ import '../../../../task/pokemon.task';
 import { canonicalJson, hashJson } from './canonical';
 import { cardCorpusImporterVersion, cardCorpusImportTaskType } from './constants';
 import { DiagnosticCollector } from './diagnostics';
+import { listCardCorpusImportHistory } from './history';
 
 // Set PTCG_CARDCORPUS_TEST_DATABASE_URL to a disposable database with the local migrations applied.
 const testDatabase = process.env.PTCG_CARDCORPUS_TEST_DATABASE_URL;
@@ -2050,6 +2051,14 @@ describe('CardCorpus metadata import task', () => {
       status: 'failed',
     });
     expect(imports.find(row => row.tableName === 'cards')?.error).toContain('007');
+    const historyTask = (await listCardCorpusImportHistory(database!))
+      .find(task => task.taskRunId === failedTaskRunId)!;
+    expect(historyTask).toMatchObject({ status: 'failed', dryRun: false });
+    expect(historyTask.tables.map(table => [table.table, table.status])).toEqual([
+      ['sets', 'completed'],
+      ['cards', 'failed'],
+    ]);
+    expect(historyTask.tables[0]?.label).toBe('系列');
     const changes = await allChanges();
     expect(changes).toHaveLength(1);
     expect(changes[0]).toMatchObject({
@@ -4179,6 +4188,36 @@ describe('CardCorpus metadata import task', () => {
     expect(await readMovedRows()).toHaveLength(4);
   });
 
+  test.skipIf(!testDatabase)('groups persisted imports into labeled history with timing totals', async () => {
+    const { root } = createRepository();
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const baseline = await runImportTask({ root, params: { tables: ['sets', 'cards'] } });
+    const preview = await runImportTask({ root, params: { tables: ['sets', 'cards'], dryRun: true } });
+    const history = await listCardCorpusImportHistory(database!);
+    expect(history.map(task => task.taskRunId)).toEqual(expect.arrayContaining([baseline.taskRunId, preview.taskRunId]));
+
+    const previewTask = history.find(task => task.taskRunId === preview.taskRunId)!;
+    expect(previewTask).toMatchObject({
+      dryRun:        true,
+      status:        'completed',
+      schemaVersion: '2.0.0',
+    });
+    expect(previewTask.tables.map(table => [table.table, table.label, table.status])).toEqual([
+      ['sets', '系列', 'completed'],
+      ['cards', '卡牌', 'completed'],
+    ]);
+    expect(previewTask.tables[1]?.timings).toMatchObject({ fileCount: 0, byteCount: 0, parseMs: 0 });
+    expect(previewTask.timings.fileCount).toBeGreaterThan(0);
+    expect(previewTask.timings.byteCount).toBeGreaterThan(0);
+    expect(previewTask.totalMs).toBeGreaterThanOrEqual(0);
+
+    const baselineTask = history.find(task => task.taskRunId === baseline.taskRunId)!;
+    expect(baselineTask).toMatchObject({ status: 'completed', dryRun: false });
+    expect(baselineTask.tables.map(table => table.counts.inserted)).toEqual([1, 2]);
+  });
+
   test('diagnostics retain totals while capping samples at 20', () => {
     const collector = new DiagnosticCollector();
     for (let index = 0; index < 25; index++) {
@@ -4192,7 +4231,11 @@ describe('CardCorpus metadata import task', () => {
     expect(groups).toHaveLength(1);
     expect(groups[0]?.total).toBe(25);
     expect(groups[0]?.samples).toHaveLength(20);
-    expect(groups[0]?.samples[0]?.recordId).toBe('record-0');
+    expect(groups[0]?.samples[0]).toEqual({
+      file:     'v1/file-0.json',
+      recordId: 'record-0',
+      reason:   'missing target',
+    });
     expect(groups[0]?.samples[19]?.recordId).toBe('record-19');
   });
 });
