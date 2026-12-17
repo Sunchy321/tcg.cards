@@ -54,7 +54,11 @@
         </template>
       </TaskController>
 
-      <TaskResultCard v-if="taskResult" :result="taskResult" :labels="props.resultLabels" />
+      <template v-if="taskResult">
+        <slot name="result" :result="taskResult">
+          <TaskResultCard :result="taskResult" :labels="props.resultLabels" />
+        </slot>
+      </template>
     </div>
   </div>
 </template>
@@ -79,6 +83,7 @@ defineSlots<{
   meta(props: { dataState: TState | null, loading: boolean }): unknown;
   alert(props: { dataState: TState | null, loading: boolean }): unknown;
   params(props: { disabled: boolean, dataState: TState | null }): unknown;
+  result(props: { result: Record<string, unknown> }): unknown;
 }>();
 
 const dataState = ref<TState | null>(null) as Ref<TState | null>;

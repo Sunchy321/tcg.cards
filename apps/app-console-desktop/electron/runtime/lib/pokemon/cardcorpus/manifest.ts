@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { readBlobs, readCommitTree } from './repository';
+import type { CommitTree } from './repository';
 
 /** Repository-relative location of the CardCorpus static data manifest. */
 export const cardCorpusManifestPath = 'v1/index.json';
@@ -46,9 +47,8 @@ export function requireCompatibleStructureVersion(value: string): StructureVersi
   return parsed;
 }
 
-/** Reads and validates the manifest from one fixed full commit without consulting the worktree. */
-export async function readManifest(repoPath: string, commit: string): Promise<Manifest> {
-  const tree = await readCommitTree(repoPath, commit);
+/** Reads and validates the manifest using an already enumerated fixed-commit tree. */
+export async function readManifestFromTree(repoPath: string, tree: CommitTree): Promise<Manifest> {
   const entry = tree.byPath.get(cardCorpusManifestPath);
   if (!entry) {
     throw new Error(`CardCorpus 仓库缺少清单文件 ${cardCorpusManifestPath}。`);
@@ -69,4 +69,10 @@ export async function readManifest(repoPath: string, commit: string): Promise<Ma
   }
   requireCompatibleStructureVersion(parsed.data.version);
   return parsed.data;
+}
+
+/** Reads and validates the manifest from one fixed full commit without consulting the worktree. */
+export async function readManifest(repoPath: string, commit: string): Promise<Manifest> {
+  const tree = await readCommitTree(repoPath, commit);
+  return readManifestFromTree(repoPath, tree);
 }

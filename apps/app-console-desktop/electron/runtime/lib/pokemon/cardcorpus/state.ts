@@ -1,14 +1,13 @@
 import { and, desc, eq, isNotNull } from 'drizzle-orm';
 
-import { TaskRun } from '@tcg-cards/db/schema/local/task';
+import { CardCorpusImport } from '@tcg-cards/db/schema/local/pokemon';
 
 import { readLocalDatabaseUrl } from '../../../runtime-config';
 import { getLocalDb } from '../../hearthstone/hsdata-local-db';
 import { readManifest } from './manifest';
 import { resolveCardCorpusRepository, resolveHeadCommit } from './repository';
 
-/** Task type used by CardCorpus import runs; their completion time marks the latest local import. */
-export const cardCorpusImportTaskType = 'pokemon_cardcorpus_import';
+export { cardCorpusImportTaskType } from './constants';
 
 /** Observed local CardCorpus repository state returned to the desktop page. */
 export interface LocalState {
@@ -40,19 +39,19 @@ export async function inspectCardCorpus(dataDir: string | null): Promise<LocalSt
   }
 }
 
-/** Reads the most recent completed CardCorpus import time, or null when no history exists. */
+/** Reads the most recent successful non-preview CardCorpus table import time, or null when none exists. */
 export async function readLatestImportAt(): Promise<string | null> {
   if (!readLocalDatabaseUrl()) return null;
   try {
     const rows = await getLocalDb()
-      .select({ finishedAt: TaskRun.finishedAt })
-      .from(TaskRun)
+      .select({ finishedAt: CardCorpusImport.finishedAt })
+      .from(CardCorpusImport)
       .where(and(
-        eq(TaskRun.taskType, cardCorpusImportTaskType),
-        eq(TaskRun.status, 'completed'),
-        isNotNull(TaskRun.finishedAt),
+        eq(CardCorpusImport.status, 'completed'),
+        eq(CardCorpusImport.dryRun, false),
+        isNotNull(CardCorpusImport.finishedAt),
       ))
-      .orderBy(desc(TaskRun.finishedAt))
+      .orderBy(desc(CardCorpusImport.finishedAt))
       .limit(1);
     const value = rows[0]?.finishedAt;
     if (value == null) return null;
