@@ -149,7 +149,7 @@ export const variant = z.looseObject({
   finish:              z.string().optional(),
   material:            z.string().optional(),
   edition:             z.string().optional(),
-  serialCode:          z.string().regex(/^[A-Z0-9]+(?:-[A-Z0-9]+)*$/).optional(),
+  serialCode:          z.string().regex(/^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$/).optional(),
   serialCodeVariantOf: variantPointer.optional(),
   stamp:               z.string().optional(),
   errorState:          z.string().optional(),

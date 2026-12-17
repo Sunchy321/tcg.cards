@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { painting } from '../src/pokemon/schema/data/cardcorpus/painting';
+import { painting, paintings } from '../src/pokemon/schema/data/cardcorpus/painting';
 
 /** Minimal printed card entry used inside painting files. */
 function printFixture(overrides: Record<string, unknown> = {}) {
@@ -102,6 +102,28 @@ describe('CardCorpus painting models', () => {
     expect(japanesePrint?.links?.reprintOf?.differs).toEqual(['stamp']);
     expect(japanesePrint?.links?.reprints?.[0]?.differs).toEqual([]);
     expect(japanesePrint?.links?.parallels?.[0]?.id).toBe('007');
+  });
+
+  test('parses the painting index listing with unknown fields preserved', () => {
+    const indexFixture = {
+      paintingCount: 1,
+      paintings:     [{
+        $kind:      'painting',
+        id:         'charizard-ex-omex',
+        printCount: 2,
+        extraEntry: 'kept',
+      }],
+      extraRootField: 'kept',
+    };
+    const parsed = paintings.parse(indexFixture);
+    expect(parsed.paintingCount).toBe(1);
+    expect(parsed.paintings[0]).toMatchObject({ id: 'charizard-ex-omex', printCount: 2, extraEntry: 'kept' });
+    expect(parsed.extraRootField).toBe('kept');
+    expect(paintings.safeParse({ ...indexFixture, paintingCount: 'one' }).success).toBe(false);
+    expect(paintings.safeParse({
+      ...indexFixture,
+      paintings: [{ $kind: 'painting', id: 'single', printCount: 1 }],
+    }).success).toBe(false);
   });
 
   test('rejects missing required fields and invalid link values', () => {

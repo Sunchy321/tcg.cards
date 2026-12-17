@@ -49,5 +49,20 @@ export const painting = z.looseObject({
   ),
 });
 
+/** One entry in the painting index listing paintings printed on more than one card. */
+export const paintingSummary = z.looseObject({
+  $kind:      z.literal('painting'),
+  id:         z.string(),
+  printCount: z.int().min(2),
+});
+
+/** Complete painting index stored as `paintings.json`. */
+export const paintings = z.looseObject({
+  paintingCount: z.int().nonnegative(),
+  paintings:     z.array(paintingSummary),
+});
+
 export type PaintingPrint = z.infer<typeof paintingPrint>;
 export type Painting = z.infer<typeof painting>;
+export type PaintingSummary = z.infer<typeof paintingSummary>;
+export type Paintings = z.infer<typeof paintings>;

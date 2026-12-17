@@ -104,10 +104,8 @@ const paintingsGroup: CardCorpusSourceGroup = {
               reason:   `声明 ${parsed.cardCount} 个卡牌分组，实际 ${parsed.cards.length} 个。`,
             });
           }
-          let actualPrintCount = 0;
-          for (const printsByCard of Object.values(parsed.prints)) {
-            actualPrintCount += Object.keys(printsByCard).length;
-          }
+          // `prints` also carries linked prints of other paintings, so count the prints listed on this painting's cards.
+          const actualPrintCount = parsed.cards.reduce((sum, group) => sum + group.length, 0);
           if (parsed.printCount !== actualPrintCount) {
             context.diagnosticsFor('paintings').add('count_mismatch', {
               file:     file.path,

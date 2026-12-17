@@ -610,6 +610,11 @@ function relationPaintingFixture(overrides: Record<string, unknown> = {}) {
           id:     '199',
           number: { printed: '199/165', short: '199' },
         }),
+        // Linked print from another painting: present in `prints` but not counted as this painting's print.
+        '250': relationPrintFixture({
+          id:     '250',
+          number: { printed: '250/165', short: '250' },
+        }),
       },
       'zh-hans/collect-151': {
         '006': relationPrintFixture({
@@ -4189,7 +4194,7 @@ describe('CardCorpus metadata import task', () => {
   });
 
   test.skipIf(!testDatabase)('groups persisted imports into labeled history with timing totals', async () => {
-    const { root } = createRepository();
+    const { root } = createRepository(cardFiles());
     setLocalDatabaseUrlOverride(testDatabase!);
     setPathOverride('pokemon.data', root);
 

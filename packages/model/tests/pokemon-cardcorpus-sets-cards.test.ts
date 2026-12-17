@@ -86,6 +86,10 @@ describe('CardCorpus set and card models', () => {
 
     const parsedCard = card.parse(cardFixture());
     expect(parsedCard.variants[0]?.finish).toBe('non_holo');
+    expect(card.parse({
+      ...cardFixture(),
+      variants: [{ id: 'code', name: 'Serial code', role: 'serial_code', serialCode: 'C-12-a' }],
+    }).variants[0]?.serialCode).toBe('C-12-a');
 
     const parsedListing = sets.parse(listingFixture());
     expect(parsedListing.sets[0]?.extraSummary).toBe('kept');
