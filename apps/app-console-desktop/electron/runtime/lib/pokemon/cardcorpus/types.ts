@@ -29,6 +29,7 @@ export interface TableStageContext {
   repoPath:    string;
   commit:      string;
   tree:        CommitTree;
+  manifest:    Manifest;
   control:     ImportControl;
   diagnostics: DiagnosticCollector;
 }

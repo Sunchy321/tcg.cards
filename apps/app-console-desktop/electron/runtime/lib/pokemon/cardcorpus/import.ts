@@ -422,6 +422,7 @@ export async function runCardCorpusImport(options: CardCorpusImportOptions): Pro
             repoPath,
             commit,
             tree,
+            manifest,
             control,
             diagnostics,
           });

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { language } from './basic';
+import { catalog, language } from './basic';
 
 /** Picture identifier assigned by CardCorpus. */
 const pictureId = z.string().regex(/^[0-9a-f]{32}$/);
@@ -206,6 +206,34 @@ export const card = z.looseObject({
   play:              playPointer.optional(),
 });
 
+/** Slim card entry used by one catalog's `cards/{catalog}.json` lookup list. */
+export const cardListItem = z.looseObject({
+  $kind:           z.literal('card'),
+  set:             z.string(),
+  id:              z.string(),
+  name:            z.string(),
+  englishName:     z.string().optional(),
+  subtitle:        z.string().optional(),
+  englishSubtitle: z.string().optional(),
+  number:          cardNumber.optional(),
+  rarity:          z.string().nullable().optional(),
+  cardType:        z.enum(['pokemon', 'trainer', 'energy']).optional(),
+  language:        language,
+  released:        z.looseObject({ date: releaseDate }).optional(),
+  picture:         z.looseObject({
+    front: z.looseObject({ image: pictureId }),
+  }).optional(),
+});
+
+/** One catalog's complete slim card list, stored as `cards/{catalog}.json`. */
+export const cards = z.looseObject({
+  catalog:   catalog,
+  cardCount: z.int().nonnegative(),
+  cards:     z.array(cardListItem),
+});
+
 export type CardVariant = z.infer<typeof variant>;
 export type CardSummary = z.infer<typeof cardSummary>;
 export type Card = z.infer<typeof card>;
+export type CardListItem = z.infer<typeof cardListItem>;
+export type Cards = z.infer<typeof cards>;

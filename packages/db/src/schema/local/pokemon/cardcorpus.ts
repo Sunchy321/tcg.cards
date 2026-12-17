@@ -86,6 +86,18 @@ export const CardCorpusCard = dataSchema.table('cardcorpus_cards', {
   check('cardcorpus_cards_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
 ]);
 
+/** Current printed text snapshots keyed by set identifier and source card identifier. */
+export const CardCorpusText = dataSchema.table('cardcorpus_texts', {
+  setId:   text('set_id').notNull(),
+  cardId:  text('card_id').notNull(),
+  checked: text('checked').notNull(),
+  data:    jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:    text('hash').notNull(),
+}, table => [
+  primaryKey({ columns: [table.setId, table.cardId] }),
+  check('cardcorpus_texts_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
 /** One table's execution record inside a desktop CardCorpus import task. */
 export const CardCorpusImport = dataSchema.table('cardcorpus_imports', {
   id:        uuid('id').primaryKey().defaultRandom(),
