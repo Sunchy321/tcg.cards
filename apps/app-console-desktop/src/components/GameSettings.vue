@@ -10,7 +10,7 @@
       </template>
       <div class="space-y-5">
         <SettingField
-          label="根目录"
+          :label="rootLabel"
           :value="snapshot?.config.paths[`${game}.${kind.key}`]"
           :placeholder="derived?.[kind.key].root ?? '未配置'"
           directory
@@ -43,12 +43,15 @@
 <script setup lang="ts">
 import { useDesktopSettings, settingsError } from '~/composables/useDesktopSettings';
 import type { GamePaths } from '../../electron/contract';
-const props = defineProps<{ game: 'magic' | 'hearthstone' | 'yugioh' }>();
-const label = { magic: '万智牌', hearthstone: '炉石传说', yugioh: '游戏王' }[props.game];
-const kinds = [
-  { key: 'data' as const, label: '数据目录' },
-  { key: 'image' as const, label: '图片目录' },
-];
+const props = defineProps<{ game: 'magic' | 'hearthstone' | 'yugioh' | 'pokemon' }>();
+const label = { magic: '万智牌', hearthstone: '炉石传说', yugioh: '游戏王', pokemon: '宝可梦' }[props.game];
+const rootLabel = computed(() => props.game === 'pokemon' ? '资料根目录' : '根目录');
+const kinds = computed(() => props.game === 'pokemon'
+  ? [{ key: 'data' as const, label: '资料目录' }]
+  : [
+    { key: 'data' as const, label: '数据目录' },
+    { key: 'image' as const, label: '图片目录' },
+  ]);
 const { snapshot, update, bridge } = useDesktopSettings();
 const derived = ref<GamePaths | null>(null);
 const error = ref('');

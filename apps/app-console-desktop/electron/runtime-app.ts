@@ -8,6 +8,7 @@ import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { hearthstoneRouter } from './runtime/orpc/hearthstone';
 import { imageRouter } from './runtime/orpc/image';
 import { magicRouter } from './runtime/orpc/magic';
+import { pokemonRouter } from './runtime/orpc/pokemon';
 import { runtimeRouter } from './runtime/orpc/runtime';
 import { yugiohRouter } from './runtime/orpc/yugioh';
 import './runtime/lib/game-path-definitions';
@@ -46,6 +47,7 @@ const electronRouter = {
   hsdata:      withoutLegacyPublishBypass(hearthstoneRouter as Record<string, unknown>),
   image:       withoutArbitraryArchiveReads(imageRouter as Record<string, unknown>),
   magic:       magicRouter,
+  pokemon:     pokemonRouter,
   yugioh:      yugiohRouter,
 };
 

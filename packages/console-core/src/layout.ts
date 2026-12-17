@@ -29,6 +29,7 @@ export const GAME_LABELS: Record<Game, string> = {
   hearthstone: 'Hearthstone',
   yugioh:      'Yu-Gi-Oh!',
   shadowverse: 'Shadowverse',
+  pokemon:     'Pokémon TCG',
 };
 
 export function resolveGameFromPath(path: string): Game | null {
@@ -169,6 +170,14 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
         ],
       },
     );
+  } else if (game === 'pokemon') {
+    items.push({
+      label:    '数据源',
+      icon:     'i-lucide-database',
+      children: [
+        { label: 'CardCorpus 导入', icon: 'i-lucide-download', to: `/${game}/data-source/cardcorpus` },
+      ],
+    });
   } else if (game === 'yugioh') {
     items.push(
       {

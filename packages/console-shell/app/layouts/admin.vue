@@ -237,6 +237,7 @@ const gameIcons: Record<Game, string> = {
   hearthstone: 'i:hearthstone-logo',
   yugioh:      'i:yugioh-logo',
   shadowverse: 'i-lucide-sparkles',
+  pokemon:     'i:pokemon-logo',
 };
 
 const simplifiedChineseGameLabels: Record<Game, string> = {
@@ -244,6 +245,7 @@ const simplifiedChineseGameLabels: Record<Game, string> = {
   hearthstone: '炉石传说',
   yugioh:      '游戏王',
   shadowverse: '影之诗',
+  pokemon:     '宝可梦',
 };
 const gameLocale = typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('zh')
   ? 'zhs'

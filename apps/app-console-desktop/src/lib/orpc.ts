@@ -2,6 +2,7 @@ import { createConsoleApiClient } from '@tcg-cards/console-platform';
 import type { hearthstoneRouter } from '../../electron/runtime/orpc/hearthstone';
 import type { imageRouter } from '../../electron/runtime/orpc/image';
 import type { magicRouter } from '../../electron/runtime/orpc/magic';
+import type { pokemonRouter } from '../../electron/runtime/orpc/pokemon';
 import type { runtimeRouter } from '../../electron/runtime/orpc/runtime';
 import type { yugiohRouter } from '../../electron/runtime/orpc/yugioh';
 import { desktopApiFetch } from '~/composables/useDesktopPlatform';
@@ -13,6 +14,7 @@ type DesktopRouter = {
   hsdata:      typeof hearthstoneRouter;
   image:       typeof imageRouter;
   magic:       typeof magicRouter;
+  pokemon:     typeof pokemonRouter;
   runtime:     typeof runtimeRouter;
   yugioh:      typeof yugiohRouter;
 };

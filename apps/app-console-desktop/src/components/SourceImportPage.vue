@@ -8,6 +8,7 @@
             <h1 class="text-xl font-semibold">{{ props.title }}</h1>
           </div>
           <p class="mt-1 text-sm text-muted">{{ props.description }}</p>
+          <slot name="meta" :data-state="dataState" :loading="loading" />
         </div>
         <div class="ml-auto flex gap-2">
           <UButton label="打开设置" icon="i-lucide-settings" color="neutral" variant="soft" :to="props.settingsTo" />
@@ -35,11 +36,14 @@
       :description="loadError"
     />
 
+    <slot name="alert" :data-state="dataState" :loading="loading" />
+
     <div class="grid gap-4">
       <TaskController
+        v-if="props.operation"
         ref="controller"
-        :title="props.taskTitle"
-        :operations="[props.operation]"
+        :title="props.taskTitle ?? props.title"
+        :operations="operations"
         @completed="onCompleted"
         @failed="onFailed"
         @create-error="onCreateError"
@@ -64,14 +68,16 @@ const props = defineProps<{
   title:         string;
   icon:          string;
   description:   string;
-  taskTitle:     string;
-  operation:     TaskOperation;
+  taskTitle?:    string;
+  operation?:    TaskOperation;
   resultLabels?: Record<string, string>;
   settingsTo:    string;
   loadDataState: () => Promise<TState>;
 }>();
 
 defineSlots<{
+  meta(props: { dataState: TState | null, loading: boolean }): unknown;
+  alert(props: { dataState: TState | null, loading: boolean }): unknown;
   params(props: { disabled: boolean, dataState: TState | null }): unknown;
 }>();
 
@@ -80,7 +86,8 @@ const loading = ref(false);
 const loadError = ref('');
 const taskResult = ref<Record<string, unknown> | null>(null);
 const controller = ref<{ attach(snapshot: TaskPageSnapshot): void, reset(): void } | null>(null);
-const taskRunKey = computed(() => `console-desktop-source-task:${props.operation.taskType ?? props.taskTitle}`);
+const operations = computed(() => props.operation ? [props.operation] : []);
+const taskRunKey = computed(() => `console-desktop-source-task:${props.operation?.taskType ?? props.taskTitle ?? props.title}`);
 
 let loadSequence = 0;
 let sourceMounted = false;
@@ -126,7 +133,7 @@ function onCreateError() {
 /** Persists the active run for this source and drops stale results when a new run attaches. */
 function onSnapshot(snapshot: TaskPageSnapshot) {
   if (snapshot.pageTask.kind !== 'attached') return;
-  if (props.operation.taskType && snapshot.pageTask.taskType !== props.operation.taskType) return;
+  if (props.operation?.taskType && snapshot.pageTask.taskType !== props.operation.taskType) return;
   if (snapshot.pageTask.status !== 'completed') {
     taskResult.value = null;
   }
@@ -140,7 +147,7 @@ async function restoreTask() {
   try {
     const snapshot = await getDesktopTaskSnapshot(taskRunId);
     if (snapshot?.pageTask.kind !== 'attached') return;
-    if (props.operation.taskType && snapshot.pageTask.taskType !== props.operation.taskType) return;
+    if (props.operation?.taskType && snapshot.pageTask.taskType !== props.operation.taskType) return;
     controller.value?.attach(snapshot);
     onSnapshot(snapshot);
     if (snapshot.pageTask.status === 'completed') {
@@ -162,7 +169,7 @@ function resetSource() {
 }
 
 watch(
-  () => [props.operation.taskType, props.taskTitle],
+  () => [props.operation?.taskType, props.taskTitle],
   () => {
     if (!sourceMounted) return;
     resetSource();

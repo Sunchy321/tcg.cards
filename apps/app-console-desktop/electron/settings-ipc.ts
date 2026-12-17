@@ -23,7 +23,7 @@ const request = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('directory'), current: z.string().nullable() }),
   z.strictObject({ action: z.literal('openDirectory') }),
-  z.strictObject({ action: z.literal('paths'), game: z.enum(['magic', 'hearthstone', 'yugioh']) }),
+  z.strictObject({ action: z.literal('paths'), game: z.enum(['magic', 'hearthstone', 'yugioh', 'pokemon']) }),
 ]);
 /** Registers the restricted settings gateway after the app and stores are ready. */
 export function registerSettings(
@@ -81,7 +81,7 @@ export function registerSettings(
           (['data', 'image'] as const).map(kind => {
             const rootKey = `${game}.${kind}`;
             const globalRoot = config.paths[kind === 'data' ? 'data' : 'asset'];
-            const root = kind === 'image' && game !== 'magic'
+            const root = kind === 'image' && (game === 'hearthstone' || game === 'yugioh')
               ? getGameImageDirectory(game, config)
               : resolve(rootKey, globalRoot ? `${globalRoot}/${game}` : null);
             return [

@@ -44,7 +44,7 @@ export interface DesktopBridge {
     setSecret(key: string, value: string | null): Promise<SettingsSnapshot>;
     pickDirectory(current: string | null): Promise<string | null>;
     openDirectory(): Promise<void>;
-    paths(game: 'magic' | 'hearthstone' | 'yugioh'): Promise<GamePaths>;
+    paths(game: 'magic' | 'hearthstone' | 'yugioh' | 'pokemon'): Promise<GamePaths>;
     setDirty(value: boolean): Promise<void>;
     resolveClose(choice: 'save' | 'discard' | 'cancel'): Promise<void>;
     onCloseRequested(listener: () => void): () => void;
@@ -227,7 +227,7 @@ export type SettingsRequest
     | { action: 'secret', key: string, value: string | null }
     | { action: 'directory', current: string | null }
     | { action: 'openDirectory' }
-    | { action: 'paths', game: 'magic' | 'hearthstone' | 'yugioh' };
+    | { action: 'paths', game: 'magic' | 'hearthstone' | 'yugioh' | 'pokemon' };
 /** Close decisions are sent only after unsaved JSON has been dealt with. */
 export type CloseRequest = { action: 'dirty', value: boolean } | { action: 'resolve', choice: 'save' | 'discard' | 'cancel' };
 /** Derived directories for one game, never persisted merely by reading them. */

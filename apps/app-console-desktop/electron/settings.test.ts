@@ -136,3 +136,10 @@ test('editing a publish target invalidates its previously verified destination',
   ]);
   assert.equal(service.snapshot().config.targets[0]?.targetFingerprint, undefined);
 });
+
+test('the Pokémon data root persists across settings reopens', async () => {
+  const { service, storage, cipher } = fixture();
+  await service.update('paths.pokemon.data', '/tmp/pokemon-data-root');
+  const reopened = new Settings(storage, cipher);
+  assert.equal(reopened.snapshot().config.paths['pokemon.data'], '/tmp/pokemon-data-root');
+});
