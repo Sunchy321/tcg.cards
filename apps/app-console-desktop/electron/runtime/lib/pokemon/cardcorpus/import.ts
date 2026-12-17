@@ -8,8 +8,7 @@ import { cardCorpusImporterVersion } from './constants';
 import { DiagnosticCollector } from './diagnostics';
 import { readManifestFromTree } from './manifest';
 import { readCommitTree, resolveCardCorpusRepository, resolveHeadCommit } from './repository';
-import { cardCorpusSourceGroups } from './sets-cards';
-import { selectedCardCorpusTables } from './tables';
+import { cardCorpusSourceGroups, selectedCardCorpusTables } from './tables';
 import type {
   CardCorpusTableDefinition,
   ImportConnection,
@@ -146,7 +145,14 @@ async function mergeStagedTable(options: {
   const columns = table.columns.map(quoteIdent).join(', ');
   const keyColumns = table.keyColumns.map(quoteIdent);
   const firstKey = keyColumns[0]!;
-  const hashColumn = quoteIdent(table.hashColumn);
+  const hashColumn = table.hashColumn ? quoteIdent(table.hashColumn) : null;
+  const nonKeys = table.columns.filter(column => !table.keyColumns.includes(column));
+  const stagingDiffers = hashColumn
+    ? `s.${hashColumn} IS DISTINCT FROM t.${hashColumn}`
+    : nonKeys.map(column => `s.${quoteIdent(column)} IS DISTINCT FROM t.${quoteIdent(column)}`).join(' OR ');
+  const targetDiffers = hashColumn
+    ? `target.${hashColumn} IS DISTINCT FROM EXCLUDED.${hashColumn}`
+    : nonKeys.map(column => `target.${quoteIdent(column)} IS DISTINCT FROM EXCLUDED.${quoteIdent(column)}`).join(' OR ');
   const join = (left: string, right: string) => keyJoin(table, left, right);
 
   await connection.unsafe('BEGIN');
@@ -170,7 +176,7 @@ async function mergeStagedTable(options: {
       ), updated AS (
         SELECT 1 FROM ${staging} s
         JOIN ${formal} t ON ${join('s', 't')}
-        WHERE s.${hashColumn} IS DISTINCT FROM t.${hashColumn}
+        WHERE ${stagingDiffers}
       ), deleted AS (
         SELECT 1 FROM ${formal} t
         LEFT JOIN ${staging} s ON ${join('s', 't')}
@@ -194,25 +200,27 @@ async function mergeStagedTable(options: {
 
     if (!dryRun) {
       if (priorExists) {
-        const changesSql = `
-          INSERT INTO pokemon_data.${quoteIdent('cardcorpus_changes')}
-            (import_id, table_name, source_key, change_type, before_hash, after_hash)
-          SELECT $1::uuid, $2::text, ${sourceKeyExpression(table, 's')}, 'inserted'::pokemon_data.card_corpus_change_type, NULL, s.${hashColumn}
-          FROM ${staging} s
-          LEFT JOIN ${formal} t ON ${join('s', 't')}
-          WHERE t.${firstKey} IS NULL
-          UNION ALL
-          SELECT $1::uuid, $2::text, ${sourceKeyExpression(table, 's')}, 'updated'::pokemon_data.card_corpus_change_type, t.${hashColumn}, s.${hashColumn}
-          FROM ${staging} s
-          JOIN ${formal} t ON ${join('s', 't')}
-          WHERE s.${hashColumn} IS DISTINCT FROM t.${hashColumn}
-          UNION ALL
-          SELECT $1::uuid, $2::text, ${sourceKeyExpression(table, 't')}, 'deleted'::pokemon_data.card_corpus_change_type, t.${hashColumn}, NULL
-          FROM ${formal} t
-          LEFT JOIN ${staging} s ON ${join('s', 't')}
-          WHERE s.${firstKey} IS NULL
-        `;
-        await connection.unsafe(changesSql, [importId, table.name]);
+        if (hashColumn) {
+          const changesSql = `
+            INSERT INTO pokemon_data.${quoteIdent('cardcorpus_changes')}
+              (import_id, table_name, source_key, change_type, before_hash, after_hash)
+            SELECT $1::uuid, $2::text, ${sourceKeyExpression(table, 's')}, 'inserted'::pokemon_data.card_corpus_change_type, NULL, s.${hashColumn}
+            FROM ${staging} s
+            LEFT JOIN ${formal} t ON ${join('s', 't')}
+            WHERE t.${firstKey} IS NULL
+            UNION ALL
+            SELECT $1::uuid, $2::text, ${sourceKeyExpression(table, 's')}, 'updated'::pokemon_data.card_corpus_change_type, t.${hashColumn}, s.${hashColumn}
+            FROM ${staging} s
+            JOIN ${formal} t ON ${join('s', 't')}
+            WHERE ${stagingDiffers}
+            UNION ALL
+            SELECT $1::uuid, $2::text, ${sourceKeyExpression(table, 't')}, 'deleted'::pokemon_data.card_corpus_change_type, t.${hashColumn}, NULL
+            FROM ${formal} t
+            LEFT JOIN ${staging} s ON ${join('s', 't')}
+            WHERE s.${firstKey} IS NULL
+          `;
+          await connection.unsafe(changesSql, [importId, table.name]);
+        }
 
         // Source rows are a rebuildable current snapshot, so disappeared keys are hard-deleted;
         // import batches and per-object change history remain in their management tables.
@@ -223,7 +231,6 @@ async function mergeStagedTable(options: {
           )
         `);
 
-        const nonKeys = table.columns.filter(column => !table.keyColumns.includes(column));
         const updates = nonKeys
           .map(column => `${quoteIdent(column)} = EXCLUDED.${quoteIdent(column)}`)
           .join(', ');
@@ -231,7 +238,7 @@ async function mergeStagedTable(options: {
           INSERT INTO ${formal} AS target (${columns})
           SELECT ${columns} FROM ${staging}
           ON CONFLICT (${keyColumns.join(', ')}) DO UPDATE SET ${updates}
-          WHERE target.${hashColumn} IS DISTINCT FROM EXCLUDED.${hashColumn}
+          WHERE ${targetDiffers}
         `);
       } else {
         // The first successful import establishes the baseline with counts only, without per-row history.

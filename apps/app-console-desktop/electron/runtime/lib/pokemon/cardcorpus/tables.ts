@@ -12,10 +12,18 @@ import { vocabulary as vocabularyModel } from '@tcg-cards/model/pokemon/schema/d
 
 import { hashJson } from './canonical';
 import { copyRows, csvRow } from './copy';
+import { paintingsSourceGroups, paintingsTables } from './paintings';
+import { playsSourceGroups, playsTables } from './plays';
 import { readBlobs } from './repository';
-import { setsAndCardsTables } from './sets-cards';
+import { cardCorpusSourceGroups as setsCardsSourceGroups, setsAndCardsTables } from './sets-cards';
 import { textsTables } from './texts';
-import type { CardCorpusTableDefinition, ImportConnection, StageOutcome, TableStageContext } from './types';
+import type {
+  CardCorpusSourceGroup,
+  CardCorpusTableDefinition,
+  ImportConnection,
+  StageOutcome,
+  TableStageContext,
+} from './types';
 
 /** One metadata category file and the model used to validate its complete object. */
 interface MetadataFileEntry {
@@ -171,7 +179,20 @@ const metadataTable: CardCorpusTableDefinition = {
 };
 
 /** Source tables supported by the shared CardCorpus import engine, in execution order. */
-export const cardCorpusTables: readonly CardCorpusTableDefinition[] = [metadataTable, ...setsAndCardsTables, ...textsTables];
+export const cardCorpusTables: readonly CardCorpusTableDefinition[] = [
+  metadataTable,
+  ...setsAndCardsTables,
+  ...textsTables,
+  ...playsTables,
+  ...paintingsTables,
+];
+
+/** Shared source groups keyed by the group names referenced from table definitions. */
+export const cardCorpusSourceGroups: ReadonlyMap<string, CardCorpusSourceGroup> = new Map([
+  ...setsCardsSourceGroups,
+  ...playsSourceGroups,
+  ...paintingsSourceGroups,
+]);
 
 /** Resolves the requested source tables while defaulting to every registered table. */
 export function selectedCardCorpusTables(params: Record<string, unknown>): CardCorpusTableDefinition[] {

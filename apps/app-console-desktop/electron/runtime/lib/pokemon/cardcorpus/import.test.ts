@@ -9,8 +9,13 @@ import { eq } from 'drizzle-orm';
 import {
   CardCorpusCard,
   CardCorpusChange,
+  CardCorpusCounterpart,
   CardCorpusImport,
   CardCorpusMetadata,
+  CardCorpusPainting,
+  CardCorpusPaintingMember,
+  CardCorpusPlay,
+  CardCorpusPlayMember,
   CardCorpusSet,
   CardCorpusText,
 } from '@tcg-cards/db/schema/local/pokemon';
@@ -404,6 +409,267 @@ function textFiles(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Minimal manifest fixture declaring the three catalogs used by relation tests. */
+function relationManifestFixture() {
+  const manifest = manifestFixture();
+  manifest.catalogs = [
+    { id: 'english', name: 'English', language: 'en', languages: ['en'], setCount: 1, cardCount: 2, variantCount: 2 },
+    { id: 'japanese', name: 'Japanese', language: 'ja', languages: ['ja'], setCount: 1, cardCount: 1, variantCount: 1 },
+    { id: 'zh-hans', name: 'Simplified Chinese', language: 'zh-Hans', languages: ['zh-Hans'], setCount: 1, cardCount: 1, variantCount: 1 },
+  ];
+  (manifest as { counts: Record<string, number> }).counts = { setCount: 3, cardCount: 4, variantCount: 4 };
+  return manifest;
+}
+
+/** Minimal set summary fixture for one relation catalog. */
+function relationSetSummaryFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id:           'english/scarlet-violet-151',
+    catalog:      'english',
+    name:         '151',
+    englishName:  '151',
+    type:         'expansion',
+    language:     'en',
+    cardCount:    2,
+    linkCount:    0,
+    extraSummary: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal catalog set listing fixture for relation reference checks. */
+function relationSetListingFixture(catalog: string, sets: unknown[]) {
+  return {
+    catalog,
+    setCount: sets.length,
+    sets,
+  };
+}
+
+/** Minimal catalog card listing fixture for relation reference checks. */
+function relationCardListingFixture(catalog: string, cards: unknown[]) {
+  return {
+    catalog,
+    cardCount: cards.length,
+    cards,
+  };
+}
+
+/** Minimal card listing entry fixture for relation reference checks. */
+function relationCardListItemFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    $kind:       'card',
+    set:         'english/scarlet-violet-151',
+    id:          '006',
+    name:        'Charizard ex',
+    englishName: 'Charizard ex',
+    language:    'en',
+    ...overrides,
+  };
+}
+
+/** Minimal play card fixture retaining pointer, painting and reprint basis fields. */
+function relationPlayCardFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    $kind:       'card',
+    set:         'english/scarlet-violet-151',
+    id:          '006',
+    name:        'Charizard ex',
+    englishName: 'Charizard ex',
+    number:      { printed: '006/165', short: '006' },
+    picture:     { front: { image: 'a'.repeat(32) } },
+    painting:    { $kind: 'painting', id: 'charizard-ex-omex' },
+    basis:       'identical',
+    extraField:  'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal play file fixture with ordered members and open errata values. */
+function relationPlayFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id:        'charizard-ex-112f',
+    name:      'Charizard ex',
+    cardCount: 2,
+    cards:     [
+      relationPlayCardFixture(),
+      relationPlayCardFixture({ id: '199', basis: 'wording' }),
+    ],
+    errata: [
+      {
+        id:     'charizard-errata',
+        scope:  'name',
+        name:   'Charizard ex',
+        text:   ['Corrected text.'],
+        change: 'Wording corrected.',
+        listed: '2024-01-01',
+      },
+      {
+        id:    'charizard-printing',
+        scope: 'printing',
+        name:  'Charizard ex',
+        parts: {
+          'attack1 text': 'String value.',
+          'effect':       ['Array value.'],
+        },
+        change: 'Printing corrected.',
+        listed: '2024-01-02',
+      },
+    ],
+    extraPlayField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal printed card fixture used inside painting files. */
+function relationPrintFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    $kind:           'card',
+    set:             'english/scarlet-violet-151',
+    id:              '006',
+    name:            'Charizard ex',
+    englishName:     'Charizard ex',
+    number:          { printed: '006/165', short: '006' },
+    cardType:        'pokemon',
+    language:        'en',
+    released:        { date: '2023-09-22', sort: '2023-09-22.00 english/scarlet-violet-151 00006' },
+    defaultVariant:  'holo',
+    extraPrintField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Minimal painting fixture with two same-painting card subgroups and directed counterparts. */
+function relationPaintingFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id:         'charizard-ex-omex',
+    firstPrint: { $kind: 'card', set: 'japanese/pokemon-card-151', id: '006' },
+    printCount: 4,
+    cardCount:  2,
+    cards:      [
+      [
+        { $kind: 'card', set: 'japanese/pokemon-card-151', id: '006' },
+        { $kind: 'card', set: 'english/scarlet-violet-151', id: '006' },
+        { $kind: 'card', set: 'zh-hans/collect-151', id: '006' },
+      ],
+      [
+        { $kind: 'card', set: 'english/scarlet-violet-151', id: '199' },
+      ],
+    ],
+    prints: {
+      'japanese/pokemon-card-151': {
+        '006': relationPrintFixture({
+          set:      'japanese/pokemon-card-151',
+          id:       '006',
+          name:     'リザードンex',
+          language: 'ja',
+          released: { date: '2023-06-16', sort: '2023-06-16.00 japanese/pokemon-card-151 00005' },
+          links:    {
+            counterparts: {
+              'english': {
+                $kind:      'card',
+                set:        'english/scarlet-violet-151',
+                id:         '006',
+                printCount: 1,
+                via:        'original',
+              },
+              'zh-hans': {
+                $kind:      'card',
+                set:        'zh-hans/collect-151',
+                id:         '006',
+                printCount: 3,
+              },
+            },
+          },
+        }),
+      },
+      'english/scarlet-violet-151': {
+        '006': relationPrintFixture({
+          links: {
+            counterparts: {
+              'zh-hans': {
+                $kind:      'card',
+                set:        'zh-hans/collect-151',
+                id:         '006',
+                printCount: 3,
+              },
+            },
+          },
+        }),
+        '199': relationPrintFixture({
+          id:     '199',
+          number: { printed: '199/165', short: '199' },
+        }),
+      },
+      'zh-hans/collect-151': {
+        '006': relationPrintFixture({
+          set:      'zh-hans/collect-151',
+          id:       '006',
+          name:     '喷火龙ex',
+          language: 'zh-Hans',
+          released: { date: '2023-09-22', sort: '2023-09-22.00 zh-hans/collect-151 00006' },
+        }),
+      },
+    },
+    extraPaintingField: 'kept',
+    ...overrides,
+  };
+}
+
+/** Relation source file set with catalog listings, one play file and one painting file. */
+function relationFiles(overrides: Record<string, unknown> = {}) {
+  return {
+    ...metadataFiles(),
+    'v1/index.json':        relationManifestFixture(),
+    'v1/sets/english.json': relationSetListingFixture('english', [
+      relationSetSummaryFixture(),
+    ]),
+    'v1/sets/japanese.json': relationSetListingFixture('japanese', [
+      relationSetSummaryFixture({
+        id:          'japanese/pokemon-card-151',
+        catalog:     'japanese',
+        name:        'ポケモンカード151',
+        englishName: 'Pokemon Card 151',
+        language:    'ja',
+        cardCount:   1,
+      }),
+    ]),
+    'v1/sets/zh-hans.json': relationSetListingFixture('zh-hans', [
+      relationSetSummaryFixture({
+        id:          'zh-hans/collect-151',
+        catalog:     'zh-hans',
+        name:        '收集啦151',
+        englishName: 'Collect 151',
+        language:    'zh-Hans',
+        cardCount:   1,
+      }),
+    ]),
+    'v1/cards/english.json': relationCardListingFixture('english', [
+      relationCardListItemFixture(),
+      relationCardListItemFixture({ id: '199' }),
+    ]),
+    'v1/cards/japanese.json': relationCardListingFixture('japanese', [
+      relationCardListItemFixture({
+        set:      'japanese/pokemon-card-151',
+        id:       '006',
+        name:     'リザードンex',
+        language: 'ja',
+      }),
+    ]),
+    'v1/cards/zh-hans.json': relationCardListingFixture('zh-hans', [
+      relationCardListItemFixture({
+        set:      'zh-hans/collect-151',
+        id:       '006',
+        name:     '喷火龙ex',
+        language: 'zh-Hans',
+      }),
+    ]),
+    'v1/plays/charizard-ex-112f.json':     relationPlayFixture(),
+    'v1/paintings/charizard-ex-omex.json': relationPaintingFixture(),
+    ...overrides,
+  };
+}
+
 /** Recursively rewrites an object with reversed key insertion order while preserving values. */
 function reverseKeys(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(item => reverseKeys(item));
@@ -515,6 +781,31 @@ async function readTextRows() {
   return database!.select().from(CardCorpusText);
 }
 
+/** Reads all current play group rows from the isolated test database. */
+async function readPlayRows() {
+  return database!.select().from(CardCorpusPlay);
+}
+
+/** Reads all current play member rows from the isolated test database. */
+async function readPlayMemberRows() {
+  return database!.select().from(CardCorpusPlayMember);
+}
+
+/** Reads all current painting rows from the isolated test database. */
+async function readPaintingRows() {
+  return database!.select().from(CardCorpusPainting);
+}
+
+/** Reads all current painting member rows from the isolated test database. */
+async function readPaintingMemberRows() {
+  return database!.select().from(CardCorpusPaintingMember);
+}
+
+/** Reads all current counterpart rows from the isolated test database. */
+async function readCounterpartRows() {
+  return database!.select().from(CardCorpusCounterpart);
+}
+
 const metadataParams = { tables: ['metadata'] };
 
 interface TableSummary {
@@ -547,7 +838,12 @@ beforeEach(async () => {
       pokemon_data.cardcorpus_metadata,
       pokemon_data.cardcorpus_sets,
       pokemon_data.cardcorpus_cards,
-      pokemon_data.cardcorpus_texts
+      pokemon_data.cardcorpus_texts,
+      pokemon_data.cardcorpus_plays,
+      pokemon_data.cardcorpus_play_members,
+      pokemon_data.cardcorpus_paintings,
+      pokemon_data.cardcorpus_painting_members,
+      pokemon_data.cardcorpus_counterparts
   `;
 });
 
@@ -1812,6 +2108,563 @@ describe('CardCorpus metadata import task', () => {
     expect(rows.map(row => row.cardId).sort()).toEqual(['007', '025']);
     const changes = await allChanges();
     expect(changes.map(change => change.changeType).sort()).toEqual(['deleted', 'inserted', 'updated']);
+  });
+
+  test.skipIf(!testDatabase)('imports play groups and ordered members from one shared parse with open errata retained', async () => {
+    const files = relationFiles();
+    const filesRecord = files as Record<string, unknown>;
+    const { root, commit } = createRepository(files);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const run = await runImportTask({ root, params: { tables: ['plays', 'play_members'] } });
+    const tables = resultTables(run.result);
+    expect(tables.map(table => [table.table, table.label])).toEqual([
+      ['plays', '重印分组'],
+      ['play_members', '重印成员'],
+    ]);
+    expect(tables[0]).toMatchObject({
+      status:      'completed',
+      counts:      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      diagnostics: [],
+    });
+    expect(tables[1]).toMatchObject({
+      status:      'completed',
+      counts:      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      diagnostics: [],
+    });
+
+    const readPaths = [
+      'v1/plays/charizard-ex-112f.json',
+      'v1/sets/english.json',
+      'v1/cards/english.json',
+    ];
+    const expectedBytes = readPaths
+      .map(path => Buffer.byteLength(JSON.stringify(filesRecord[path], null, 2)))
+      .reduce((sum, size) => sum + size, 0);
+    expect(tables[0]!.timings.fileCount).toBe(readPaths.length);
+    expect(tables[0]!.timings.byteCount).toBe(expectedBytes);
+    expect(tables[1]!.timings.fileCount).toBe(0);
+    expect(tables[1]!.timings.byteCount).toBe(0);
+    expect(tables[1]!.timings.parseMs).toBe(0);
+    expect(tables[1]!.timings.stageMs).toBeGreaterThanOrEqual(0);
+
+    const rawPlay = relationPlayFixture();
+    const plays = await readPlayRows();
+    expect(plays).toHaveLength(1);
+    const playRow = plays[0]!;
+    expect(playRow).toMatchObject({ playId: 'charizard-ex-112f', name: 'Charizard ex' });
+    expect(playRow.data).toEqual(rawPlay);
+    expect(playRow.hash).toBe(hashJson(rawPlay));
+    const errata = playRow.data.errata as Array<{ parts?: Record<string, unknown> }>;
+    expect(errata[1]?.parts).toEqual({
+      'attack1 text': 'String value.',
+      'effect':       ['Array value.'],
+    });
+
+    const members = (await readPlayMemberRows()).sort((left, right) => left.position - right.position);
+    expect(members.map(member => ({
+      playId:   member.playId,
+      setId:    member.setId,
+      cardId:   member.cardId,
+      position: member.position,
+      basis:    member.basis,
+    }))).toEqual([
+      {
+        playId:   'charizard-ex-112f',
+        setId:    'english/scarlet-violet-151',
+        cardId:   '006',
+        position: 0,
+        basis:    'identical',
+      },
+      {
+        playId:   'charizard-ex-112f',
+        setId:    'english/scarlet-violet-151',
+        cardId:   '199',
+        position: 1,
+        basis:    'wording',
+      },
+    ]);
+
+    const imports = await allImports();
+    expect(imports.every(row => row.status === 'completed' && row.commit === commit)).toBe(true);
+    expect(await allChanges()).toHaveLength(0);
+
+    const skipped = await runImportTask({ root, params: { tables: ['plays', 'play_members'] } });
+    expect(resultTables(skipped.result).map(table => table.status)).toEqual(['skipped', 'skipped']);
+  });
+
+  test.skipIf(!testDatabase)('blocks shared play parse failures and stops after play member validation fails', async () => {
+    const { root, repo } = createRepository(relationFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({ root, params: { tables: ['plays', 'play_members'] } });
+    const baselinePlays = await readPlayRows();
+    const baselineMembers = await readPlayMemberRows();
+
+    await commitMetadata(repo, { 'v1/plays/charizard-ex-112f.json': '{broken' });
+    const brokenRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['plays', 'play_members'] },
+      taskRunId: brokenRunId,
+    })).rejects.toThrow('v1/plays/charizard-ex-112f.json');
+    expect(await readPlayRows()).toEqual(baselinePlays);
+    expect(await readPlayMemberRows()).toEqual(baselineMembers);
+    expect(await allChanges()).toHaveLength(0);
+    const brokenImports = (await allImports()).filter(row => row.taskRunId === brokenRunId);
+    expect(brokenImports.find(row => row.tableName === 'plays')).toMatchObject({
+      status: 'failed',
+    });
+    expect(brokenImports.find(row => row.tableName === 'play_members')).toMatchObject({
+      status: 'not_run',
+    });
+
+    const missingPaintingPlay = relationPlayFixture({
+      cards: [
+        relationPlayCardFixture({ painting: { $kind: 'painting', id: 'missing-painting' } }),
+        relationPlayCardFixture({ id: '199', basis: 'wording', painting: undefined }),
+      ],
+    });
+    await commitMetadata(repo, { 'v1/plays/charizard-ex-112f.json': missingPaintingPlay });
+    const missingPaintingRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['plays', 'play_members'] },
+      taskRunId: missingPaintingRunId,
+    })).rejects.toThrow('v1/paintings/missing-painting.json');
+    expect(await readPlayRows()).toEqual(baselinePlays);
+    expect(await readPlayMemberRows()).toEqual(baselineMembers);
+    expect(await allChanges()).toHaveLength(0);
+
+    const duplicateMembersPlay = relationPlayFixture({
+      name:      'Charizard ex Revised',
+      cardCount: 3,
+      cards:     [
+        relationPlayCardFixture(),
+        relationPlayCardFixture({ id: '199', basis: 'wording' }),
+        relationPlayCardFixture({ id: '006' }),
+      ],
+    });
+    await commitMetadata(repo, { 'v1/plays/charizard-ex-112f.json': duplicateMembersPlay });
+    const duplicateRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['plays', 'play_members'] },
+      taskRunId: duplicateRunId,
+    })).rejects.toThrow('主键重复');
+
+    const playsAfter = await readPlayRows();
+    expect(playsAfter).toHaveLength(1);
+    expect(playsAfter[0]?.data).toEqual(duplicateMembersPlay);
+    expect(playsAfter[0]?.hash).toBe(hashJson(duplicateMembersPlay));
+    expect(await readPlayMemberRows()).toEqual(baselineMembers);
+    const duplicateImports = (await allImports()).filter(row => row.taskRunId === duplicateRunId);
+    expect(duplicateImports.find(row => row.tableName === 'plays')).toMatchObject({
+      status:       'completed',
+      updatedCount: 1,
+    });
+    expect(duplicateImports.find(row => row.tableName === 'play_members')).toMatchObject({
+      status: 'failed',
+    });
+    const changes = await allChanges();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      tableName:  'plays',
+      changeType: 'updated',
+      sourceKey:  { playId: 'charizard-ex-112f' },
+      beforeHash: hashJson(relationPlayFixture()),
+      afterHash:  hashJson(duplicateMembersPlay),
+    });
+  });
+
+  test.skipIf(!testDatabase)('imports painting snapshots, subgroup members and directed counterparts from one parse', async () => {
+    const files = relationFiles();
+    const filesRecord = files as Record<string, unknown>;
+    const { root, commit } = createRepository(files);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const preview = await runImportTask({
+      root,
+      params: { tables: ['paintings', 'painting_members', 'counterparts'], dryRun: true },
+    });
+    const previewTables = resultTables(preview.result);
+    expect(previewTables.map(table => table.table)).toEqual(['paintings', 'painting_members', 'counterparts']);
+    expect(previewTables.map(table => table.counts)).toEqual([
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 3, updated: 0, deleted: 0, unchanged: 0 },
+    ]);
+    expect(await readPaintingRows()).toHaveLength(0);
+    expect(await readPaintingMemberRows()).toHaveLength(0);
+    expect(await readCounterpartRows()).toHaveLength(0);
+    expect(await allChanges()).toHaveLength(0);
+
+    const run = await runImportTask({ root, params: { tables: ['paintings', 'painting_members', 'counterparts'] } });
+    const tables = resultTables(run.result);
+    expect(tables.map(table => [table.table, table.label])).toEqual([
+      ['paintings', '插画'],
+      ['painting_members', '插画成员'],
+      ['counterparts', '跨语言对应'],
+    ]);
+    expect(tables[0]).toMatchObject({
+      status:      'completed',
+      counts:      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      diagnostics: [],
+    });
+    expect(tables[1]).toMatchObject({
+      status:      'completed',
+      counts:      { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+      diagnostics: [],
+    });
+    expect(tables[2]).toMatchObject({
+      status:      'completed',
+      counts:      { inserted: 3, updated: 0, deleted: 0, unchanged: 0 },
+      diagnostics: [],
+    });
+
+    const readPaths = [
+      'v1/paintings/charizard-ex-omex.json',
+      'v1/sets/english.json',
+      'v1/sets/japanese.json',
+      'v1/sets/zh-hans.json',
+      'v1/cards/english.json',
+      'v1/cards/japanese.json',
+      'v1/cards/zh-hans.json',
+    ];
+    const expectedBytes = readPaths
+      .map(path => Buffer.byteLength(JSON.stringify(filesRecord[path], null, 2)))
+      .reduce((sum, size) => sum + size, 0);
+    expect(tables[0]!.timings.fileCount).toBe(readPaths.length);
+    expect(tables[0]!.timings.byteCount).toBe(expectedBytes);
+    expect(tables[1]!.timings.fileCount).toBe(0);
+    expect(tables[1]!.timings.byteCount).toBe(0);
+    expect(tables[1]!.timings.parseMs).toBe(0);
+    expect(tables[2]!.timings.fileCount).toBe(0);
+    expect(tables[2]!.timings.byteCount).toBe(0);
+    expect(tables[2]!.timings.parseMs).toBe(0);
+
+    const rawPainting = relationPaintingFixture();
+    const paintings = await readPaintingRows();
+    expect(paintings).toHaveLength(1);
+    const paintingRow = paintings[0]!;
+    expect(paintingRow).toMatchObject({
+      paintingId:       'charizard-ex-omex',
+      firstPrintSetId:  'japanese/pokemon-card-151',
+      firstPrintCardId: '006',
+    });
+    expect(paintingRow.data).toEqual(rawPainting);
+    expect(paintingRow.hash).toBe(hashJson(rawPainting));
+
+    const members = (await readPaintingMemberRows()).sort((left, right) => (
+      left.groupIndex - right.groupIndex || left.position - right.position
+    ));
+    expect(members.map(member => ({
+      paintingId: member.paintingId,
+      setId:      member.setId,
+      cardId:     member.cardId,
+      groupIndex: member.groupIndex,
+      position:   member.position,
+    }))).toEqual([
+      {
+        paintingId: 'charizard-ex-omex',
+        setId:      'japanese/pokemon-card-151',
+        cardId:     '006',
+        groupIndex: 0,
+        position:   0,
+      },
+      {
+        paintingId: 'charizard-ex-omex',
+        setId:      'english/scarlet-violet-151',
+        cardId:     '006',
+        groupIndex: 0,
+        position:   1,
+      },
+      {
+        paintingId: 'charizard-ex-omex',
+        setId:      'zh-hans/collect-151',
+        cardId:     '006',
+        groupIndex: 0,
+        position:   2,
+      },
+      {
+        paintingId: 'charizard-ex-omex',
+        setId:      'english/scarlet-violet-151',
+        cardId:     '199',
+        groupIndex: 1,
+        position:   0,
+      },
+    ]);
+
+    const counterparts = await readCounterpartRows();
+    expect(counterparts).toHaveLength(3);
+    const englishToZhHans = counterparts.find(row => (
+      row.setId === 'english/scarlet-violet-151' && row.cardId === '006' && row.targetCatalog === 'zh-hans'
+    ));
+    expect(englishToZhHans).toMatchObject({
+      setId:         'english/scarlet-violet-151',
+      cardId:        '006',
+      targetCatalog: 'zh-hans',
+      targetSetId:   'zh-hans/collect-151',
+      targetCardId:  '006',
+      printCount:    3,
+      via:           null,
+    });
+    const japaneseToEnglish = counterparts.find(row => (
+      row.setId === 'japanese/pokemon-card-151' && row.cardId === '006' && row.targetCatalog === 'english'
+    ));
+    expect(japaneseToEnglish).toMatchObject({
+      targetSetId:  'english/scarlet-violet-151',
+      targetCardId: '006',
+      printCount:   1,
+      via:          'original',
+    });
+    expect(counterparts.some(row => row.setId === 'zh-hans/collect-151')).toBe(false);
+
+    const imports = await allImports();
+    expect(imports.filter(row => !row.dryRun).every(row => row.status === 'completed' && row.commit === commit)).toBe(true);
+    expect(await allChanges()).toHaveLength(0);
+  });
+
+  test.skipIf(!testDatabase)('updates relation fields with stats only and leaves unselected tables and versions untouched', async () => {
+    const { root, repo } = createRepository(relationFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({ root, params: { tables: ['paintings', 'painting_members', 'counterparts'] } });
+    const baselinePaintings = await readPaintingRows();
+    const baselineMembers = await readPaintingMemberRows();
+
+    const updatedPainting = relationPaintingFixture();
+    const prints = updatedPainting.prints as Record<string, Record<string, {
+      links?: { counterparts?: Record<string, { printCount: number, via?: string }> };
+    }>>;
+    const englishToZhHans = prints['english/scarlet-violet-151']!['006']!.links!.counterparts!['zh-hans']!;
+    englishToZhHans.printCount = 4;
+    englishToZhHans.via = 'reprint';
+
+    const commit2 = await commitMetadata(repo, {
+      'v1/paintings/charizard-ex-omex.json': updatedPainting,
+    });
+
+    const counterpartRun = await runImportTask({ root, params: { tables: ['counterparts'] } });
+    const counterpartTable = resultTables(counterpartRun.result)[0]!;
+    expect(counterpartTable).toMatchObject({
+      table:  'counterparts',
+      label:  '跨语言对应',
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 0, unchanged: 2 },
+    });
+    expect(await readPaintingRows()).toEqual(baselinePaintings);
+    expect(await readPaintingMemberRows()).toEqual(baselineMembers);
+    const counterpartImports = (await allImports()).filter(row => row.taskRunId === counterpartRun.taskRunId);
+    expect(counterpartImports.map(row => row.tableName)).toEqual(['counterparts']);
+    expect(counterpartImports[0]).toMatchObject({
+      commit:       commit2,
+      status:       'completed',
+      updatedCount: 1,
+    });
+    expect((await allImports()).filter(row => row.tableName === 'paintings')).toHaveLength(1);
+    expect((await allImports()).filter(row => row.tableName === 'painting_members')).toHaveLength(1);
+    const updatedCounterpart = (await readCounterpartRows()).find(row => (
+      row.setId === 'english/scarlet-violet-151' && row.cardId === '006' && row.targetCatalog === 'zh-hans'
+    ));
+    expect(updatedCounterpart).toMatchObject({
+      targetSetId:  'zh-hans/collect-151',
+      targetCardId: '006',
+      printCount:   4,
+      via:          'reprint',
+    });
+    expect(await allChanges()).toHaveLength(0);
+
+    const membersRun = await runImportTask({ root, params: { tables: ['painting_members'], force: true } });
+    expect(resultTables(membersRun.result)[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 0, updated: 0, deleted: 0, unchanged: 4 },
+    });
+    expect(await readPaintingRows()).toEqual(baselinePaintings);
+    expect(await allChanges()).toHaveLength(0);
+
+    const paintingsRun = await runImportTask({ root, params: { tables: ['paintings'], force: true } });
+    expect(resultTables(paintingsRun.result)[0]).toMatchObject({
+      status: 'completed',
+      counts: { inserted: 0, updated: 1, deleted: 0, unchanged: 0 },
+    });
+    const changes = await allChanges();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      tableName:  'paintings',
+      sourceKey:  { paintingId: 'charizard-ex-omex' },
+      changeType: 'updated',
+      beforeHash: hashJson(relationPaintingFixture()),
+      afterHash:  hashJson(updatedPainting),
+    });
+    expect((await readPaintingRows())[0]?.hash).toBe(hashJson(updatedPainting));
+  });
+
+  test.skipIf(!testDatabase)('keeps committed paintings when member validation fails and stops later counterparts', async () => {
+    const { root, repo } = createRepository(relationFiles());
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+    await runImportTask({ root, params: { tables: ['paintings', 'painting_members', 'counterparts'] } });
+    const baselinePaintings = await readPaintingRows();
+    const baselineMembers = await readPaintingMemberRows();
+    const baselineCounterparts = await readCounterpartRows();
+
+    await commitMetadata(repo, { 'v1/paintings/charizard-ex-omex.json': '{broken' });
+    const brokenRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['paintings', 'painting_members', 'counterparts'] },
+      taskRunId: brokenRunId,
+    })).rejects.toThrow('v1/paintings/charizard-ex-omex.json');
+    expect(await readPaintingRows()).toEqual(baselinePaintings);
+    expect(await readPaintingMemberRows()).toEqual(baselineMembers);
+    expect(await readCounterpartRows()).toEqual(baselineCounterparts);
+    const brokenImports = (await allImports()).filter(row => row.taskRunId === brokenRunId);
+    expect(brokenImports.find(row => row.tableName === 'paintings')).toMatchObject({ status: 'failed' });
+    expect(brokenImports.find(row => row.tableName === 'painting_members')).toMatchObject({ status: 'not_run' });
+    expect(brokenImports.find(row => row.tableName === 'counterparts')).toMatchObject({ status: 'not_run' });
+
+    const duplicatePainting = relationPaintingFixture();
+    duplicatePainting.extraPaintingField = 'changed';
+    const duplicateCards = duplicatePainting.cards as unknown as Array<Array<Record<string, unknown>>>;
+    duplicateCards[0]!.push({ $kind: 'card', set: 'english/scarlet-violet-151', id: '006' });
+    const duplicatePrints = duplicatePainting.prints as Record<string, Record<string, {
+      links?: { counterparts?: Record<string, { printCount: number }> };
+    }>>;
+    duplicatePrints['english/scarlet-violet-151']!['006']!.links!.counterparts!['zh-hans']!.printCount = 9;
+    await commitMetadata(repo, { 'v1/paintings/charizard-ex-omex.json': duplicatePainting });
+
+    const duplicateRunId = crypto.randomUUID();
+    await expect(runImportTask({
+      root,
+      params:    { tables: ['paintings', 'painting_members', 'counterparts'] },
+      taskRunId: duplicateRunId,
+    })).rejects.toThrow('主键重复');
+
+    const paintingsAfter = await readPaintingRows();
+    expect(paintingsAfter).toHaveLength(1);
+    expect(paintingsAfter[0]?.data).toEqual(duplicatePainting);
+    expect(paintingsAfter[0]?.hash).toBe(hashJson(duplicatePainting));
+    expect(await readPaintingMemberRows()).toEqual(baselineMembers);
+    expect(await readCounterpartRows()).toEqual(baselineCounterparts);
+    const duplicateImports = (await allImports()).filter(row => row.taskRunId === duplicateRunId);
+    expect(duplicateImports.find(row => row.tableName === 'paintings')).toMatchObject({
+      status:       'completed',
+      updatedCount: 1,
+    });
+    expect(duplicateImports.find(row => row.tableName === 'painting_members')).toMatchObject({
+      status: 'failed',
+    });
+    expect(duplicateImports.find(row => row.tableName === 'counterparts')).toMatchObject({
+      status: 'not_run',
+    });
+    const changes = await allChanges();
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      tableName:  'paintings',
+      changeType: 'updated',
+      sourceKey:  { paintingId: 'charizard-ex-omex' },
+      beforeHash: hashJson(relationPaintingFixture()),
+      afterHash:  hashJson(duplicatePainting),
+    });
+  });
+
+  test.skipIf(!testDatabase)('keeps relation rows with invalid references and declared count mismatches while warning', async () => {
+    const play = relationPlayFixture({
+      cardCount: 3,
+      cards:     [
+        relationPlayCardFixture({ id: '999' }),
+        relationPlayCardFixture({ id: '199', basis: 'wording' }),
+      ],
+    });
+    const painting = relationPaintingFixture({
+      printCount: 5,
+      cardCount:  3,
+      firstPrint: { $kind: 'card', set: 'japanese/pokemon-card-151', id: '999' },
+    });
+    const paintingCards = painting.cards as unknown as Array<Array<Record<string, unknown>>>;
+    paintingCards[0]![1] = { $kind: 'card', set: 'english/scarlet-violet-151', id: '999' };
+    const prints = painting.prints as Record<string, Record<string, {
+      links?: { counterparts?: Record<string, { id: string }> };
+    }>>;
+    prints['english/scarlet-violet-151']!['006']!.links!.counterparts!['zh-hans']!.id = '999';
+    const files = relationFiles({
+      'v1/plays/charizard-ex-112f.json':     play,
+      'v1/paintings/charizard-ex-omex.json': painting,
+    });
+    const { root } = createRepository(files);
+    setLocalDatabaseUrlOverride(testDatabase!);
+    setPathOverride('pokemon.data', root);
+
+    const run = await runImportTask({
+      root,
+      params: { tables: ['plays', 'play_members', 'paintings', 'painting_members', 'counterparts'] },
+    });
+    const tables = resultTables(run.result);
+    expect(tables.map(table => table.status)).toEqual(['completed', 'completed', 'completed', 'completed', 'completed']);
+    expect(tables.map(table => table.counts)).toEqual([
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+      { inserted: 3, updated: 0, deleted: 0, unchanged: 0 },
+    ]);
+
+    const playsDiagnostics = tables[0]!.diagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(playsDiagnostics.total).toBe(1);
+    expect(playsDiagnostics.samples[0]).toMatchObject({
+      file:     'v1/plays/charizard-ex-112f.json',
+      recordId: 'cardCount',
+      reason:   '声明 3 张卡牌，实际 2 张。',
+    });
+
+    const playMemberDiagnostics = tables[1]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(playMemberDiagnostics.total).toBe(1);
+    expect(playMemberDiagnostics.samples[0]).toMatchObject({
+      file:     'v1/plays/charizard-ex-112f.json',
+      recordId: 'english/scarlet-violet-151/999',
+      reason:   '引用的卡牌 999 不在系列 english/scarlet-violet-151 中。',
+    });
+
+    const paintingDiagnostics = tables[2]!.diagnostics;
+    const paintingCounts = paintingDiagnostics.find(group => group.type === 'count_mismatch')!;
+    expect(paintingCounts.total).toBe(2);
+    expect(paintingCounts.samples).toEqual(expect.arrayContaining([
+      expect.objectContaining({ file: 'v1/paintings/charizard-ex-omex.json', recordId: 'cardCount' }),
+      expect.objectContaining({ file: 'v1/paintings/charizard-ex-omex.json', recordId: 'printCount' }),
+    ]));
+    const paintingBroken = paintingDiagnostics.find(group => group.type === 'broken_reference')!;
+    expect(paintingBroken.total).toBe(1);
+    expect(paintingBroken.samples[0]).toMatchObject({
+      file:     'v1/paintings/charizard-ex-omex.json',
+      recordId: 'japanese/pokemon-card-151/999',
+      reason:   '引用的卡牌 999 不在系列 japanese/pokemon-card-151 中。',
+    });
+
+    const memberBroken = tables[3]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(memberBroken.total).toBe(1);
+    expect(memberBroken.samples[0]).toMatchObject({
+      file:     'v1/paintings/charizard-ex-omex.json',
+      recordId: 'english/scarlet-violet-151/999',
+      reason:   '引用的卡牌 999 不在系列 english/scarlet-violet-151 中。',
+    });
+
+    const counterpartBroken = tables[4]!.diagnostics.find(group => group.type === 'broken_reference')!;
+    expect(counterpartBroken.total).toBe(1);
+    expect(counterpartBroken.samples[0]).toMatchObject({
+      file:     'v1/paintings/charizard-ex-omex.json',
+      recordId: 'english/scarlet-violet-151/006',
+      reason:   '引用的卡牌 999 不在系列 zh-hans/collect-151 中。',
+    });
+
+    const counterpartRows = await readCounterpartRows();
+    expect(counterpartRows.some(row => (
+      row.setId === 'english/scarlet-violet-151' && row.cardId === '006' && row.targetCardId === '999'
+    ))).toBe(true);
+    expect((await readPaintingMemberRows()).some(row => row.cardId === '999')).toBe(true);
+    expect((await readPaintingRows())[0]?.firstPrintCardId).toBe('999');
   });
 
   test('diagnostics retain totals while capping samples at 20', () => {

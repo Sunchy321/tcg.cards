@@ -79,7 +79,8 @@ export interface CardCorpusTableDefinition {
   /** Natural-key names used in change records when they differ from SQL column names. */
   sourceKeyNames?: readonly string[];
   columns:         readonly string[];
-  hashColumn:      string;
+  /** Raw-object SHA-256 column; expanded relation tables omit it and compare structured fields directly. */
+  hashColumn?:     string;
   stagingTable:    string;
   createStaging(connection: ImportConnection): Promise<void>;
   stage?(context: TableStageContext): Promise<StageOutcome>;

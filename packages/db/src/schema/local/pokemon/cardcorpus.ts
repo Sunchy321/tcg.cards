@@ -98,6 +98,67 @@ export const CardCorpusText = dataSchema.table('cardcorpus_texts', {
   check('cardcorpus_texts_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
 ]);
 
+/** Current play group snapshots keyed by the source play identifier. */
+export const CardCorpusPlay = dataSchema.table('cardcorpus_plays', {
+  playId: text('play_id').primaryKey(),
+  name:   text('name').notNull(),
+  data:   jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:   text('hash').notNull(),
+}, table => [
+  check('cardcorpus_plays_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Ordered card membership of one play group, compared by structured fields only. */
+export const CardCorpusPlayMember = dataSchema.table('cardcorpus_play_members', {
+  playId:   text('play_id').notNull(),
+  setId:    text('set_id').notNull(),
+  cardId:   text('card_id').notNull(),
+  position: integer('position').notNull(),
+  basis:    text('basis'),
+}, table => [
+  primaryKey({ columns: [table.playId, table.setId, table.cardId] }),
+  check('cardcorpus_play_members_position_nonnegative_chk', sql`${table.position} >= 0`),
+]);
+
+/** Current painting snapshots keyed by the source painting identifier. */
+export const CardCorpusPainting = dataSchema.table('cardcorpus_paintings', {
+  paintingId:       text('painting_id').primaryKey(),
+  firstPrintSetId:  text('first_print_set_id').notNull(),
+  firstPrintCardId: text('first_print_card_id').notNull(),
+  data:             jsonb('data').$type<Record<string, unknown>>().notNull(),
+  hash:             text('hash').notNull(),
+}, table => [
+  check('cardcorpus_paintings_hash_format_chk', sql`${table.hash} ~ '^[0-9a-f]{64}$'`),
+]);
+
+/** Card groups printed with one painting, retaining snapshot-local subgroup and member order. */
+export const CardCorpusPaintingMember = dataSchema.table('cardcorpus_painting_members', {
+  paintingId: text('painting_id').notNull(),
+  setId:      text('set_id').notNull(),
+  cardId:     text('card_id').notNull(),
+  groupIndex: integer('group_index').notNull(),
+  position:   integer('position').notNull(),
+}, table => [
+  primaryKey({ columns: [table.paintingId, table.setId, table.cardId] }),
+  check('cardcorpus_painting_members_group_index_nonnegative_chk', sql`${table.groupIndex} >= 0`),
+  check('cardcorpus_painting_members_position_nonnegative_chk', sql`${table.position} >= 0`),
+]);
+
+/** Directed cross-catalog counterparts, keyed by source print and target catalog. */
+export const CardCorpusCounterpart = dataSchema.table('cardcorpus_counterparts', {
+  setId:         text('set_id').notNull(),
+  cardId:        text('card_id').notNull(),
+  targetCatalog: text('target_catalog').notNull(),
+  targetSetId:   text('target_set_id').notNull(),
+  targetCardId:  text('target_card_id').notNull(),
+  printCount:    integer('print_count').notNull(),
+  via:           text('via'),
+}, table => [
+  primaryKey({ columns: [table.setId, table.cardId, table.targetCatalog] }),
+  check('cardcorpus_counterparts_print_count_positive_chk', sql`${table.printCount} >= 1`),
+  check('cardcorpus_counterparts_via_chk', sql`${table.via} is null or ${table.via} in ('original', 'reprint')`),
+]);
+
 /** One table's execution record inside a desktop CardCorpus import task. */
 export const CardCorpusImport = dataSchema.table('cardcorpus_imports', {
   id:        uuid('id').primaryKey().defaultRandom(),
