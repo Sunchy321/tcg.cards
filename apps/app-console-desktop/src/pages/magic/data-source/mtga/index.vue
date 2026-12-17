@@ -1,11 +1,13 @@
 <template>
-  <MagicSourceImportPage
+  <SourceImportPage
     title="MTGA 注音导入"
     icon="i-lucide-languages"
     description="从 MTGA 卡库导入日文卡名的注音（振り仮名），以草稿状态写入待审校。"
     task-title="MTGA 注音导入"
     :operation="operation"
     :result-labels="resultLabels"
+    settings-to="/settings/games/magic"
+    :load-data-state="getMagicDataState"
   >
     <template #params="{ dataState }">
       <div class="space-y-4 pt-4">
@@ -18,7 +20,7 @@
         </div>
       </div>
     </template>
-  </MagicSourceImportPage>
+  </SourceImportPage>
 </template>
 
 <script setup lang="ts">

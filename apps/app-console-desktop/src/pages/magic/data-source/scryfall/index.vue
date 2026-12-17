@@ -1,11 +1,13 @@
 <template>
-  <MagicSourceImportPage
+  <SourceImportPage
     title="Scryfall 导入"
     icon="i-lucide-download"
     description="从本地 Scryfall 文件导入卡牌与裁定资料。"
     task-title="Scryfall 导入"
     :operation="operation"
     :result-labels="resultLabels"
+    settings-to="/settings/games/magic"
+    :load-data-state="getMagicDataState"
   >
     <template #params="{ disabled, dataState }">
       <div class="grid gap-4 pt-4 xl:grid-cols-2">
@@ -13,7 +15,7 @@
         <FileSelect v-model="form.rulings" label="裁定资料文件" :files="scryfallFiles(dataState, 'rulings')" :disabled="disabled" />
       </div>
     </template>
-  </MagicSourceImportPage>
+  </SourceImportPage>
 </template>
 
 <script setup lang="ts">

@@ -1,11 +1,13 @@
 <template>
-  <MagicSourceImportPage
+  <SourceImportPage
     title="Gatherer 爬取"
     icon="i-lucide-globe"
     description="按 Gatherer 卡牌编号范围获取卡牌资料。"
     task-title="Gatherer 爬取"
     :operation="operation"
     :result-labels="resultLabels"
+    settings-to="/settings/games/magic"
+    :load-data-state="getMagicDataState"
   >
     <template #params="{ disabled }">
       <div class="grid gap-4 pt-4 xl:grid-cols-4">
@@ -23,12 +25,13 @@
         </UFormField>
       </div>
     </template>
-  </MagicSourceImportPage>
+  </SourceImportPage>
 </template>
 
 <script setup lang="ts">
 import type { TaskOperation } from '~/components/task/TaskController.vue';
 import { startDesktopTask } from '~/lib/orpc';
+import { getMagicDataState } from '~/composables/useMagicData';
 
 definePageMeta({ layout: 'admin', title: 'Gatherer 爬取' });
 

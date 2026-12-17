@@ -1,11 +1,13 @@
 <template>
-  <MagicSourceImportPage
+  <SourceImportPage
     title="MTGCH 导入"
     icon="i-lucide-file-json"
     description="从本地 MTGCH 简中压缩包导入本地化数据。"
     task-title="MTGCH 导入"
     :operation="operation"
     :result-labels="resultLabels"
+    settings-to="/settings/games/magic"
+    :load-data-state="getMagicDataState"
   >
     <template #params="{ disabled, dataState }">
       <div class="space-y-4 pt-4">
@@ -21,7 +23,7 @@
         </div>
       </div>
     </template>
-  </MagicSourceImportPage>
+  </SourceImportPage>
 </template>
 
 <script setup lang="ts">
