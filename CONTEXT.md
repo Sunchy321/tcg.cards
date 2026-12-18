@@ -422,6 +422,9 @@ The public identifier of a Card across its prints. An official English name that
 ### Print (印刷版本)
 A specific language printing of a Card in a set. Alternate artwork, stamps, first-edition marks, and printed text corrections distinguish Prints even when the collector number stays the same.
 
+### piece (分体) / piece position (拼合位置)
+Each half of a LEGEND or quarter of a V-UNION is a separate Print with its own collector number and position in the assembled image. All pieces of the assembled Card share one cardId.
+
 ### finish (工艺)
 A surface treatment of a Print, such as reverse holo or Master Ball holo. Different finishes of one Print may have different images.
 
@@ -436,6 +439,12 @@ The wording on a specific Print, including any wording superseded by errata.
 
 ### counterpart (对应印刷)
 A designated Print of the same Card in a target language, viewed from a particular source Print. The correspondence can be one-way.
+
+### play group (重印组)
+A CardCorpus grouping of reprints that share a rules identity. For a Card printed in pieces, a play group can cover just one piece across reprints. A member marked `unread` belongs to the group even though its text still needs verification.
+
+### same-card subgroup (同卡子组)
+The Prints within a CardCorpus illustration that CardCorpus identifies as belonging to the same Card. One illustration may contain several such subgroups.
 
 ### Set (系列)
 A collection of Prints that share a release and collector numbering scheme across one or more languages. A separately organized release with its own numbering scheme is a distinct Set.

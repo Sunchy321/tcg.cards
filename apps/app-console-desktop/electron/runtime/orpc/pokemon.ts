@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import { cardCorpusImportHistoryTask as cardCorpusImportHistoryTaskSchema } from '@tcg-cards/model/pokemon/cardcorpus-import';
+import { pokemonProjectionHistoryTask as pokemonProjectionHistoryTaskSchema } from '@tcg-cards/model/pokemon/projection';
 
 import { resolvePath } from '../lib/game-paths';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
+import { listPokemonProjectionHistory } from '../lib/pokemon/projection/run';
+import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { readLocalDatabaseUrl } from '../runtime-config';
 import { inspectCardCorpus, readLatestImportAt } from '../lib/pokemon/cardcorpus/state';
 import { os } from './index';
 
@@ -30,8 +34,15 @@ const listImportHistory = os.output(z.array(cardCorpusImportHistoryTaskSchema)).
   listCardCorpusImportHistory()
 ));
 
+/** Lists persisted Pokémon projection task history, newest first. */
+const listProjectionHistory = os.output(z.array(pokemonProjectionHistoryTaskSchema)).handler(async () => {
+  if (!readLocalDatabaseUrl()) return [];
+  return listPokemonProjectionHistory(getLocalDb());
+});
+
 /** Desktop procedures for the Pokémon CardCorpus data source. */
 export const pokemonRouter = {
   getDataState,
   listImportHistory,
+  listProjectionHistory,
 };

@@ -1,4 +1,5 @@
 import { cardCorpusImporterVersion, cardCorpusImportTaskType } from '../runtime/lib/pokemon/cardcorpus/constants';
+import { pokemonProjectionTaskType, pokemonProjectorVersion } from '../runtime/lib/pokemon/projection/constants';
 import { registerTask } from './registry';
 
 registerTask({
@@ -9,5 +10,16 @@ registerTask({
   scope:          () => ({ type: 'pokemon_cardcorpus_import', key: 'global', snapshot: {} }),
   async load() {
     return { default: (await import('../runtime/lib/pokemon/task/cardcorpus-import/definition')).cardCorpusImportTaskDefinition };
+  },
+});
+
+registerTask({
+  taskType:       pokemonProjectionTaskType,
+  label:          '宝可梦数据投影',
+  version:        pokemonProjectorVersion,
+  supportsResume: false,
+  scope:          () => ({ type: 'pokemon_projection', key: 'global', snapshot: {} }),
+  async load() {
+    return { default: (await import('../runtime/lib/pokemon/task/projection/definition')).pokemonProjectionTaskDefinition };
   },
 });

@@ -1,0 +1,87 @@
+<template>
+  <div class="space-y-4">
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div
+        v-for="metric in metrics"
+        :key="metric.label"
+        class="rounded-lg border border-default p-3"
+      >
+        <div class="text-xs text-muted">{{ metric.label }}</div>
+        <div class="mt-1 text-xl font-semibold tabular-nums">{{ metric.value }}</div>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-default text-left text-xs text-muted">
+            <th class="px-3 py-2 font-normal">资料</th>
+            <th class="px-3 py-2 text-right font-normal">新增</th>
+            <th class="px-3 py-2 text-right font-normal">更新</th>
+            <th class="px-3 py-2 text-right font-normal">移除</th>
+            <th class="px-3 py-2 text-right font-normal">未变化</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr class="border-b border-default last:border-b-0">
+            <td class="px-3 py-2 font-medium">卡牌</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.cards.inserted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.cards.updated }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.cards.deleted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.cards.unchanged }}</td>
+          </tr>
+          <tr>
+            <td class="px-3 py-2 font-medium">语言文本</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.localizations.inserted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.localizations.updated }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.localizations.deleted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.localizations.unchanged }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div v-if="result.warnings.length > 0" class="space-y-3">
+      <div class="text-sm font-medium">数据提示</div>
+      <div
+        v-for="group in result.warnings"
+        :key="group.type"
+        class="rounded-lg border border-default p-3"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-sm font-medium">{{ warningLabel(group.type) }}</span>
+          <UBadge :label="`${group.total} 条`" color="warning" variant="soft" size="xs" />
+        </div>
+        <ul v-if="group.samples.length > 0" class="mt-2 space-y-1 text-xs text-muted">
+          <li
+            v-for="(sample, index) in group.samples"
+            :key="`${group.type}:${index}`"
+            class="flex flex-wrap gap-x-2 gap-y-0.5"
+          >
+            <span class="text-default">来源记录 {{ sample.recordId }}</span>
+            <span>·</span>
+            <span>{{ sample.message }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import type { PokemonProjectionResult } from '@tcg-cards/model/pokemon/projection';
+import { pokemonProjectionWarningLabel } from '~/utils/pokemon-projection';
+
+const props = defineProps<{
+  result: PokemonProjectionResult;
+}>();
+
+const warningLabel = pokemonProjectionWarningLabel;
+
+const metrics = computed(() => [
+  { label: '来源卡牌', value: props.result.sourceCards },
+  { label: '卡牌身份', value: props.result.identities.total },
+  { label: '新增身份', value: props.result.identities.allocated },
+  { label: '沿用身份', value: props.result.identities.retained },
+]);
+</script>

@@ -171,13 +171,22 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
       },
     );
   } else if (game === 'pokemon') {
-    items.push({
-      label:    '数据源',
-      icon:     'i-lucide-database',
-      children: [
-        { label: 'CardCorpus 导入', icon: 'i-lucide-download', to: `/${game}/data-source/cardcorpus` },
-      ],
-    });
+    items.push(
+      {
+        label:    '数据源',
+        icon:     'i-lucide-database',
+        children: [
+          { label: 'CardCorpus 导入', icon: 'i-lucide-download', to: `/${game}/data-source/cardcorpus` },
+        ],
+      },
+      {
+        label:    '数据投影',
+        icon:     'i-lucide-workflow',
+        children: [
+          { label: '卡牌数据投影', icon: 'i-lucide-box', to: `/${game}/projection` },
+        ],
+      },
+    );
   } else if (game === 'yugioh') {
     items.push(
       {

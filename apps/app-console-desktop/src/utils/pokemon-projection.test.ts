@@ -1,0 +1,22 @@
+import { describe, expect, test } from 'bun:test';
+
+import {
+  pokemonProjectionChangeSummary,
+  pokemonProjectionModeLabel,
+  pokemonProjectionStatusLabel,
+  pokemonProjectionWarningLabel,
+} from './pokemon-projection';
+
+describe('Pokémon projection page copy', () => {
+  test('maps statuses, modes and warnings to business labels', () => {
+    expect(pokemonProjectionStatusLabel('completed')).toBe('已完成');
+    expect(pokemonProjectionStatusLabel('failed')).toBe('失败');
+    expect(pokemonProjectionModeLabel(true)).toBe('仅预览');
+    expect(pokemonProjectionModeLabel(false)).toBe('正式执行');
+    expect(pokemonProjectionWarningLabel('missing_source_card')).toBe('来源卡牌缺失');
+    expect(pokemonProjectionWarningLabel('mixed_card_kind')).toBe('卡牌类型不一致');
+    expect(pokemonProjectionWarningLabel('unknown_code')).toBe('其他提示');
+    expect(pokemonProjectionChangeSummary({ inserted: 1, updated: 2, deleted: 3, unchanged: 4 }))
+      .toBe('新增 1 · 更新 2 · 移除 3 · 未变化 4');
+  });
+});
