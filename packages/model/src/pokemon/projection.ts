@@ -21,6 +21,19 @@ export const pokemonProjectionWarningGroup = z.strictObject({
   samples: z.array(pokemonProjectionWarningSample),
 });
 
+/** One bounded sample of a cross-language standard-rule conflict. */
+export const pokemonProjectionConflictSample = z.strictObject({
+  cardId:  z.string(),
+  message: z.string(),
+});
+
+/** Conflicts grouped by standard-rule field with a total and bounded samples. */
+export const pokemonProjectionConflictGroup = z.strictObject({
+  field:   z.string(),
+  total:   z.int().nonnegative(),
+  samples: z.array(pokemonProjectionConflictSample),
+});
+
 /** Result persisted by the desktop Pokémon projection task. */
 export const pokemonProjectionResult = z.strictObject({
   dryRun:               z.boolean(),
@@ -29,6 +42,7 @@ export const pokemonProjectionResult = z.strictObject({
   sourceSpecies:        z.int().nonnegative(),
   cards:                pokemonProjectionCounts,
   localizations:        pokemonProjectionCounts,
+  prints:               pokemonProjectionCounts,
   sets:                 pokemonProjectionCounts,
   setLocalizations:     pokemonProjectionCounts,
   species:              pokemonProjectionCounts,
@@ -38,6 +52,10 @@ export const pokemonProjectionResult = z.strictObject({
     total:     z.int().nonnegative(),
     allocated: z.int().nonnegative(),
     retained:  z.int().nonnegative(),
+  }),
+  conflicts: z.strictObject({
+    total:  z.int().nonnegative(),
+    groups: z.array(pokemonProjectionConflictGroup),
   }),
   warnings: z.array(pokemonProjectionWarningGroup),
 });
@@ -57,5 +75,7 @@ export const pokemonProjectionHistoryTask = z.strictObject({
 export type PokemonProjectionCounts = z.infer<typeof pokemonProjectionCounts>;
 export type PokemonProjectionWarningSample = z.infer<typeof pokemonProjectionWarningSample>;
 export type PokemonProjectionWarningGroup = z.infer<typeof pokemonProjectionWarningGroup>;
+export type PokemonProjectionConflictSample = z.infer<typeof pokemonProjectionConflictSample>;
+export type PokemonProjectionConflictGroup = z.infer<typeof pokemonProjectionConflictGroup>;
 export type PokemonProjectionResult = z.infer<typeof pokemonProjectionResult>;
 export type PokemonProjectionHistoryTask = z.infer<typeof pokemonProjectionHistoryTask>;

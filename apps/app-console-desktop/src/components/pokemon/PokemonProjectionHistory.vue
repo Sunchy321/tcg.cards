@@ -53,6 +53,8 @@
         <div v-if="task.result" class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
           <span>卡牌 {{ changeSummary(task.result.cards) }}</span>
           <span>语言文本 {{ changeSummary(task.result.localizations) }}</span>
+          <span v-if="task.result.prints">印刷版本 {{ changeSummary(task.result.prints) }}</span>
+          <span v-if="(task.result.conflicts?.total ?? 0) > 0">规则冲突 {{ task.result.conflicts.total }}</span>
           <span>系列 {{ changeSummary(task.result.sets) }}</span>
           <span>物种 {{ changeSummary(task.result.species) }}</span>
           <span>形态 {{ changeSummary(task.result.speciesForms) }}</span>

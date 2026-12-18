@@ -1,5 +1,21 @@
 import type { PokemonProjectionHistoryTask } from '@tcg-cards/model/pokemon/projection';
 
+/** Maps one standard-rule conflict field to maintainer-facing copy. */
+export function pokemonProjectionConflictLabel(field: string): string {
+  if (field === 'subtype') return '子类型';
+  if (field === 'markers') return '特殊标记';
+  if (field === 'stage') return '进化阶段';
+  if (field === 'level') return '等级';
+  if (field === 'hp') return 'HP';
+  if (field === 'types') return '属性';
+  if (field === 'abilities') return '特性';
+  if (field === 'attacks') return '招式';
+  if (field === 'weakness') return '弱点';
+  if (field === 'resistance') return '抵抗力';
+  if (field === 'retreat') return '撤退费用';
+  return '其他规则';
+}
+
 /** Maps one projection warning type to maintainer-facing copy. */
 export function pokemonProjectionWarningLabel(type: string): string {
   if (type === 'missing_source_card') return '来源卡牌缺失';

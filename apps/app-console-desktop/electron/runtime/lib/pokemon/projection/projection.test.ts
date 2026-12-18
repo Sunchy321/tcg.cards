@@ -6,6 +6,7 @@ import {
   CardIdentityAllocation,
   CardLocalization,
   CardProjectionRun,
+  CardRuleConflict,
   CardSourceMapping,
   CardCorpusCard,
   CardCorpusCounterpart,
@@ -17,6 +18,7 @@ import {
   CardCorpusSet,
   CardCorpusSpecies,
   CardCorpusText,
+  Print as PokemonPrint,
   Set as PokemonSet,
   SetLocalization as PokemonSetLocalization,
   Species as PokemonSpecies,
@@ -343,12 +345,14 @@ async function runProjectionTask(params: { dryRun: boolean }) {
 
 const cleanTables = sqlTruncate([
   'pokemon.card_localizations',
+  'pokemon.prints',
   'pokemon.cards',
   'pokemon.set_localizations',
   'pokemon.sets',
   'pokemon.species_localizations',
   'pokemon.species_forms',
   'pokemon.species',
+  'pokemon_data.card_rule_conflicts',
   'pokemon_data.card_source_mappings',
   'pokemon_data.card_identity_allocations',
   'pokemon_data.card_projection_runs',
@@ -570,6 +574,8 @@ describe('Pokémon projection task', () => {
     expect(first.error).toBeNull();
     const originalCards = await database!.select().from(Card);
     const originalLocalizations = await database!.select().from(CardLocalization);
+    const originalPrints = await database!.select().from(PokemonPrint);
+    const originalConflicts = await database!.select().from(CardRuleConflict);
     const originalMappings = await database!.select().from(CardSourceMapping);
     const originalIdentities = await database!.select().from(CardIdentityAllocation);
 
@@ -584,6 +590,8 @@ describe('Pokémon projection task', () => {
 
     expect(await database!.select().from(Card)).toEqual(originalCards);
     expect(await database!.select().from(CardLocalization)).toEqual(originalLocalizations);
+    expect(await database!.select().from(PokemonPrint)).toEqual(originalPrints);
+    expect(await database!.select().from(CardRuleConflict)).toEqual(originalConflicts);
     expect(await database!.select().from(CardSourceMapping)).toEqual(originalMappings);
     expect(await database!.select().from(CardIdentityAllocation)).toEqual(originalIdentities);
 
@@ -717,7 +725,26 @@ describe('Pokémon projection task', () => {
 
     const localizations = await database!.select().from(CardLocalization);
     expect(localizations.filter(row => row.cardId === squirtleCardId).map(row => row.locale).sort())
-      .toEqual(['en', 'ja']);
+      .toEqual(['en', 'ja', 'ko', 'th']);
+    const missingTextLocalization = localizations.find(row => row.cardId === squirtleCardId && row.locale === 'ko');
+    expect(missingTextLocalization).toMatchObject({
+      name:      '꼬부기',
+      abilities: [],
+      attacks:   [],
+      effect:    [],
+      rules:     [],
+    });
+
+    const prints = await database!.select().from(PokemonPrint);
+    expect(prints).toHaveLength(5);
+    expect(prints.find(row => row.set === 'korean/base-set')?.printedText).toMatchObject({
+      name:      '꼬부기',
+      kind:      'pokemon',
+      hp:        null,
+      types:     [],
+      attacks:   [],
+      abilities: [],
+    });
   });
 
   test.skipIf(!testDatabase)('merges LEGEND and V-UNION pieces into shared cards while retaining each source mapping', async () => {
@@ -942,6 +969,287 @@ describe('Pokémon projection task', () => {
     expect(card).toMatchObject({ cardId: 'potion', kind: 'trainer' });
     const [identity] = await database!.select().from(CardIdentityAllocation);
     expect(identity?.hashInput).toBe('[null,[],null,null,[],0,[],[],[],[],null]');
+  });
+
+  test.skipIf(!testDatabase)('projects prints, finishes, images, counterparts and Q18 conflicts without rewriting printed text', async () => {
+    const baseImage = 'a'.repeat(32);
+    const stampImage = 'b'.repeat(32);
+    const jaImage = 'c'.repeat(32);
+    const enVariants = [
+      {
+        id:      'non-holo',
+        name:    'Standard',
+        role:    'standard',
+        finish:  'non_holo',
+        picture: { front: { image: baseImage } },
+      },
+      {
+        id:                  'reverse-holo',
+        name:                'Reverse holo',
+        role:                'parallel',
+        finish:              'reverse_holo',
+        differsFromStandard: { finish: 'reverse_holo' },
+        picture:             {
+          front: {
+            image: baseImage,
+            of:    { $kind: 'variant', set: 'english/base-set', card: '025', id: 'non-holo' },
+          },
+        },
+      },
+      {
+        id:                  'stamp',
+        name:                'Event stamp',
+        role:                'special',
+        finish:              'non_holo',
+        stamp:               'event_stamp',
+        differsFromStandard: { stamp: 'event_stamp' },
+        picture:             { front: { image: stampImage } },
+      },
+    ];
+
+    await seedSource({
+      cards: [
+        sourceCard({
+          cardId:        '025',
+          name:          'Pikachu',
+          englishName:   'Pikachu',
+          date:          '2023-09-22',
+          dataOverrides: {
+            number:         { printed: '025/165', short: '025' },
+            rarity:         'Common',
+            regulationMark: 'G',
+            artists:        [{ $kind: 'artist', id: 'artist-a', name: 'Artist A' }],
+            species:        [{
+              $kind: 'species',
+              id:    25,
+              name:  'Pikachu',
+              forms: [{ id: '25', name: 'Pikachu' }],
+            }],
+            painting:       { $kind: 'painting', id: 'pikachu-painting' },
+            defaultVariant: 'non-holo',
+            variants:       enVariants,
+          },
+        }),
+        sourceCard({
+          setId:         'japanese/base-set',
+          cardId:        '006',
+          language:      'ja',
+          name:          'ピカチュウ',
+          englishName:   'Pikachu',
+          date:          '2023-09-22',
+          dataOverrides: {
+            number:         { printed: '006/165', short: '006' },
+            rarity:         'C',
+            regulationMark: 'G',
+            artists:        [{ $kind: 'artist', id: 'artist-a', name: 'Artist A' }],
+            species:        [{ $kind: 'species', id: 25, name: 'Pikachu' }],
+            painting:       { $kind: 'painting', id: 'pikachu-painting' },
+            defaultVariant: 'plain',
+            variants:       [
+              {
+                id:      'plain',
+                name:    'Standard',
+                role:    'standard',
+                finish:  'non_holo',
+                picture: { front: { image: jaImage } },
+              },
+            ],
+          },
+        }),
+      ],
+      texts: [
+        sourceText({
+          cardId:        '025',
+          name:          'Pikachu',
+          hp:            70,
+          textOverrides: {
+            types:      ['Lightning'],
+            attacks:    [{ cost: ['Lightning'], name: 'Zap', damage: '10x', text: 'English zap.' }],
+            abilities:  [{ label: 'Ability', name: 'Static', text: 'English static.' }],
+            weakness:   [{ type: 'Fighting', value: 'x2' }],
+            resistance: [],
+            retreat:    1,
+          },
+        }),
+        sourceText({
+          setId:         'japanese/base-set',
+          cardId:        '006',
+          name:          'ピカチュウ',
+          hp:            60,
+          textOverrides: {
+            types:      ['Lightning'],
+            attacks:    [{ cost: ['Lightning'], name: 'でんきショック', damage: '10×', text: 'Japanese zap.' }],
+            abilities:  [],
+            weakness:   [{ type: 'Fighting', value: '×2' }],
+            resistance: [],
+            retreat:    null,
+          },
+        }),
+      ],
+      plays: [{
+        play:    sourcePlay('pikachu-1234', 'Pikachu'),
+        members: [
+          { setId: 'english/base-set', cardId: '025' },
+          { setId: 'japanese/base-set', cardId: '006' },
+        ],
+      }],
+      counterparts: [{
+        setId:         'english/base-set',
+        cardId:        '025',
+        targetCatalog: 'japanese',
+        targetSetId:   'japanese/base-set',
+        targetCardId:  '006',
+      }],
+    });
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result).toMatchObject({
+      dryRun:        true,
+      cards:         { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      localizations: { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      prints:        { inserted: 3, updated: 0, deleted: 0, unchanged: 0 },
+      conflicts:     {
+        total:  1,
+        groups: [{
+          field: 'hp',
+          total: 1,
+        }],
+      },
+    });
+    expect(await database!.select().from(PokemonPrint)).toHaveLength(0);
+    expect(await database!.select().from(CardRuleConflict)).toHaveLength(0);
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    expect(run.result?.prints).toEqual({ inserted: 3, updated: 0, deleted: 0, unchanged: 0 });
+    expect(run.result?.conflicts.total).toBe(1);
+    expect(run.result?.conflicts.groups[0]).toMatchObject({
+      field:   'hp',
+      total:   1,
+      samples: [expect.objectContaining({
+        message: expect.stringContaining('日文'),
+      })],
+    });
+
+    const [card] = await database!.select().from(Card);
+    expect(card).toMatchObject({
+      hp:        60,
+      retreat:   1,
+      types:     ['Lightning'],
+      attacks:   [{ label: null, cost: ['Lightning'], damage: '10×' }],
+      abilities: [{ label: 'Ability' }],
+      weakness:  [{ type: 'Fighting', value: '×2' }],
+    });
+
+    const localizations = await database!.select().from(CardLocalization);
+    expect(localizations.find(row => row.locale === 'ja')).toMatchObject({
+      cardId:  card!.cardId,
+      name:    'ピカチュウ',
+      attacks: [{ name: 'でんきショック', text: 'Japanese zap.' }],
+    });
+    expect(localizations.find(row => row.locale === 'en')).toMatchObject({
+      cardId:  card!.cardId,
+      name:    'Pikachu',
+      attacks: [{ name: 'Zap', text: 'English zap.' }],
+    });
+
+    const prints = await database!.select().from(PokemonPrint);
+    expect(prints).toHaveLength(3);
+    const enPrint = prints.find(row => row.set === 'english/base-set' && row.number === '025/165')!;
+    const stampPrint = prints.find(row => row.set === 'english/base-set' && row.number === '025/165†')!;
+    const jaPrint = prints.find(row => row.set === 'japanese/base-set')!;
+    expect(enPrint).toMatchObject({
+      cardId:         card!.cardId,
+      lang:           'en',
+      releaseDate:    '2023-09-22',
+      rarity:         'Common',
+      regulationMark: 'G',
+      stamp:          null,
+      artists:        ['Artist A'],
+      illustrationId: 'pikachu-painting',
+      species:        [{ id: 25, forms: ['25'] }],
+      finishes:       ['non_holo', 'reverse_holo'],
+      image:          baseImage,
+      finishImages:   {},
+      counterparts:   [{ set: 'japanese/base-set', number: '006/165', lang: 'ja' }],
+    });
+    expect(enPrint.printedText).toMatchObject({
+      name:    'Pikachu',
+      hp:      70,
+      attacks: [{ cost: ['Lightning'], name: 'Zap', damage: '10x', text: 'English zap.' }],
+    });
+    expect(stampPrint).toMatchObject({
+      stamp:        'event_stamp',
+      finishes:     ['non_holo'],
+      image:        stampImage,
+      finishImages: {},
+      counterparts: [{ set: 'japanese/base-set', number: '006/165', lang: 'ja' }],
+    });
+    expect(jaPrint).toMatchObject({
+      cardId:       card!.cardId,
+      lang:         'ja',
+      image:        jaImage,
+      counterparts: [],
+    });
+    expect(jaPrint.printedText).toMatchObject({
+      name:    'ピカチュウ',
+      hp:      60,
+      attacks: [{ cost: ['Lightning'], name: 'でんきショック', damage: '10×', text: 'Japanese zap.' }],
+    });
+
+    const [conflict] = await database!.select().from(CardRuleConflict);
+    expect(conflict).toMatchObject({
+      cardId:       card!.cardId,
+      field:        'hp',
+      chosenValue:  60,
+      chosenSource: {
+        setId:    'japanese/base-set',
+        cardId:   '006',
+        language: 'ja',
+      },
+      conflictingValues: [{
+        source: {
+          setId:    'english/base-set',
+          cardId:   '025',
+          language: 'en',
+        },
+        value: 70,
+      }],
+      deletedAt: null,
+    });
+
+    const printUpdatedAts = prints.map(row => [row.number, row.updatedAt] as const);
+    const conflictUpdatedAt = conflict!.updatedAt;
+    const rerun = await runProjectionTask({ dryRun: false });
+    expect(rerun.error).toBeNull();
+    expect(rerun.result?.prints).toEqual({ inserted: 0, updated: 0, deleted: 0, unchanged: 3 });
+    expect(rerun.result?.conflicts.total).toBe(1);
+    expect((await database!.select().from(PokemonPrint)).map(row => [row.number, row.updatedAt] as const))
+      .toEqual(printUpdatedAts);
+    expect((await database!.select().from(CardRuleConflict))[0]!.updatedAt).toEqual(conflictUpdatedAt);
+
+    await database!.update(CardCorpusText)
+      .set({
+        data: sourceText({
+          cardId:        '025',
+          name:          'Pikachu',
+          hp:            60,
+          textOverrides: {
+            types:      ['Lightning'],
+            attacks:    [{ cost: ['Lightning'], name: 'Zap', damage: '10x', text: 'English zap.' }],
+            abilities:  [{ label: 'Ability', name: 'Static', text: 'English static.' }],
+            weakness:   [{ type: 'Fighting', value: 'x2' }],
+            resistance: [],
+            retreat:    1,
+          },
+        }).data,
+      })
+      .where(eq(CardCorpusText.cardId, '025'));
+    const resolved = await runProjectionTask({ dryRun: false });
+    expect(resolved.error).toBeNull();
+    expect(resolved.result?.conflicts.total).toBe(0);
+    expect((await database!.select().from(CardRuleConflict))[0]!.deletedAt).not.toBeNull();
   });
 
   test.skipIf(!testDatabase)('projects sets by source id and species, forms and localized names', async () => {

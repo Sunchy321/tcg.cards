@@ -7,7 +7,7 @@ export const pokemonProjectionTaskDefinition: TaskDefinition = {
   stages(params) {
     return [{
       key:          'project',
-      label:        '生成卡牌、系列与物种资料',
+      label:        '生成卡牌、印刷、系列与物种资料',
       total:        3,
       progressMode: 'bounded',
       resumeMode:   'none',

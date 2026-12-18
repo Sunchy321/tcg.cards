@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import {
   pokemonProjectionChangeSummary,
+  pokemonProjectionConflictLabel,
   pokemonProjectionModeLabel,
   pokemonProjectionStatusLabel,
   pokemonProjectionWarningLabel,
@@ -26,6 +27,10 @@ describe('Pokémon projection page copy', () => {
     expect(pokemonProjectionWarningLabel('missing_species_form')).toBe('物种形态资料缺失');
     expect(pokemonProjectionWarningLabel('duplicate_species_form')).toBe('物种形态重复');
     expect(pokemonProjectionWarningLabel('unknown_code')).toBe('其他提示');
+    expect(pokemonProjectionConflictLabel('hp')).toBe('HP');
+    expect(pokemonProjectionConflictLabel('attacks')).toBe('招式');
+    expect(pokemonProjectionConflictLabel('retreat')).toBe('撤退费用');
+    expect(pokemonProjectionConflictLabel('unknown_field')).toBe('其他规则');
     expect(pokemonProjectionChangeSummary({ inserted: 1, updated: 2, deleted: 3, unchanged: 4 }))
       .toBe('新增 1 · 更新 2 · 移除 3 · 未变化 4');
   });

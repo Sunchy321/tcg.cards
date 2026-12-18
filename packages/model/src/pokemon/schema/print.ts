@@ -38,6 +38,12 @@ export const print = printReference.extend({
   regulationMark: z.string().nullable(),
   stamp:          z.string().nullable(),
   edition:        z.string().nullable(),
+  editionMark:    z.string().nullable().optional(),
+  material:       z.string().nullable().optional(),
+  errorState:     z.string().nullable().optional(),
+  serialCode:     z.string().nullable().optional(),
+  printRun:       z.string().nullable().optional(),
+  eReaderStrip:   z.string().nullable().optional(),
   artists:        z.string().array(),
   illustrationId: z.string().nullable(),
 

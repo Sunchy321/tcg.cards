@@ -82,3 +82,28 @@ export const CardIdentityAllocation = dataSchema.table('card_identity_allocation
   check('card_identity_allocations_card_id_nonempty_chk', sql`length(${table.cardId}) > 0`),
   check('card_identity_allocations_slug_nonempty_chk', sql`length(${table.slug}) > 0`),
 ]);
+
+/** One persisted cross-language standard-rule conflict awaiting review. */
+export const CardRuleConflict = dataSchema.table('card_rule_conflicts', {
+  cardId: text('card_id').notNull(),
+  field:  text('field').notNull(),
+
+  chosenValue:       jsonb('chosen_value').$type<unknown>(),
+  chosenSource:      jsonb('chosen_source').$type<{ setId: string, cardId: string, language: string }>().notNull(),
+  conflictingValues: jsonb('conflicting_values')
+    .$type<Array<{ source: { setId: string, cardId: string, language: string }, value: unknown }>>()
+    .notNull(),
+
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+  deletedAt: timestamp('deleted_at', { withTimezone: true }),
+}, table => [
+  primaryKey({ columns: [table.cardId, table.field] }),
+  index('card_rule_conflicts_field_idx').on(table.field),
+  index('card_rule_conflicts_deleted_at_idx').on(table.deletedAt),
+  check('card_rule_conflicts_card_id_nonempty_chk', sql`length(${table.cardId}) > 0`),
+  check('card_rule_conflicts_field_nonempty_chk', sql`length(${table.field}) > 0`),
+]);

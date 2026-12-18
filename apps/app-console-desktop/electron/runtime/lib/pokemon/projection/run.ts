@@ -5,6 +5,7 @@ import {
   CardLocalization,
   CardIdentityAllocation,
   CardProjectionRun,
+  CardRuleConflict,
   CardSourceMapping,
   CardCorpusCard,
   CardCorpusCounterpart,
@@ -16,6 +17,7 @@ import {
   CardCorpusSet,
   CardCorpusSpecies,
   CardCorpusText,
+  Print as PokemonPrint,
   Set as PokemonSet,
   SetLocalization as PokemonSetLocalization,
   Species as PokemonSpecies,
@@ -34,6 +36,8 @@ import {
   computeProjection,
   type DesiredCard,
   type DesiredCardLocalization,
+  type DesiredPrint,
+  type DesiredRuleConflict,
   type DesiredSet,
   type DesiredSetLocalization,
   type DesiredSpecies,
@@ -203,41 +207,49 @@ async function loadProjectionState(executor: DbExecutor): Promise<{
 async function loadDomainRows(executor: DbExecutor): Promise<{
   cards:                Array<typeof Card.$inferSelect>;
   localizations:        Array<typeof CardLocalization.$inferSelect>;
+  prints:               Array<typeof PokemonPrint.$inferSelect>;
   mappings:             Array<typeof CardSourceMapping.$inferSelect>;
   sets:                 Array<typeof PokemonSet.$inferSelect>;
   setLocalizations:     Array<typeof PokemonSetLocalization.$inferSelect>;
   species:              Array<typeof PokemonSpecies.$inferSelect>;
   speciesForms:         Array<typeof PokemonSpeciesForm.$inferSelect>;
   speciesLocalizations: Array<typeof PokemonSpeciesLocalization.$inferSelect>;
+  ruleConflicts:        Array<typeof CardRuleConflict.$inferSelect>;
 }> {
   const [
     cards,
     localizations,
+    prints,
     mappings,
     sets,
     setLocalizations,
     species,
     speciesForms,
     speciesLocalizations,
+    ruleConflicts,
   ] = await Promise.all([
     executor.select().from(Card),
     executor.select().from(CardLocalization),
+    executor.select().from(PokemonPrint),
     executor.select().from(CardSourceMapping),
     executor.select().from(PokemonSet),
     executor.select().from(PokemonSetLocalization),
     executor.select().from(PokemonSpecies),
     executor.select().from(PokemonSpeciesForm),
     executor.select().from(PokemonSpeciesLocalization),
+    executor.select().from(CardRuleConflict),
   ]);
   return {
     cards,
     localizations,
+    prints,
     mappings,
     sets,
     setLocalizations,
     species,
     speciesForms,
     speciesLocalizations,
+    ruleConflicts,
   };
 }
 
@@ -279,6 +291,51 @@ function existingLocalizationContent(row: typeof CardLocalization.$inferSelect):
 /** Localization primary key string used by in-memory diff maps. */
 function localizationKey(cardId: string, locale: string): string {
   return `${cardId}\u0000${locale}`;
+}
+
+/** Extracts the comparable content fields of an existing Print row. */
+function existingPrintContent(row: typeof PokemonPrint.$inferSelect): DesiredPrint {
+  return {
+    cardId:         row.cardId,
+    set:            row.set,
+    number:         row.number,
+    lang:           row.lang as DesiredPrint['lang'],
+    releaseDate:    row.releaseDate,
+    rarity:         row.rarity,
+    regulationMark: row.regulationMark,
+    stamp:          row.stamp,
+    edition:        row.edition,
+    editionMark:    row.editionMark,
+    material:       row.material,
+    errorState:     row.errorState,
+    serialCode:     row.serialCode,
+    printRun:       row.printRun,
+    eReaderStrip:   row.eReaderStrip,
+    artists:        row.artists,
+    illustrationId: row.illustrationId,
+    species:        row.species,
+    printedText:    row.printedText,
+    counterparts:   row.counterparts,
+    finishes:       row.finishes,
+    image:          row.image,
+    finishImages:   row.finishImages,
+  };
+}
+
+/** Print primary key string used by in-memory diff maps. */
+function printKey(cardId: string, set: string, number: string, lang: string): string {
+  return [cardId, set, number, lang].join('\u0000');
+}
+
+/** Extracts the comparable content fields of an existing rule-conflict row. */
+function existingRuleConflictContent(row: typeof CardRuleConflict.$inferSelect): DesiredRuleConflict {
+  return {
+    cardId:            row.cardId,
+    field:             row.field,
+    chosenValue:       row.chosenValue ?? null,
+    chosenSource:      row.chosenSource,
+    conflictingValues: row.conflictingValues,
+  };
 }
 
 /** Extracts the comparable content fields of an existing Set row. */
@@ -348,8 +405,17 @@ interface ProjectionDiff {
   localizationsToInsert: DesiredCardLocalization[];
   localizationsToUpdate: DesiredCardLocalization[];
   localizationsToDelete: Array<{ cardId: string, locale: DesiredCardLocalization['locale'] }>;
-  mappingsToInsert:      Array<typeof CardSourceMapping.$inferInsert>;
-  mappingsToUpdate:      Array<{ sourceSetId: string, sourceCardId: string, cardId: string, active: boolean }>;
+
+  printCounts:       PokemonProjectionCounts;
+  printsToInsert:    DesiredPrint[];
+  printsToUpdate:    DesiredPrint[];
+  printKeysToDelete: Array<{ cardId: string, set: string, number: string, lang: DesiredPrint['lang'] }>;
+
+  mappingsToInsert:         Array<typeof CardSourceMapping.$inferInsert>;
+  mappingsToUpdate:         Array<{ sourceSetId: string, sourceCardId: string, cardId: string, active: boolean }>;
+  ruleConflictsToInsert:    DesiredRuleConflict[];
+  ruleConflictsToUpdate:    DesiredRuleConflict[];
+  ruleConflictKeysToDelete: Array<{ cardId: string, field: string }>;
 
   setCounts:                PokemonProjectionCounts;
   setLocalizationCounts:    PokemonProjectionCounts;
@@ -380,12 +446,14 @@ function buildDiff(
   current: {
     cards:                Array<typeof Card.$inferSelect>;
     localizations:        Array<typeof CardLocalization.$inferSelect>;
+    prints:               Array<typeof PokemonPrint.$inferSelect>;
     mappings:             Array<typeof CardSourceMapping.$inferSelect>;
     sets:                 Array<typeof PokemonSet.$inferSelect>;
     setLocalizations:     Array<typeof PokemonSetLocalization.$inferSelect>;
     species:              Array<typeof PokemonSpecies.$inferSelect>;
     speciesForms:         Array<typeof PokemonSpeciesForm.$inferSelect>;
     speciesLocalizations: Array<typeof PokemonSpeciesLocalization.$inferSelect>;
+    ruleConflicts:        Array<typeof CardRuleConflict.$inferSelect>;
   },
 ): ProjectionDiff {
   const cardCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
@@ -445,6 +513,42 @@ function buildDiff(
     }
   }
 
+  const printCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
+  const printsToInsert: DesiredPrint[] = [];
+  const printsToUpdate: DesiredPrint[] = [];
+  const printKeysToDelete: ProjectionDiff['printKeysToDelete'] = [];
+  const existingPrints = new Map(
+    current.prints.map(row => [printKey(row.cardId, row.set, row.number, row.lang), row]),
+  );
+  const desiredPrintKeys = new Set<string>();
+  for (const print of computed.prints) {
+    const key = printKey(print.cardId, print.set, print.number, print.lang);
+    desiredPrintKeys.add(key);
+    const existing = existingPrints.get(key);
+    if (!existing) {
+      printsToInsert.push(print);
+      printCounts.inserted++;
+    } else if (existing.deletedAt != null
+      || canonicalJson(existingPrintContent(existing)) !== canonicalJson(print)) {
+      printsToUpdate.push(print);
+      printCounts.updated++;
+    } else {
+      printCounts.unchanged++;
+    }
+  }
+  for (const existing of current.prints) {
+    if (desiredPrintKeys.has(printKey(existing.cardId, existing.set, existing.number, existing.lang))) continue;
+    if (existing.deletedAt == null) {
+      printKeysToDelete.push({
+        cardId: existing.cardId,
+        set:    existing.set,
+        number: existing.number,
+        lang:   existing.lang as DesiredPrint['lang'],
+      });
+      printCounts.deleted++;
+    }
+  }
+
   const mappingsToInsert: ProjectionDiff['mappingsToInsert'] = [];
   const mappingsToUpdate: ProjectionDiff['mappingsToUpdate'] = [];
   const existingMappings = new Map(
@@ -471,6 +575,31 @@ function buildDiff(
         cardId:       existing.cardId,
         active:       false,
       });
+    }
+  }
+
+  const ruleConflictsToInsert: DesiredRuleConflict[] = [];
+  const ruleConflictsToUpdate: DesiredRuleConflict[] = [];
+  const ruleConflictKeysToDelete: ProjectionDiff['ruleConflictKeysToDelete'] = [];
+  const existingRuleConflicts = new Map(
+    current.ruleConflicts.map(row => [`${row.cardId}\u0000${row.field}`, row]),
+  );
+  const desiredRuleConflictKeys = new Set<string>();
+  for (const conflict of computed.ruleConflicts) {
+    const key = `${conflict.cardId}\u0000${conflict.field}`;
+    desiredRuleConflictKeys.add(key);
+    const existing = existingRuleConflicts.get(key);
+    if (!existing) {
+      ruleConflictsToInsert.push(conflict);
+    } else if (existing.deletedAt != null
+      || canonicalJson(existingRuleConflictContent(existing)) !== canonicalJson(conflict)) {
+      ruleConflictsToUpdate.push(conflict);
+    }
+  }
+  for (const existing of current.ruleConflicts) {
+    if (desiredRuleConflictKeys.has(`${existing.cardId}\u0000${existing.field}`)) continue;
+    if (existing.deletedAt == null) {
+      ruleConflictKeysToDelete.push({ cardId: existing.cardId, field: existing.field });
     }
   }
 
@@ -632,8 +761,15 @@ function buildDiff(
     localizationsToInsert,
     localizationsToUpdate,
     localizationsToDelete,
+    printCounts,
+    printsToInsert,
+    printsToUpdate,
+    printKeysToDelete,
     mappingsToInsert,
     mappingsToUpdate,
+    ruleConflictsToInsert,
+    ruleConflictsToUpdate,
+    ruleConflictKeysToDelete,
     setCounts,
     setLocalizationCounts,
     setsToInsert,
@@ -712,6 +848,31 @@ async function applyDiff(
       ));
   }
 
+  for (const batch of batches(diff.printsToInsert)) {
+    await executor.insert(PokemonPrint).values(batch);
+  }
+  for (const print of diff.printsToUpdate) {
+    const { cardId, set, number, lang, ...values } = print;
+    await executor.update(PokemonPrint)
+      .set({ ...values, updatedAt: now, deletedAt: null })
+      .where(and(
+        eq(PokemonPrint.cardId, cardId),
+        eq(PokemonPrint.set, set),
+        eq(PokemonPrint.number, number),
+        eq(PokemonPrint.lang, lang),
+      ));
+  }
+  for (const key of diff.printKeysToDelete) {
+    await executor.update(PokemonPrint)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(
+        eq(PokemonPrint.cardId, key.cardId),
+        eq(PokemonPrint.set, key.set),
+        eq(PokemonPrint.number, key.number),
+        eq(PokemonPrint.lang, key.lang),
+      ));
+  }
+
   for (const batch of batches(diff.mappingsToInsert)) {
     await executor.insert(CardSourceMapping).values(batch);
   }
@@ -722,6 +883,21 @@ async function applyDiff(
         eq(CardSourceMapping.sourceSetId, mapping.sourceSetId),
         eq(CardSourceMapping.sourceCardId, mapping.sourceCardId),
       ));
+  }
+
+  for (const batch of batches(diff.ruleConflictsToInsert)) {
+    await executor.insert(CardRuleConflict).values(batch);
+  }
+  for (const conflict of diff.ruleConflictsToUpdate) {
+    const { cardId, field, ...values } = conflict;
+    await executor.update(CardRuleConflict)
+      .set({ ...values, updatedAt: now, deletedAt: null })
+      .where(and(eq(CardRuleConflict.cardId, cardId), eq(CardRuleConflict.field, field)));
+  }
+  for (const key of diff.ruleConflictKeysToDelete) {
+    await executor.update(CardRuleConflict)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(CardRuleConflict.cardId, key.cardId), eq(CardRuleConflict.field, key.field)));
   }
 
   for (const batch of batches(computed.newIdentities)) {
@@ -840,13 +1016,18 @@ function buildResult(computed: ProjectionComputation, diff: ProjectionDiff, dryR
     sourceSpecies:        computed.sourceSpecies,
     cards:                diff.cardCounts,
     localizations:        diff.localizationCounts,
+    prints:               diff.printCounts,
     sets:                 diff.setCounts,
     setLocalizations:     diff.setLocalizationCounts,
     species:              diff.speciesCounts,
     speciesForms:         diff.speciesFormCounts,
     speciesLocalizations: diff.speciesLocalizationCounts,
     identities:           computed.identities,
-    warnings:             computed.warnings,
+    conflicts:            {
+      total:  computed.ruleConflicts.length,
+      groups: computed.conflictGroups,
+    },
+    warnings: computed.warnings,
   };
 }
 

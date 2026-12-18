@@ -1,8 +1,10 @@
 import type { Ability, Attack, Card, CardLocalization, CardKind, Modifier, MoveLocalization, RuleText } from '@tcg-cards/model/pokemon/schema/card';
 import type { MainLocale } from '@tcg-cards/model/pokemon/schema/basic';
+import type { Print, PrintedText, PrintReference, PrintSpecies } from '@tcg-cards/model/pokemon/schema/print';
 import type { Set as PokemonSetModel } from '@tcg-cards/model/pokemon/schema/set';
 import type { Species as PokemonSpeciesModel } from '@tcg-cards/model/pokemon/schema/species';
 
+import { canonicalJson } from '../cardcorpus/canonical';
 import {
   allocateNewCardIds,
   buildPokemonHashInput,
@@ -134,6 +136,30 @@ export interface DesiredCardLocalization extends Omit<CardLocalization, 'locale'
   locale: MainLocale;
 }
 
+/** One desired active print row produced by the projection. */
+export interface DesiredPrint extends Omit<Print, 'lang'> {
+  lang: MainLocale;
+}
+
+/** One persisted cross-language rule conflict awaiting review. */
+export interface DesiredRuleConflict {
+  cardId:            string;
+  field:             string;
+  chosenValue:       unknown;
+  chosenSource:      ProjectionSourceKey & { language: string };
+  conflictingValues: Array<{
+    source: ProjectionSourceKey & { language: string };
+    value:  unknown;
+  }>;
+}
+
+/** Conflict samples grouped by standard-rule field for the task report. */
+export interface ProjectionConflictGroup {
+  field:   string;
+  total:   number;
+  samples: Array<{ cardId: string, message: string }>;
+}
+
 /** One desired active set row produced by the projection. */
 export interface DesiredSet {
   setId:       string;
@@ -204,6 +230,7 @@ export interface ProjectionComputation {
   sourceSpecies:        number;
   cards:                DesiredCard[];
   localizations:        DesiredCardLocalization[];
+  prints:               DesiredPrint[];
   sets:                 DesiredSet[];
   setLocalizations:     DesiredSetLocalization[];
   species:              DesiredSpecies[];
@@ -211,6 +238,8 @@ export interface ProjectionComputation {
   speciesLocalizations: DesiredSpeciesLocalization[];
   mappings:             DesiredMapping[];
   newIdentities:        NewIdentityAllocation[];
+  ruleConflicts:        DesiredRuleConflict[];
+  conflictGroups:       ProjectionConflictGroup[];
   identities: {
     total:     number;
     allocated: number;
@@ -241,6 +270,65 @@ class WarningCollector {
     return [...this.groups.entries()]
       .sort(([left], [right]) => compareCodePoints(left, right))
       .map(([type, group]) => ({ type, total: group.total, samples: group.samples }));
+  }
+}
+
+/** Bounded collector for cross-language standard-rule conflicts and their report samples. */
+class ConflictCollector {
+  private readonly entries: DesiredRuleConflict[] = [];
+  private readonly groups = new Map<string, { total: number, samples: Array<{ cardId: string, message: string }> }>();
+
+  add(conflict: DesiredRuleConflict, message: string): void {
+    this.entries.push(conflict);
+    let group = this.groups.get(conflict.field);
+    if (!group) {
+      group = { total: 0, samples: [] };
+      this.groups.set(conflict.field, group);
+    }
+    group.total++;
+    if (group.samples.length < warningSampleLimit) {
+      group.samples.push({ cardId: conflict.cardId, message });
+    }
+  }
+
+  list(): DesiredRuleConflict[] {
+    return [...this.entries].sort((left, right) => (
+      compareCodePoints(left.cardId, right.cardId) || compareCodePoints(left.field, right.field)
+    ));
+  }
+
+  groupsList(): ProjectionConflictGroup[] {
+    const order = new Map(standardFieldOrder.map((field, index) => [field, index]));
+    return [...this.groups.entries()]
+      .sort(([left], [right]) => (
+        (order.get(left as StandardField) ?? Number.MAX_SAFE_INTEGER)
+        - (order.get(right as StandardField) ?? Number.MAX_SAFE_INTEGER)
+        || compareCodePoints(left, right)
+      ))
+      .map(([field, group]) => ({ field, total: group.total, samples: group.samples }));
+  }
+}
+
+/** Maps a source CardCorpus language code to a maintainer-facing language name. */
+function languageLabel(language: string): string {
+  switch (language) {
+  case 'ja': return '日文';
+  case 'en': return '英文';
+  case 'zh-Hans': return '简体中文';
+  case 'zh-Hant': return '繁体中文';
+  case 'ko': return '韩文';
+  case 'th': return '泰文';
+  case 'id': return '印尼文';
+  case 'fr': return '法文';
+  case 'de': return '德文';
+  case 'it': return '意大利文';
+  case 'es': return '西班牙文';
+  case 'es-419': return '拉丁美洲西班牙文';
+  case 'pt': return '葡萄牙文';
+  case 'nl': return '荷兰文';
+  case 'ru': return '俄文';
+  case 'pl': return '波兰文';
+  default: return language;
   }
 }
 
@@ -715,51 +803,687 @@ function projectRules(value: unknown): RuleText[] {
   });
 }
 
-/** Builds one desired Card row from the representative text body. */
+/** Raw standard-rule fields extracted from one source text body. */
+interface StandardRuleFields {
+  subtype:    string | null;
+  markers:    string[];
+  stage:      string | null;
+  level:      number | null;
+  hp:         number | null;
+  types:      string[];
+  abilities:  Ability[];
+  attacks:    Attack[];
+  weakness:   Modifier[];
+  resistance: Modifier[];
+  retreat:    number | null;
+}
+
+/** Ordered standard-rule fields that participate in Q18 cross-language merging. */
+const standardFieldOrder = [
+  'subtype',
+  'markers',
+  'stage',
+  'level',
+  'hp',
+  'types',
+  'abilities',
+  'attacks',
+  'weakness',
+  'resistance',
+  'retreat',
+] as const;
+
+type StandardField = typeof standardFieldOrder[number];
+
+/** Describes extraction, presence, normalization and assignment for one standard-rule field. */
+interface StandardFieldSpec {
+  field:     StandardField;
+  empty:     () => unknown;
+  extract:   (fields: StandardRuleFields) => unknown;
+  present:   (value: unknown) => boolean;
+  normalize: (value: unknown) => unknown;
+  assign:    (target: StandardRuleFields, value: unknown) => void;
+}
+
+/** Normalizes one rule value for comparison while retaining the original chosen value. */
+function normalizeRuleString(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  return value
+    .normalize('NFKC')
+    .trim()
+    .replaceAll('×', 'x')
+    .replaceAll('−', '-')
+    .replace(/(?<=\d)\.0+$/, '');
+}
+
+/** Sorts normalized modifier pairs for order-insensitive weakness and resistance comparison. */
+function normalizeModifierPairs(value: unknown): Array<[string, string | null]> {
+  return (value as Modifier[]).map((modifier): [string, string | null] => [
+    normalizeRuleString(modifier.type) ?? '',
+    normalizeRuleString(modifier.value),
+  ]).sort((left, right) => (
+    compareCodePoints(left[0], right[0]) || compareCodePoints(left[1] ?? '', right[1] ?? '')
+  ));
+}
+
+/** Builds field specs for every standard-rule field in deterministic order. */
+function standardFieldSpecs(): StandardFieldSpec[] {
+  return [
+    {
+      field:     'subtype',
+      empty:     () => null,
+      extract:   fields => fields.subtype,
+      present:   value => value != null,
+      normalize: value => normalizeRuleString(value as string | null),
+      assign:    (target, value) => { target.subtype = value as string | null; },
+    },
+    {
+      field:     'markers',
+      empty:     () => [],
+      extract:   fields => fields.markers,
+      present:   value => (value as string[]).length > 0,
+      normalize: value => (value as string[]).map(item => normalizeRuleString(item) ?? '').sort(compareCodePoints),
+      assign:    (target, value) => { target.markers = value as string[]; },
+    },
+    {
+      field:     'stage',
+      empty:     () => null,
+      extract:   fields => fields.stage,
+      present:   value => value != null,
+      normalize: value => normalizeRuleString(value as string | null),
+      assign:    (target, value) => { target.stage = value as string | null; },
+    },
+    {
+      field:     'level',
+      empty:     () => null,
+      extract:   fields => fields.level,
+      present:   value => value != null,
+      normalize: value => value,
+      assign:    (target, value) => { target.level = value as number | null; },
+    },
+    {
+      field:     'hp',
+      empty:     () => null,
+      extract:   fields => fields.hp,
+      present:   value => value != null,
+      normalize: value => value,
+      assign:    (target, value) => { target.hp = value as number | null; },
+    },
+    {
+      field:     'types',
+      empty:     () => [],
+      extract:   fields => fields.types,
+      present:   value => (value as string[]).length > 0,
+      normalize: value => (value as string[]).map(item => normalizeRuleString(item) ?? '').sort(compareCodePoints),
+      assign:    (target, value) => { target.types = value as string[]; },
+    },
+    {
+      field:     'abilities',
+      empty:     () => [],
+      extract:   fields => fields.abilities,
+      present:   value => (value as Ability[]).length > 0,
+      normalize: value => (value as Ability[]).length,
+      assign:    (target, value) => { target.abilities = value as Ability[]; },
+    },
+    {
+      field:     'attacks',
+      empty:     () => [],
+      extract:   fields => fields.attacks,
+      present:   value => (value as Attack[]).length > 0,
+      normalize: value => (value as Attack[]).map(attack => [
+        attack.cost.map(cost => normalizeRuleString(cost) ?? '').sort(compareCodePoints),
+        normalizeRuleString(attack.damage),
+      ]),
+      assign: (target, value) => { target.attacks = value as Attack[]; },
+    },
+    {
+      field:     'weakness',
+      empty:     () => [],
+      extract:   fields => fields.weakness,
+      present:   value => (value as Modifier[]).length > 0,
+      normalize: normalizeModifierPairs,
+      assign:    (target, value) => { target.weakness = value as Modifier[]; },
+    },
+    {
+      field:     'resistance',
+      empty:     () => [],
+      extract:   fields => fields.resistance,
+      present:   value => (value as Modifier[]).length > 0,
+      normalize: normalizeModifierPairs,
+      assign:    (target, value) => { target.resistance = value as Modifier[]; },
+    },
+    {
+      field:     'retreat',
+      empty:     () => null,
+      extract:   fields => fields.retreat,
+      present:   value => value != null,
+      normalize: value => value,
+      assign:    (target, value) => { target.retreat = value as number | null; },
+    },
+  ];
+}
+
+/** Extracts standard-rule fields with missing values encoded as agreed empty semantics. */
+function extractStandardRules(body: Record<string, unknown>): StandardRuleFields {
+  return {
+    subtype:    asString(body.subtype),
+    markers:    Array.isArray(body.markers) ? asStringArray(body.markers) : [],
+    stage:      asString(body.stage),
+    level:      asInteger(body.level),
+    hp:         asInteger(body.hp),
+    types:      Array.isArray(body.types) ? asStringArray(body.types) : [],
+    abilities:  projectAbilities(body),
+    attacks:    projectAttacks(body),
+    weakness:   projectModifiers(body.weakness),
+    resistance: projectModifiers(body.resistance),
+    retreat:    asInteger(body.retreat),
+  };
+}
+
+/** Uses Japanese first, then English, then other languages, each in representative order. */
+function mergeLanguagePriority(language: string): number {
+  if (language === 'ja') return 0;
+  if (language === 'en') return 1;
+  return 2;
+}
+
+/** One usable source text body participating in standard-rule merging. */
+interface StandardMergeRecord {
+  card:        ProjectionSourceCard;
+  body:        Record<string, unknown>;
+  source:      ProjectionSourceKey;
+  releaseDate: string | null;
+  language:    string;
+}
+
+/** Compares merge records by language priority and existing representative order. */
+function compareStandardMergeOrder(left: StandardMergeRecord, right: StandardMergeRecord): number {
+  return mergeLanguagePriority(left.language) - mergeLanguagePriority(right.language)
+    || compareRepresentativeOrder(left, right);
+}
+
+/** Merges standard rules across languages with Japanese priority and records conflicts. */
+function mergeStandardRules(
+  records:   readonly StandardMergeRecord[],
+  cardId:    string,
+  conflicts: ConflictCollector,
+): StandardRuleFields {
+  const ordered = [...records].sort(compareStandardMergeOrder);
+  interface ExtractedRecord {
+    record: StandardMergeRecord;
+    fields: StandardRuleFields;
+  }
+  const extracted: ExtractedRecord[] = ordered.map(record => ({
+    record,
+    fields: extractStandardRules(record.body),
+  }));
+  const result: StandardRuleFields = {
+    subtype:    null,
+    markers:    [],
+    stage:      null,
+    level:      null,
+    hp:         null,
+    types:      [],
+    abilities:  [],
+    attacks:    [],
+    weakness:   [],
+    resistance: [],
+    retreat:    null,
+  };
+
+  for (const spec of standardFieldSpecs()) {
+    let chosen: { entry: ExtractedRecord, value: unknown } | null = null;
+    const differing: Array<{ entry: ExtractedRecord, value: unknown }> = [];
+    for (const entry of extracted) {
+      const value = spec.extract(entry.fields);
+      if (!spec.present(value)) continue;
+      if (!chosen) {
+        chosen = { entry, value };
+        continue;
+      }
+      if (canonicalJson(spec.normalize(value)) !== canonicalJson(spec.normalize(chosen.value))) {
+        differing.push({ entry, value });
+      }
+    }
+    if (!chosen) {
+      spec.assign(result, spec.empty());
+      continue;
+    }
+    spec.assign(result, chosen.value);
+    if (differing.length === 0) continue;
+
+    const chosenSource = {
+      setId:    chosen.entry.record.card.setId,
+      cardId:   chosen.entry.record.card.cardId,
+      language: chosen.entry.record.card.language,
+    };
+    conflicts.add({
+      cardId,
+      field:             spec.field,
+      chosenValue:       chosen.value,
+      chosenSource,
+      conflictingValues: differing.map(({ entry, value }) => ({
+        source: {
+          setId:    entry.record.card.setId,
+          cardId:   entry.record.card.cardId,
+          language: entry.record.card.language,
+        },
+        value,
+      })),
+    }, `已采用${languageLabel(chosenSource.language)}卡文，与其他来源卡文不一致。`);
+  }
+
+  return result;
+}
+
+/** Builds one desired Card row from merged standard-rule fields. */
 function buildDesiredCard(
   cardId: string,
   kind:   CardKind,
-  body:   Record<string, unknown> | null,
+  rules:  StandardRuleFields,
 ): DesiredCard {
   return {
     cardId,
     ambit:      'full',
     kind,
-    subtype:    asString(body?.subtype),
-    markers:    asStringArray(body?.markers),
-    stage:      asString(body?.stage),
-    level:      asInteger(body?.level),
-    hp:         asInteger(body?.hp),
-    types:      asStringArray(body?.types),
-    abilities:  projectAbilities(body),
-    attacks:    projectAttacks(body),
-    weakness:   projectModifiers(body?.weakness),
-    resistance: projectModifiers(body?.resistance),
-    retreat:    asInteger(body?.retreat),
+    subtype:    rules.subtype,
+    markers:    rules.markers,
+    stage:      rules.stage,
+    level:      rules.level,
+    hp:         rules.hp,
+    types:      rules.types,
+    abilities:  rules.abilities,
+    attacks:    rules.attacks,
+    weakness:   rules.weakness,
+    resistance: rules.resistance,
+    retreat:    rules.retreat,
   };
 }
 
-/** Builds one desired CardLocalization row from one source text card entry. */
+/** Builds one desired CardLocalization row, allowing absent source text to project empty fields. */
 function buildDesiredLocalization(
   cardId: string,
   locale: MainLocale,
-  textRow: ProjectionSourceTextRow,
+  textRow: ProjectionSourceTextRow | undefined,
   sourceCard: ProjectionSourceCard | undefined,
+  body: Record<string, unknown> | null,
 ): DesiredCardLocalization {
-  const body = textBodyOf(textRow)!;
-  const topName = asString(textRow.data.name);
-  const name = asString(body.name) ?? topName ?? sourceCard?.name ?? '';
+  const topName = textRow ? asString(textRow.data.name) : null;
+  const name = asString(body?.name) ?? topName ?? sourceCard?.name ?? '';
   return {
     cardId,
     locale,
     name,
     rubyName:    null,
-    evolvesFrom: asString(body.evolvesFrom),
-    abilities:   projectMoves(body.abilities),
-    attacks:     projectMoves(body.attacks),
-    effect:      asStringArray(body.effect),
-    rules:       projectRules(body.rules),
+    evolvesFrom: asString(body?.evolvesFrom),
+    abilities:   projectMoves(body?.abilities),
+    attacks:     projectMoves(body?.attacks),
+    effect:      Array.isArray(body?.effect) ? asStringArray(body.effect) : [],
+    rules:       projectRules(body?.rules),
   };
+}
+
+/** Builds one desired PrintedText object, keeping missing source text as agreed empty fields. */
+function buildDesiredPrintedText(
+  kind:    CardKind,
+  card:    ProjectionSourceCard,
+  textRow: ProjectionSourceTextRow | undefined,
+  body:    Record<string, unknown> | null,
+): PrintedText {
+  const topName = textRow ? asString(textRow.data.name) : null;
+  const printedKind = asCardKind(body?.kind) ?? kind;
+  const abilities = Array.isArray(body?.abilities)
+    ? body.abilities.map(entry => {
+      const item = asRecord(entry) ?? {};
+      return {
+        label: asString(item.label),
+        name:  asString(item.name) ?? '',
+        text:  asString(item.text),
+      };
+    })
+    : [];
+  const attacks = Array.isArray(body?.attacks)
+    ? body.attacks.map(entry => {
+      const item = asRecord(entry) ?? {};
+      return {
+        label:  asString(item.label),
+        cost:   Array.isArray(item.cost) ? asStringArray(item.cost) : [],
+        damage: asString(item.damage),
+        name:   asString(item.name) ?? '',
+        text:   asString(item.text),
+      };
+    })
+    : [];
+  return {
+    kind:        printedKind,
+    subtype:     asString(body?.subtype),
+    markers:     Array.isArray(body?.markers) ? asStringArray(body.markers) : [],
+    stage:       asString(body?.stage),
+    level:       asInteger(body?.level),
+    hp:          asInteger(body?.hp),
+    types:       Array.isArray(body?.types) ? asStringArray(body.types) : [],
+    abilities,
+    attacks,
+    weakness:    projectModifiers(body?.weakness),
+    resistance:  projectModifiers(body?.resistance),
+    retreat:     asInteger(body?.retreat),
+    name:        asString(body?.name) ?? topName ?? card.name,
+    rubyName:    null,
+    evolvesFrom: asString(body?.evolvesFrom),
+    effect:      Array.isArray(body?.effect) ? asStringArray(body.effect) : [],
+    rules:       projectRules(body?.rules),
+    flavor:      asString(body?.flavor),
+  };
+}
+
+/** Variant axes other than finish that split one source card into separate prints. */
+const printSplitAxes = [
+  'stamp',
+  'edition',
+  'editionMark',
+  'material',
+  'errorState',
+  'serialCode',
+  'printRun',
+  'eReaderStrip',
+] as const;
+
+/** A source variant object with a validated identifier. */
+type SourceVariant = Record<string, unknown> & { id: string };
+
+/** Extracts the validated variant list for one source card, with a synthetic fallback. */
+function sourceCardVariants(card: ProjectionSourceCard): SourceVariant[] {
+  const data = asRecord(card.data) ?? {};
+  const variants: SourceVariant[] = [];
+  if (Array.isArray(data.variants)) {
+    for (const entry of data.variants) {
+      const item = asRecord(entry);
+      const id = asString(item?.id);
+      if (!item || !id) continue;
+      variants.push({ ...item, id });
+    }
+  }
+  if (variants.length > 0) return variants;
+  return [{
+    id:   nonEmpty(asString(data.defaultVariant)) ?? 'standard',
+    name: 'Standard',
+    role: 'standard',
+  }];
+}
+
+/** Builds the deterministic split key for one source variant using every non-finish axis. */
+function variantSplitKey(variant: SourceVariant): string {
+  return JSON.stringify(printSplitAxes.map(axis => asString(variant[axis])));
+}
+
+/** Resolves the source finish code, retaining unknown explicitly instead of assuming non-holo. */
+function variantFinish(variant: SourceVariant): string {
+  return nonEmpty(asString(variant.finish)) ?? 'unknown';
+}
+
+/** Returns a variant's own front picture, ignoring borrowed pictures that point elsewhere. */
+function variantOwnImage(cardData: Record<string, unknown>, card: ProjectionSourceCard, variant: SourceVariant): string | null {
+  const picture = asRecord(variant.picture);
+  const front = asRecord(picture?.front);
+  if (front) {
+    if (asRecord(front.of)) return null;
+    const image = asString(front.image);
+    if (image) return image;
+  }
+
+  const cardFront = asRecord(asRecord(cardData.picture)?.front);
+  const pointer = asRecord(cardFront?.of);
+  if (!cardFront || !pointer || pointer.$kind !== 'variant') return null;
+  const dataSet = asString(cardData.set) ?? card.setId;
+  const dataCard = asString(cardData.id) ?? card.cardId;
+  if (
+    asString(pointer.set) !== dataSet
+    || asString(pointer.card) !== dataCard
+    || asString(pointer.id) !== variant.id
+  ) {
+    return null;
+  }
+  return asString(cardFront.image);
+}
+
+/** Maps source species pointers into print species references with their forms. */
+function projectPrintSpecies(value: unknown): PrintSpecies[] {
+  if (!Array.isArray(value)) return [];
+  const result: PrintSpecies[] = [];
+  for (const entry of value) {
+    const pointer = asRecord(entry);
+    const id = asInteger(pointer?.id);
+    if (!pointer || id == null || id <= 0) continue;
+    const forms = Array.isArray(pointer.forms)
+      ? pointer.forms
+        .map(form => asString(asRecord(form)?.id))
+        .filter((formId): formId is string => formId != null && formId.length > 0)
+      : [];
+    result.push({ id, forms });
+  }
+  return result;
+}
+
+/** Builds the documented print number base from the source card number fields. */
+function sourceCardNumber(card: ProjectionSourceCard): string {
+  const data = asRecord(card.data) ?? {};
+  const number = asRecord(data.number);
+  return nonEmpty(asString(number?.printed))
+    ?? nonEmpty(asString(number?.short))
+    ?? card.cardId;
+}
+
+/** Maps source artist pointers or credit text into maintainer-readable artist names. */
+function projectPrintArtists(data: Record<string, unknown>): string[] {
+  const artists: string[] = [];
+  if (Array.isArray(data.artists)) {
+    for (const entry of data.artists) {
+      const pointer = asRecord(entry);
+      const name = nonEmpty(asString(pointer?.name)) ?? nonEmpty(asString(pointer?.id));
+      if (name) artists.push(name);
+    }
+  }
+  if (artists.length === 0) {
+    const credit = nonEmpty(asString(data.credit));
+    if (credit) artists.push(credit);
+  }
+  return artists;
+}
+
+/** Builds one print candidate for a source card and split-axis group before number allocation. */
+interface PrintCandidate {
+  card:           ProjectionSourceCard;
+  sourceKey:      string;
+  baseNumber:     string;
+  splitKey:       string;
+  isDefaultGroup: boolean;
+  print:          DesiredPrint;
+}
+
+/** Builds print candidates for every source card in one card group according to Q28/Q29. */
+function projectPrintCandidates(options: {
+  cardId:    string;
+  kind:      CardKind;
+  cards:     readonly ProjectionSourceCard[];
+  textByKey: ReadonlyMap<string, ProjectionSourceTextRow>;
+}): PrintCandidate[] {
+  const { cardId, kind, cards, textByKey } = options;
+  const candidates: PrintCandidate[] = [];
+
+  for (const card of cards) {
+    const locale = mapLocale(card.language);
+    if (!locale) continue;
+    const data = asRecord(card.data) ?? {};
+    const variants = sourceCardVariants(card);
+    const defaultVariantId = asString(data.defaultVariant);
+    const defaultVariant = variants.find(variant => variant.id === defaultVariantId) ?? variants[0]!;
+    const defaultGroupKey = variantSplitKey(defaultVariant);
+    const sourceKey = sourceRowKey(card.setId, card.cardId);
+
+    const groups = new Map<string, SourceVariant[]>();
+    for (const variant of variants) {
+      const key = variantSplitKey(variant);
+      const list = groups.get(key) ?? [];
+      list.push(variant);
+      groups.set(key, list);
+    }
+
+    const textRow = textByKey.get(sourceKey);
+    const printedText = buildDesiredPrintedText(
+      cardKindOf(card, textBodyOf(textRow)) ?? kind,
+      card,
+      textRow,
+      usableTextBody(textRow, kind),
+    );
+
+    for (const [splitKey, groupVariants] of groups) {
+      const first = groupVariants[0]!;
+      const defaultInGroup = groupVariants.find(variant => variant.id === defaultVariant.id) ?? first;
+      const finishes: string[] = [];
+      const ownImagesByFinish = new Map<string, string>();
+      for (const variant of groupVariants) {
+        const finish = variantFinish(variant);
+        if (!finishes.includes(finish)) finishes.push(finish);
+        const ownImage = variantOwnImage(data, card, variant);
+        if (ownImage && !ownImagesByFinish.has(finish)) {
+          ownImagesByFinish.set(finish, ownImage);
+        }
+      }
+      const image = variantOwnImage(data, card, defaultInGroup);
+      const finishImages: Record<string, string> = {};
+      for (const [finish, ownImage] of ownImagesByFinish) {
+        if (ownImage !== image) {
+          finishImages[finish] = ownImage;
+        }
+      }
+      const species = projectPrintSpecies(data.species);
+      candidates.push({
+        card,
+        sourceKey,
+        baseNumber:     sourceCardNumber(card),
+        splitKey,
+        isDefaultGroup: splitKey === defaultGroupKey,
+        print:          {
+          cardId,
+          set:            card.setId,
+          number:         sourceCardNumber(card),
+          lang:           locale,
+          releaseDate:    releaseDateLowerBound(releaseDateOf(card)),
+          rarity:         asString(data.rarity),
+          regulationMark: asString(data.regulationMark),
+          stamp:          asString(first.stamp),
+          edition:        asString(first.edition),
+          editionMark:    asString(first.editionMark),
+          material:       asString(first.material),
+          errorState:     asString(first.errorState),
+          serialCode:     asString(first.serialCode),
+          printRun:       asString(first.printRun),
+          eReaderStrip:   asString(first.eReaderStrip),
+          artists:        projectPrintArtists(data),
+          illustrationId: asString(asRecord(data.painting)?.id),
+          species,
+          printedText,
+          counterparts:   [],
+          finishes,
+          image,
+          finishImages,
+        },
+      });
+    }
+  }
+
+  return candidates;
+}
+
+/** Orders print candidates within one shared numbering bucket before dagger assignment. */
+function comparePrintCandidates(left: PrintCandidate, right: PrintCandidate): number {
+  return compareCodePoints(left.sourceKey, right.sourceKey)
+    || Number(right.isDefaultGroup) - Number(left.isDefaultGroup)
+    || compareCodePoints(left.splitKey, right.splitKey);
+}
+
+/** Assigns unique dagger numbers and cross-language counterpart references to print candidates. */
+function finalizePrintCandidates(
+  candidates:     PrintCandidate[],
+  counterparts:   readonly ProjectionSourceCounterpart[],
+): DesiredPrint[] {
+  const buckets = new Map<string, PrintCandidate[]>();
+  for (const candidate of candidates) {
+    const key = [
+      candidate.print.cardId,
+      candidate.print.set,
+      candidate.print.lang,
+      candidate.baseNumber,
+    ].join('\u0000');
+    const list = buckets.get(key) ?? [];
+    list.push(candidate);
+    buckets.set(key, list);
+  }
+
+  const occupiedByLocation = new Map<string, Set<string>>();
+  for (const key of [...buckets.keys()].sort(compareCodePoints)) {
+    const bucket = buckets.get(key)!;
+    bucket.sort(comparePrintCandidates);
+    for (const candidate of bucket) {
+      const locationKey = `${candidate.print.cardId}\u0000${candidate.print.set}\u0000${candidate.print.lang}`;
+      const occupied = occupiedByLocation.get(locationKey) ?? new Set<string>();
+      occupiedByLocation.set(locationKey, occupied);
+      let number = candidate.baseNumber;
+      if (occupied.has(number)) {
+        let daggers = '†';
+        while (occupied.has(`${candidate.baseNumber}${daggers}`)) {
+          daggers += '†';
+        }
+        number = `${candidate.baseNumber}${daggers}`;
+      }
+      occupied.add(number);
+      candidate.print.number = number;
+    }
+  }
+
+  const sourceDefaultPrint = new Map<string, PrintReference>();
+  for (const candidate of candidates) {
+    const current = sourceDefaultPrint.get(candidate.sourceKey);
+    if (!current || candidate.isDefaultGroup) {
+      sourceDefaultPrint.set(candidate.sourceKey, {
+        set:    candidate.print.set,
+        number: candidate.print.number,
+        lang:   candidate.print.lang,
+      });
+    }
+  }
+
+  const counterpartsBySource = new Map<string, ProjectionSourceCounterpart[]>();
+  for (const counterpart of counterparts) {
+    const key = sourceRowKey(counterpart.setId, counterpart.cardId);
+    const list = counterpartsBySource.get(key) ?? [];
+    list.push(counterpart);
+    counterpartsBySource.set(key, list);
+  }
+
+  for (const candidate of candidates) {
+    const references = new Map<string, PrintReference>();
+    for (const counterpart of counterpartsBySource.get(candidate.sourceKey) ?? []) {
+      const target = sourceDefaultPrint.get(sourceRowKey(counterpart.targetSetId, counterpart.targetCardId));
+      if (!target) continue;
+      const key = `${target.set}\u0000${target.number}\u0000${target.lang}`;
+      references.set(key, target);
+    }
+    candidate.print.counterparts = [...references.values()].sort((left, right) => (
+      compareCodePoints(left.set, right.set)
+      || compareCodePoints(left.number, right.number)
+      || compareCodePoints(left.lang, right.lang)
+    ));
+  }
+
+  return candidates
+    .map(candidate => candidate.print)
+    .sort((left, right) => (
+      compareCodePoints(left.cardId, right.cardId)
+      || compareCodePoints(left.set, right.set)
+      || compareCodePoints(left.lang, right.lang)
+      || compareCodePoints(left.number, right.number)
+    ));
 }
 
 /** Resolves the representative source key for one candidate group. */
@@ -787,6 +1511,7 @@ export function computeProjection(snapshot: {
   identities:      readonly ProjectionExistingIdentity[];
 }): ProjectionComputation {
   const warnings = new WarningCollector();
+  const conflicts = new ConflictCollector();
   const cardByKey = new Map<string, ProjectionSourceCard>();
   for (const card of snapshot.cards) {
     cardByKey.set(sourceRowKey(card.setId, card.cardId), card);
@@ -1083,6 +1808,7 @@ export function computeProjection(snapshot: {
 
   const cards: DesiredCard[] = [];
   const localizations: DesiredCardLocalization[] = [];
+  const printCandidates: PrintCandidate[] = [];
   const mappings: DesiredMapping[] = [];
   const newIdentities: NewIdentityAllocation[] = [];
 
@@ -1107,23 +1833,55 @@ export function computeProjection(snapshot: {
       });
     }
 
-    const representativeBody = resolved.usableRecords[0]?.body ?? null;
-    cards.push(buildDesiredCard(cardId, resolved.kind, representativeBody));
+    const standardRules = mergeStandardRules(
+      resolved.usableRecords.map(entry => ({
+        card:        entry.card,
+        body:        entry.body,
+        source:      { setId: entry.card.setId, cardId: entry.card.cardId },
+        releaseDate: releaseDateOf(entry.card),
+        language:    entry.card.language,
+      })),
+      cardId,
+      conflicts,
+    );
+    cards.push(buildDesiredCard(cardId, resolved.kind, standardRules));
 
-    const localeRepresentative = new Map<MainLocale, { textRow: ProjectionSourceTextRow, card: ProjectionSourceCard }>();
-    for (const entry of resolved.usableRecords) {
-      const locale = mapLocale(entry.card.language);
+    const localeRepresentative = new Map<MainLocale, {
+      textRow: ProjectionSourceTextRow | undefined;
+      card:    ProjectionSourceCard;
+      body:    Record<string, unknown> | null;
+    }>();
+    for (const card of resolved.orderedCards) {
+      const locale = mapLocale(card.language);
       if (!locale) {
-        warnings.add('unsupported_language', `${entry.card.setId}/${entry.card.cardId}`, '来源卡牌使用了暂不支持的语言。');
+        warnings.add('unsupported_language', `${card.setId}/${card.cardId}`, '来源卡牌使用了暂不支持的语言。');
         continue;
       }
-      if (!localeRepresentative.has(locale)) {
-        localeRepresentative.set(locale, { textRow: entry.textRow, card: entry.card });
+      const textRow = textByKey.get(sourceRowKey(card.setId, card.cardId));
+      const body = usableTextBody(textRow, resolved.kind);
+      const existing = localeRepresentative.get(locale);
+      if (!existing) {
+        localeRepresentative.set(locale, { textRow, card, body });
+      } else if (existing.body == null && body != null) {
+        localeRepresentative.set(locale, { textRow, card, body });
       }
     }
     for (const [locale, entry] of [...localeRepresentative.entries()].sort(([left], [right]) => compareCodePoints(left, right))) {
-      localizations.push(buildDesiredLocalization(cardId, locale, entry.textRow, entry.card));
+      localizations.push(buildDesiredLocalization(
+        cardId,
+        locale,
+        entry.textRow,
+        entry.card,
+        entry.body,
+      ));
     }
+
+    printCandidates.push(...projectPrintCandidates({
+      cardId,
+      kind:  resolved.kind,
+      cards: resolved.orderedCards,
+      textByKey,
+    }));
 
     for (const key of resolved.sourceKeys) {
       mappings.push({
@@ -1133,6 +1891,10 @@ export function computeProjection(snapshot: {
       });
     }
   }
+
+  const prints = finalizePrintCandidates(printCandidates, snapshot.counterparts);
+  const ruleConflicts = conflicts.list();
+  const conflictGroups = conflicts.groupsList();
 
   const sets: DesiredSet[] = [];
   const setLocalizations: DesiredSetLocalization[] = [];
@@ -1170,6 +1932,7 @@ export function computeProjection(snapshot: {
     sourceSpecies: snapshot.species.length,
     cards,
     localizations,
+    prints,
     sets,
     setLocalizations,
     species,
@@ -1177,6 +1940,8 @@ export function computeProjection(snapshot: {
     speciesLocalizations,
     mappings,
     newIdentities,
+    ruleConflicts,
+    conflictGroups,
     identities:    {
       total:     cards.length,
       allocated: newIdentities.length,
