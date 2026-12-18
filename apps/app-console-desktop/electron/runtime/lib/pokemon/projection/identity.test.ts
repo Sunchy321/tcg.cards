@@ -56,6 +56,24 @@ describe('Pokémon projection identity helpers', () => {
     );
   });
 
+  test('treats unprinted weakness multipliers as x2 without changing explicit values', () => {
+    const blank = buildPokemonHashInput({
+      weakness: [{ type: 'Fighting', value: '' }],
+    });
+    const missing = buildPokemonHashInput({
+      weakness: [{ type: 'Fighting' }],
+    });
+    const explicit = buildPokemonHashInput({
+      weakness: [{ type: 'Fighting', value: '×2' }],
+    });
+    expect(blank[6]).toEqual([['Fighting', '×2']]);
+    expect(missing[6]).toEqual([['Fighting', '×2']]);
+    expect(encodePokemonHashInput(blank)).toBe(encodePokemonHashInput(explicit));
+    expect(buildPokemonHashInput({
+      weakness: [{ type: 'Fighting', value: '+20' }],
+    })[6]).toEqual([['Fighting', '+20']]);
+  });
+
   test('sorts list fields while preserving attack order', () => {
     const input = buildPokemonHashInput({
       types:   ['Water', 'Fire'],

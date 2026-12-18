@@ -13,6 +13,7 @@ import {
   compareSourceKeys,
   encodePokemonHashInput,
   normalizeMoveName,
+  normalizeWeaknessValue,
   ProjectionIdentityError,
   releaseDateLowerBound,
   slugifyPokemonName,
@@ -750,6 +751,14 @@ function projectModifiers(value: unknown): Modifier[] {
   });
 }
 
+/** Fills unprinted weakness multipliers with the default x2 for standard rules. */
+function normalizeStandardWeakness(modifiers: Modifier[]): Modifier[] {
+  return modifiers.map(modifier => ({
+    ...modifier,
+    value: normalizeWeaknessValue(modifier.value),
+  }));
+}
+
 /** Builds the fixed identity text projection from one source text body. */
 function identityTextSource(body: Record<string, unknown> | null): ProjectionSourceText | null {
   if (!body) return null;
@@ -986,7 +995,7 @@ function extractStandardRules(body: Record<string, unknown>): StandardRuleFields
     types:      Array.isArray(body.types) ? asStringArray(body.types) : [],
     abilities:  projectAbilities(body),
     attacks:    projectAttacks(body),
-    weakness:   projectModifiers(body.weakness),
+    weakness:   normalizeStandardWeakness(projectModifiers(body.weakness)),
     resistance: projectModifiers(body.resistance),
     retreat:    asInteger(body.retreat),
   };

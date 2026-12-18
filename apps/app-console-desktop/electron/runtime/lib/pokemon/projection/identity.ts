@@ -197,6 +197,21 @@ function buildModifiers(
     ));
 }
 
+/** Maps an unprinted weakness multiplier to the default x2 value used by identity hashing. */
+export function normalizeWeaknessValue(value: string | null | undefined): string {
+  return value == null || value.trim() === '' ? '×2' : value;
+}
+
+/** Builds sorted weakness modifier pairs while filling unprinted multipliers with x2. */
+function buildWeaknessModifiers(
+  entries: ProjectionSourceModifier[] | null | undefined,
+): Array<[string | null, string | null]> {
+  return buildModifiers((entries ?? []).map(entry => ({
+    type:  entry.type,
+    value: normalizeWeaknessValue(entry.value),
+  })));
+}
+
 /** Builds the fixed 11-item hash input from one source text and optional manual label. */
 export function buildPokemonHashInput(
   text:        ProjectionSourceText | null | undefined,
@@ -214,7 +229,7 @@ export function buildPokemonHashInput(
       attack.damage ?? null,
     ]),
     abilities.length,
-    buildModifiers(text?.weakness),
+    buildWeaknessModifiers(text?.weakness),
     buildModifiers(text?.resistance),
     attacks.map(attack => normalizeMoveName(attack.name)),
     abilities.map(ability => normalizeMoveName(ability.name)),

@@ -394,6 +394,68 @@ describe('Pokémon print and localization golden projection', () => {
     });
   });
 
+  test('fills blank weakness multipliers with x2 for standard rules while preserving printed text', () => {
+    const computed = compute({
+      cards: [card({ cardId: '025', name: 'Pikachu', englishName: 'Pikachu' })],
+      texts: [text({
+        cardId: '025',
+        name:   'Pikachu',
+        text:   {
+          weakness: [{ type: 'Fighting', value: '' }],
+        },
+      })],
+    });
+    expect(computed.cards).toHaveLength(1);
+    expect(computed.cards[0]).toMatchObject({
+      weakness: [{ type: 'Fighting', value: '×2' }],
+    });
+    expect(computed.prints).toHaveLength(1);
+    expect(computed.prints[0]!.printedText!.weakness).toEqual([
+      { type: 'Fighting', value: '' },
+    ]);
+  });
+
+  test('merges a blank weakness with another language x2 without a conflict', () => {
+    const computed = compute({
+      cards: [
+        card({ cardId: '025', date: '2024-01-01', language: 'en' }),
+        card({
+          setId:    'japanese/base-set',
+          cardId:   '006',
+          language: 'ja',
+          name:     'ピカチュウ',
+          date:     '2024-01-01',
+        }),
+      ],
+      texts: [
+        text({
+          cardId: '025',
+          text:   { weakness: [{ type: 'Fighting', value: '×2' }] },
+        }),
+        text({
+          setId:  'japanese/base-set',
+          cardId: '006',
+          name:   'ピカチュウ',
+          text:   { weakness: [{ type: 'Fighting', value: '' }] },
+        }),
+      ],
+      plays: [{
+        playId: 'pikachu-1234',
+        name:   'Pikachu',
+      }],
+      playMembers: [
+        { playId: 'pikachu-1234', setId: 'english/base-set', cardId: '025' },
+        { playId: 'pikachu-1234', setId: 'japanese/base-set', cardId: '006' },
+      ],
+    });
+    expect(computed.cards).toHaveLength(1);
+    expect(computed.cards[0]!.weakness).toEqual([{ type: 'Fighting', value: '×2' }]);
+    expect(computed.ruleConflicts).toEqual([]);
+    expect(computed.prints.find(row => row.lang === 'ja')?.printedText?.weakness).toEqual([
+      { type: 'Fighting', value: '' },
+    ]);
+  });
+
   test('projects missing text with empty fields and retains counterpart and species references', () => {
     const computed = compute({
       cards: [
