@@ -14,6 +14,11 @@ describe('Pokémon projection page copy', () => {
     expect(pokemonProjectionModeLabel(true)).toBe('仅预览');
     expect(pokemonProjectionModeLabel(false)).toBe('正式执行');
     expect(pokemonProjectionWarningLabel('missing_source_card')).toBe('来源卡牌缺失');
+    expect(pokemonProjectionWarningLabel('unread_play_member')).toBe('重印成员待核查');
+    expect(pokemonProjectionWarningLabel('missing_painting_member')).toBe('插画同卡成员缺失');
+    expect(pokemonProjectionWarningLabel('missing_counterpart_target')).toBe('对应卡牌缺失');
+    expect(pokemonProjectionWarningLabel('missing_piece_card')).toBe('分体成员缺失');
+    expect(pokemonProjectionWarningLabel('missing_moved_target')).toBe('地址变更目标缺失');
     expect(pokemonProjectionWarningLabel('mixed_card_kind')).toBe('卡牌类型不一致');
     expect(pokemonProjectionWarningLabel('unknown_code')).toBe('其他提示');
     expect(pokemonProjectionChangeSummary({ inserted: 1, updated: 2, deleted: 3, unchanged: 4 }))

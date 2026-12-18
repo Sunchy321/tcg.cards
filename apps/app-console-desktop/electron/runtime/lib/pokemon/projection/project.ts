@@ -44,6 +44,37 @@ export interface ProjectionSourcePlayMember {
   playId: string;
   setId:  string;
   cardId: string;
+  basis?: string | null;
+}
+
+/** One source painting subgroup membership row loaded from pokemon_data. */
+export interface ProjectionSourcePaintingMember {
+  paintingId: string;
+  groupIndex: number;
+  setId:      string;
+  cardId:     string;
+}
+
+/** One directed cross-catalog counterpart row loaded from pokemon_data. */
+export interface ProjectionSourceCounterpart {
+  setId:        string;
+  cardId:       string;
+  targetSetId:  string;
+  targetCardId: string;
+}
+
+/** One retired source address declaration loaded from pokemon_data. */
+export interface ProjectionSourceMoved {
+  kind:            string;
+  setId:           string | null;
+  cardId:          string | null;
+  addressId:       string;
+  declaration:     string;
+  targetKind:      string | null;
+  targetSetId:     string | null;
+  targetCardId:    string | null;
+  targetAddressId: string | null;
+  targets:         Array<Record<string, unknown>>;
 }
 
 /** One persisted source-card mapping row. */
@@ -145,6 +176,63 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : null;
+}
+
+/** Union-find over source card keys for transitive identity evidence. */
+class DisjointSet {
+  private readonly parents = new Map<string, string>();
+
+  /** Registers one key with itself as its initial root. */
+  add(key: string): void {
+    if (!this.parents.has(key)) {
+      this.parents.set(key, key);
+    }
+  }
+
+  /** Returns whether a key is registered in the set. */
+  has(key: string): boolean {
+    return this.parents.has(key);
+  }
+
+  /** Finds the root key with path compression. */
+  find(key: string): string {
+    this.add(key);
+    let root = key;
+    while (this.parents.get(root)! !== root) {
+      root = this.parents.get(root)!;
+    }
+    let current = key;
+    while (current !== root) {
+      const next = this.parents.get(current)!;
+      this.parents.set(current, root);
+      current = next;
+    }
+    return root;
+  }
+
+  /** Merges the components containing two keys. */
+  union(left: string, right: string): void {
+    const leftRoot = this.find(left);
+    const rightRoot = this.find(right);
+    if (leftRoot !== rightRoot) {
+      this.parents.set(rightRoot, leftRoot);
+    }
+  }
+
+  /** Lists every registered key, including absent aliases linked by move declarations. */
+  keys(): string[] {
+    return [...this.parents.keys()];
+  }
+}
+
+/** Extracts a card pointer's source key from a raw piece or split target record. */
+function cardPointerKey(value: unknown): string | null {
+  const record = asRecord(value);
+  if (!record || record.$kind !== 'card') return null;
+  const setId = asString(record.set);
+  const cardId = asString(record.id);
+  if (!setId || !cardId) return null;
+  return sourceRowKey(setId, cardId);
 }
 
 /** Returns a string value or null without collapsing explicit empty strings. */
@@ -444,12 +532,15 @@ function representativeOf(
 
 /** Computes the complete projection result from loaded source and state rows. */
 export function computeProjection(snapshot: {
-  cards:       readonly ProjectionSourceCard[];
-  texts:       readonly ProjectionSourceTextRow[];
-  plays:       readonly ProjectionSourcePlay[];
-  playMembers: readonly ProjectionSourcePlayMember[];
-  mappings:    readonly ProjectionExistingMapping[];
-  identities:  readonly ProjectionExistingIdentity[];
+  cards:           readonly ProjectionSourceCard[];
+  texts:           readonly ProjectionSourceTextRow[];
+  plays:           readonly ProjectionSourcePlay[];
+  playMembers:     readonly ProjectionSourcePlayMember[];
+  paintingMembers: readonly ProjectionSourcePaintingMember[];
+  counterparts:    readonly ProjectionSourceCounterpart[];
+  moved:           readonly ProjectionSourceMoved[];
+  mappings:        readonly ProjectionExistingMapping[];
+  identities:      readonly ProjectionExistingIdentity[];
 }): ProjectionComputation {
   const warnings = new WarningCollector();
   const cardByKey = new Map<string, ProjectionSourceCard>();
@@ -462,54 +553,202 @@ export function computeProjection(snapshot: {
   }
   const playById = new Map(snapshot.plays.map(play => [play.playId, play]));
 
-  const playGroups = new Map<string, ProjectionSourceCard[]>();
-  const membershipOwner = new Map<string, string>();
+  const components = new DisjointSet();
+  for (const card of snapshot.cards) {
+    components.add(sourceRowKey(card.setId, card.cardId));
+  }
+
+  const playIdByKey = new Map<string, string>();
+  const playGroupKeys = new Map<string, string[]>();
   for (const member of snapshot.playMembers) {
     const key = sourceRowKey(member.setId, member.cardId);
     if (!playById.has(member.playId)) {
       warnings.add('missing_play', `${member.playId}/${member.setId}/${member.cardId}`, '重印成员引用的重印分组不存在。');
       continue;
     }
-    const card = cardByKey.get(key);
-    if (!card) {
+    if (!cardByKey.has(key)) {
       warnings.add('missing_source_card', `${member.setId}/${member.cardId}`, '重印成员引用的来源卡牌不存在。');
       continue;
     }
-    const owner = membershipOwner.get(key);
+    const owner = playIdByKey.get(key);
     if (owner && owner !== member.playId) {
       throw new ProjectionIdentityError(
         'existing_identity_conflict',
         '来源卡牌同时属于多个重印分组，无法投影。',
       );
     }
-    membershipOwner.set(key, member.playId);
-    const list = playGroups.get(member.playId) ?? [];
-    list.push(card);
-    playGroups.set(member.playId, list);
+    playIdByKey.set(key, member.playId);
+    const list = playGroupKeys.get(member.playId) ?? [];
+    list.push(key);
+    playGroupKeys.set(member.playId, list);
+    if (member.basis === 'unread') {
+      warnings.add(
+        'unread_play_member',
+        `${member.playId}/${member.setId}/${member.cardId}`,
+        '重印分组成员标记为待核查，已按该分组参与归并。',
+      );
+    }
+  }
+  for (const keys of playGroupKeys.values()) {
+    for (let index = 1; index < keys.length; index++) {
+      components.union(keys[0]!, keys[index]!);
+    }
   }
 
-  interface CandidateGroup {
-    key:       string;
-    playId?:   string;
-    playName?: string;
-    cards:     ProjectionSourceCard[];
+  const paintingGroupKeys = new Map<string, string[]>();
+  for (const member of snapshot.paintingMembers) {
+    const key = sourceRowKey(member.setId, member.cardId);
+    if (!cardByKey.has(key)) {
+      warnings.add(
+        'missing_painting_member',
+        `${member.paintingId}/${member.setId}/${member.cardId}`,
+        '插画同卡子组引用的来源卡牌不存在。',
+      );
+      continue;
+    }
+    const groupKey = `${member.paintingId}\u0000${member.groupIndex}`;
+    const list = paintingGroupKeys.get(groupKey) ?? [];
+    list.push(key);
+    paintingGroupKeys.set(groupKey, list);
   }
-  const groups: CandidateGroup[] = [];
-  for (const [playId, cards] of playGroups) {
-    if (cards.length === 0) continue;
-    groups.push({ key: `play:${playId}`, playId, playName: playById.get(playId)?.name, cards });
+  for (const keys of paintingGroupKeys.values()) {
+    for (let index = 1; index < keys.length; index++) {
+      components.union(keys[0]!, keys[index]!);
+    }
   }
+
+  for (const counterpart of snapshot.counterparts) {
+    const sourceKey = sourceRowKey(counterpart.setId, counterpart.cardId);
+    const targetKey = sourceRowKey(counterpart.targetSetId, counterpart.targetCardId);
+    if (!cardByKey.has(sourceKey) || !cardByKey.has(targetKey)) {
+      warnings.add(
+        'missing_counterpart_target',
+        `${counterpart.setId}/${counterpart.cardId} -> ${counterpart.targetSetId}/${counterpart.targetCardId}`,
+        '跨语言对应引用的来源卡牌不存在。',
+      );
+      continue;
+    }
+    components.union(sourceKey, targetKey);
+  }
+
+  for (const card of snapshot.cards) {
+    const pieces = asRecord(card.data.pieces);
+    if (!pieces || !Array.isArray(pieces.cards)) continue;
+    const key = sourceRowKey(card.setId, card.cardId);
+    const pieceKeys = [key];
+    for (const entry of pieces.cards) {
+      const pieceKey = cardPointerKey(entry);
+      if (!pieceKey) continue;
+      if (!cardByKey.has(pieceKey)) {
+        warnings.add(
+          'missing_piece_card',
+          `${card.setId}/${card.cardId}`,
+          '分体卡引用的来源卡牌不存在。',
+        );
+        continue;
+      }
+      pieceKeys.push(pieceKey);
+    }
+    for (let index = 1; index < pieceKeys.length; index++) {
+      components.union(pieceKeys[0]!, pieceKeys[index]!);
+    }
+  }
+
+  const splitFromKeys: string[] = [];
+  for (const entry of snapshot.moved) {
+    if (entry.kind !== 'card' || !entry.setId) continue;
+    const fromKey = sourceRowKey(entry.setId, entry.addressId);
+    components.add(fromKey);
+    if (entry.declaration === 'split') {
+      splitFromKeys.push(fromKey);
+      continue;
+    }
+    if (entry.declaration !== 'moved' && entry.declaration !== 'merged') continue;
+    if (entry.targetKind !== 'card') {
+      warnings.add(
+        'missing_moved_target',
+        `${entry.setId}/${entry.addressId}`,
+        '地址变更声明的目标不是卡牌地址。',
+      );
+      continue;
+    }
+    const targetSetId = entry.targetSetId;
+    const targetCardId = entry.targetAddressId ?? entry.targetCardId;
+    if (!targetSetId || !targetCardId) {
+      warnings.add(
+        'missing_moved_target',
+        `${entry.setId}/${entry.addressId}`,
+        '地址变更声明缺少目标来源卡牌。',
+      );
+      continue;
+    }
+    const targetKey = sourceRowKey(targetSetId, targetCardId);
+    components.add(targetKey);
+    components.union(fromKey, targetKey);
+    if (!cardByKey.has(targetKey)) {
+      warnings.add(
+        'missing_moved_target',
+        `${entry.setId}/${entry.addressId} -> ${targetSetId}/${targetCardId}`,
+        '地址变更声明的目标来源卡牌不存在。',
+      );
+    }
+  }
+
+  const mappingCardIdsByRoot = new Map<string, Set<string>>();
+  for (const mapping of snapshot.mappings) {
+    const key = sourceRowKey(mapping.sourceSetId, mapping.sourceCardId);
+    if (!components.has(key)) continue;
+    const root = components.find(key);
+    const ids = mappingCardIdsByRoot.get(root) ?? new Set<string>();
+    ids.add(mapping.cardId);
+    mappingCardIdsByRoot.set(root, ids);
+  }
+
+  for (const fromKey of splitFromKeys) {
+    const existingIds = mappingCardIdsByRoot.get(components.find(fromKey));
+    if (existingIds && existingIds.size > 0) {
+      throw new ProjectionIdentityError(
+        'existing_identity_conflict',
+        '卡牌拆分涉及已有卡牌身份，需要人工确认。',
+      );
+    }
+  }
+
+  const sourceKeysByRoot = new Map<string, string[]>();
   for (const card of snapshot.cards) {
     const key = sourceRowKey(card.setId, card.cardId);
-    if (membershipOwner.has(key)) continue;
-    groups.push({ key: `card:${key}`, cards: [card] });
+    const root = components.find(key);
+    const list = sourceKeysByRoot.get(root) ?? [];
+    list.push(key);
+    sourceKeysByRoot.set(root, list);
   }
 
-  const existingMappingByKey = new Map<string, ProjectionExistingMapping>();
-  for (const mapping of snapshot.mappings) {
-    existingMappingByKey.set(sourceRowKey(mapping.sourceSetId, mapping.sourceCardId), mapping);
-  }
   const existingIdentityByCardId = new Map(snapshot.identities.map(identity => [identity.cardId, identity]));
+
+  const groups = [...sourceKeysByRoot.entries()].map(([root, keys]) => {
+    const cards = keys.map(key => cardByKey.get(key)!);
+    const sortedSourceKeys = cards
+      .map(card => ({ setId: card.setId, cardId: card.cardId }))
+      .sort(compareSourceKeys);
+    const playIds = new Set<string>();
+    for (const key of keys) {
+      const playId = playIdByKey.get(key);
+      if (playId) playIds.add(playId);
+    }
+    if (playIds.size > 1) {
+      throw new ProjectionIdentityError(
+        'existing_identity_conflict',
+        '同一卡牌分组关联多个重印分组，需要人工确认。',
+      );
+    }
+    const playId = playIds.size === 1 ? [...playIds][0] : undefined;
+    return {
+      key:      playId ? `play:${playId}` : `${sortedSourceKeys[0]!.setId}/${sortedSourceKeys[0]!.cardId}`,
+      root,
+      playName: playId ? playById.get(playId)?.name : undefined,
+      cards,
+    };
+  });
 
   const resolvedGroups = groups.map(group => {
     const orderedCards = [...group.cards].sort((left, right) => (
@@ -545,11 +784,7 @@ export function computeProjection(snapshot: {
     const hashInput = encodePokemonHashInput(buildPokemonHashInput(identityTextSource(representativeBody), null));
     const representative = representativeOf(group.cards, orderedCards);
 
-    const existingCardIds = new Set<string>();
-    for (const key of group.cards) {
-      const mapping = existingMappingByKey.get(sourceRowKey(key.setId, key.cardId));
-      if (mapping) existingCardIds.add(mapping.cardId);
-    }
+    const existingCardIds = mappingCardIdsByRoot.get(group.root) ?? new Set<string>();
     if (existingCardIds.size > 1) {
       throw new ProjectionIdentityError(
         'existing_identity_conflict',

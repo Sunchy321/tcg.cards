@@ -8,6 +8,9 @@ import {
   CardProjectionRun,
   CardSourceMapping,
   CardCorpusCard,
+  CardCorpusCounterpart,
+  CardCorpusMoved,
+  CardCorpusPaintingMember,
   CardCorpusPlay,
   CardCorpusPlayMember,
   CardCorpusText,
@@ -29,13 +32,14 @@ const hash = 'a'.repeat(64);
 
 /** Minimal source card fixture stored in cardcorpus_cards. */
 function sourceCard(overrides: {
-  setId?:       string;
-  cardId?:      string;
-  language?:    string;
-  name?:        string;
-  englishName?: string | null;
-  cardType?:    string | null;
-  date?:        string;
+  setId?:         string;
+  cardId?:        string;
+  language?:      string;
+  name?:          string;
+  englishName?:   string | null;
+  cardType?:      string | null;
+  date?:          string;
+  dataOverrides?: Record<string, unknown>;
 } = {}) {
   const setId = overrides.setId ?? 'english/base-set';
   const cardId = overrides.cardId ?? '007';
@@ -65,6 +69,7 @@ function sourceCard(overrides: {
       released:       { date, sort: `${date}.00 ${setId} ${cardId}` },
       defaultVariant: 'plain',
       variants:       [{ id: 'plain', name: 'Plain', role: 'standard' }],
+      ...overrides.dataOverrides,
     },
     hash,
   };
@@ -130,13 +135,27 @@ function sourcePlay(playId: string, name: string) {
   };
 }
 
-/** Inserts source cards, texts, and plays/members for one test. */
+/** Inserts source cards, texts, relations and plays/members for one test. */
 async function seedSource(options: {
-  cards:  ReturnType<typeof sourceCard>[];
-  texts?: ReturnType<typeof sourceText>[];
-  plays?: Array<{ play: ReturnType<typeof sourcePlay>, members: Array<{ setId: string, cardId: string }> }>;
+  cards?:           ReturnType<typeof sourceCard>[];
+  texts?:           ReturnType<typeof sourceText>[];
+  plays?:           Array<{ play: ReturnType<typeof sourcePlay>, members: Array<{ setId: string, cardId: string, basis?: string }> }>;
+  paintingMembers?: Array<{ paintingId: string, groupIndex: number, setId: string, cardId: string }>;
+  counterparts?:    Array<{ setId: string, cardId: string, targetCatalog?: string, targetSetId: string, targetCardId: string }>;
+  moved?:           Array<{
+    kind:             string;
+    setId:            string | null;
+    cardId?:          string | null;
+    addressId:        string;
+    declaration:      string;
+    targetKind?:      string | null;
+    targetSetId?:     string | null;
+    targetCardId?:    string | null;
+    targetAddressId?: string | null;
+    targets?:         Array<Record<string, unknown>>;
+  }>;
 }): Promise<void> {
-  if (options.cards.length > 0) await database!.insert(CardCorpusCard).values(options.cards);
+  if (options.cards && options.cards.length > 0) await database!.insert(CardCorpusCard).values(options.cards);
   if (options.texts && options.texts.length > 0) await database!.insert(CardCorpusText).values(options.texts);
   if (options.plays && options.plays.length > 0) {
     await database!.insert(CardCorpusPlay).values(options.plays.map(entry => entry.play));
@@ -145,9 +164,40 @@ async function seedSource(options: {
       setId:  member.setId,
       cardId: member.cardId,
       position,
-      basis:  'identical',
+      basis:  member.basis ?? 'identical',
     })));
     if (members.length > 0) await database!.insert(CardCorpusPlayMember).values(members);
+  }
+  if (options.paintingMembers && options.paintingMembers.length > 0) {
+    await database!.insert(CardCorpusPaintingMember).values(options.paintingMembers.map((member, index) => ({
+      ...member,
+      position: index,
+    })));
+  }
+  if (options.counterparts && options.counterparts.length > 0) {
+    await database!.insert(CardCorpusCounterpart).values(options.counterparts.map(counterpart => ({
+      ...counterpart,
+      targetCatalog: counterpart.targetCatalog ?? 'english',
+      printCount:    1,
+      via:           null,
+    })));
+  }
+  if (options.moved && options.moved.length > 0) {
+    await database!.insert(CardCorpusMoved).values(options.moved.map(entry => ({
+      addressKey:      `moved:${entry.kind}:${entry.setId ?? ''}:${entry.cardId ?? ''}:${entry.addressId}`,
+      kind:            entry.kind,
+      setId:           entry.setId,
+      cardId:          entry.cardId ?? null,
+      addressId:       entry.addressId,
+      declaration:     entry.declaration,
+      targetKind:      entry.targetKind ?? null,
+      targetSetId:     entry.targetSetId ?? null,
+      targetCardId:    entry.targetCardId ?? null,
+      targetAddressId: entry.targetAddressId ?? null,
+      targets:         entry.targets ?? [],
+      data:            {},
+      hash,
+    })));
   }
 }
 
@@ -199,6 +249,9 @@ const cleanTables = sqlTruncate([
   'pokemon_data.cardcorpus_texts',
   'pokemon_data.cardcorpus_plays',
   'pokemon_data.cardcorpus_play_members',
+  'pokemon_data.cardcorpus_painting_members',
+  'pokemon_data.cardcorpus_counterparts',
+  'pokemon_data.cardcorpus_moved',
 ]);
 
 /** Creates a simple truncate statement for test isolation. */
@@ -432,18 +485,15 @@ describe('Pokémon projection task', () => {
 
   test.skipIf(!testDatabase)('blocks missing trusted English names and duplicate trainer slugs', async () => {
     await seedSource({
-      cards: [sourceCard({ setId: 'korean/sun-moon-promos', cardId: '097', language: 'ko', name: '제라오라와 친구들', englishName: null })],
+      cards: [sourceCard({ setId: 'korean/sun-moon-promos', cardId: '097', language: 'ko', name: '보스놀이 피카츄', englishName: null })],
     });
+    const missingNamePreview = await runProjectionTask({ dryRun: true });
+    expect(missingNamePreview.error?.message).toContain('英文名称');
     const missingName = await runProjectionTask({ dryRun: false });
     expect(missingName.error?.message).toContain('英文名称');
     expect(await database!.select().from(Card)).toHaveLength(0);
 
-    await database!.$client.unsafe(sqlTruncate([
-      'pokemon.card_localizations', 'pokemon.cards', 'pokemon_data.card_source_mappings',
-      'pokemon_data.card_identity_allocations', 'pokemon_data.card_projection_runs',
-      'pokemon_data.cardcorpus_cards', 'pokemon_data.cardcorpus_texts',
-      'pokemon_data.cardcorpus_plays', 'pokemon_data.cardcorpus_play_members',
-    ]));
+    await database!.$client.unsafe(cleanTables);
     await seedSource({
       cards: [
         sourceCard({ cardId: '001', name: 'Potion', englishName: 'Potion', cardType: 'trainer' }),
@@ -492,6 +542,284 @@ describe('Pokémon projection task', () => {
     const [restoredCard] = await database!.select().from(Card);
     expect(restoredCard).toMatchObject({ cardId: originalIdentity!.cardId, deletedAt: null });
     expect((await database!.select().from(CardSourceMapping))[0]).toMatchObject({ active: true });
+  });
+
+  test.skipIf(!testDatabase)('groups cards transitively across play, painting subgroup and counterparts', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ setId: 'english/base-set', cardId: '007', language: 'en', name: 'Squirtle', englishName: 'Squirtle', date: '1999-01-09' }),
+        sourceCard({ setId: 'japanese/base-set', cardId: '006', language: 'ja', name: 'ゼニガメ', englishName: 'Squirtle', date: '1999-01' }),
+        sourceCard({ setId: 'korean/base-set', cardId: '006', language: 'ko', name: '꼬부기', englishName: 'Squirtle', date: '1999-02' }),
+        sourceCard({ setId: 'thai/base-set', cardId: '006', language: 'th', name: '젠가메', englishName: 'Squirtle', date: '1999-03' }),
+        sourceCard({ setId: 'english/base-set', cardId: '018', language: 'en', name: 'Wartortle', englishName: 'Wartortle', date: '1999-01-09' }),
+      ],
+      texts: [
+        sourceText({ setId: 'english/base-set', cardId: '007', name: 'Squirtle' }),
+        sourceText({ setId: 'japanese/base-set', cardId: '006', name: 'ゼニガメ' }),
+      ],
+      plays: [{
+        play:    sourcePlay('squirtle-1234', 'Squirtle'),
+        members: [
+          { setId: 'english/base-set', cardId: '007' },
+          { setId: 'japanese/base-set', cardId: '006', basis: 'unread' },
+        ],
+      }],
+      paintingMembers: [
+        { paintingId: 'painting-1', groupIndex: 1, setId: 'japanese/base-set', cardId: '006' },
+        { paintingId: 'painting-1', groupIndex: 1, setId: 'korean/base-set', cardId: '006' },
+        { paintingId: 'painting-1', groupIndex: 2, setId: 'english/base-set', cardId: '018' },
+      ],
+      counterparts: [
+        { setId: 'korean/base-set', cardId: '006', targetSetId: 'thai/base-set', targetCardId: '006' },
+        { setId: 'thai/base-set', cardId: '006', targetSetId: 'english/base-set', targetCardId: '999' },
+      ],
+    });
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result).toMatchObject({
+      dryRun:      true,
+      sourceCards: 5,
+      cards:       { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      identities:  { total: 2, allocated: 2, retained: 0 },
+    });
+    expect(preview.result?.warnings).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'unread_play_member', total: 1 }),
+      expect.objectContaining({ type: 'missing_counterpart_target', total: 1 }),
+    ]));
+    expect(await database!.select().from(Card)).toHaveLength(0);
+    expect(await database!.select().from(CardSourceMapping)).toHaveLength(0);
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+
+    const mappings = await database!.select().from(CardSourceMapping);
+    expect(mappings).toHaveLength(5);
+    const cardIdOf = (setId: string, cardId: string) => mappings.find(row => (
+      row.sourceSetId === setId && row.sourceCardId === cardId
+    ))?.cardId;
+    const squirtleCardId = cardIdOf('english/base-set', '007');
+    expect(squirtleCardId).toBeTruthy();
+    expect(cardIdOf('japanese/base-set', '006')).toBe(squirtleCardId);
+    expect(cardIdOf('korean/base-set', '006')).toBe(squirtleCardId);
+    expect(cardIdOf('thai/base-set', '006')).toBe(squirtleCardId);
+    expect(cardIdOf('english/base-set', '018')).not.toBe(squirtleCardId);
+
+    const localizations = await database!.select().from(CardLocalization);
+    expect(localizations.filter(row => row.cardId === squirtleCardId).map(row => row.locale).sort())
+      .toEqual(['en', 'ja']);
+  });
+
+  test.skipIf(!testDatabase)('merges LEGEND and V-UNION pieces into shared cards while retaining each source mapping', async () => {
+    const legendCards = [
+      { $kind: 'card', set: 'english/legend', id: '001' },
+      { $kind: 'card', set: 'english/legend', id: '002' },
+    ];
+    const vUnionCards = [
+      { $kind: 'card', set: 'english/vunion', id: '001' },
+      { $kind: 'card', set: 'english/vunion', id: '002' },
+      { $kind: 'card', set: 'english/vunion', id: '003' },
+      { $kind: 'card', set: 'english/vunion', id: '004' },
+    ];
+    await seedSource({
+      cards: [
+        ...[
+          ['english/legend', '001', 1],
+          ['english/legend', '002', 2],
+        ].map(([setId, cardId, position]) => sourceCard({
+          setId:         setId as string,
+          cardId:        cardId as string,
+          name:          'Lugia LEGEND',
+          englishName:   'Lugia LEGEND',
+          dataOverrides: { pieces: { format: 'legend', position, cards: legendCards } },
+        })),
+        ...[
+          ['english/vunion', '001', 1],
+          ['english/vunion', '002', 2],
+          ['english/vunion', '003', 3],
+          ['english/vunion', '004', 4],
+        ].map(([setId, cardId, position]) => sourceCard({
+          setId:         setId as string,
+          cardId:        cardId as string,
+          name:          'Mewtwo V-UNION',
+          englishName:   'Mewtwo V-UNION',
+          dataOverrides: { pieces: { format: 'v_union', position, cards: vUnionCards } },
+        })),
+      ],
+    });
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    expect(run.result).toMatchObject({
+      sourceCards: 6,
+      cards:       { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      identities:  { total: 2, allocated: 2, retained: 0 },
+    });
+
+    const mappings = await database!.select().from(CardSourceMapping);
+    expect(mappings).toHaveLength(6);
+    const legendCardIds = new Set(mappings
+      .filter(row => row.sourceSetId === 'english/legend')
+      .map(row => row.cardId));
+    const vUnionCardIds = new Set(mappings
+      .filter(row => row.sourceSetId === 'english/vunion')
+      .map(row => row.cardId));
+    expect(legendCardIds.size).toBe(1);
+    expect(vUnionCardIds.size).toBe(1);
+    expect([...legendCardIds][0]).not.toBe([...vUnionCardIds][0]);
+  });
+
+  test.skipIf(!testDatabase)('auto-continues existing identities for card-level moved declarations', async () => {
+    await seedSource({
+      cards: [sourceCard({ cardId: '007' })],
+      texts: [sourceText({ cardId: '007' })],
+    });
+    const first = await runProjectionTask({ dryRun: false });
+    expect(first.error).toBeNull();
+    const [originalIdentity] = await database!.select().from(CardIdentityAllocation);
+    const originalCardId = originalIdentity!.cardId;
+
+    await database!.delete(CardCorpusCard).where(eq(CardCorpusCard.cardId, '007'));
+    await database!.delete(CardCorpusText).where(eq(CardCorpusText.cardId, '007'));
+    await seedSource({
+      cards: [sourceCard({ cardId: '099', date: '2000-01-01' })],
+      texts: [sourceText({ cardId: '099' })],
+      moved: [{
+        kind:            'card',
+        setId:           'english/base-set',
+        addressId:       '007',
+        declaration:     'moved',
+        targetKind:      'card',
+        targetSetId:     'english/base-set',
+        targetAddressId: '099',
+        targets:         [{ $kind: 'card', set: 'english/base-set', id: '099' }],
+      }],
+    });
+
+    const moved = await runProjectionTask({ dryRun: false });
+    expect(moved.error).toBeNull();
+    expect(moved.result).toMatchObject({
+      cards:      { inserted: 0, updated: 0, deleted: 0, unchanged: 1 },
+      identities: { total: 1, allocated: 0, retained: 1 },
+    });
+
+    const cards = await database!.select().from(Card);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ cardId: originalCardId, deletedAt: null });
+
+    const mappings = await database!.select().from(CardSourceMapping);
+    expect(mappings.find(row => row.sourceCardId === '099')).toMatchObject({
+      cardId: originalCardId,
+      active: true,
+    });
+    expect(mappings.find(row => row.sourceCardId === '007')).toMatchObject({
+      cardId: originalCardId,
+      active: false,
+    });
+  });
+
+  test.skipIf(!testDatabase)('blocks moved merges across existing identities and splits of existing identities', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '008', name: 'Charmander', englishName: 'Charmander' }),
+      ],
+      texts: [
+        sourceText({ cardId: '007', name: 'Squirtle' }),
+        sourceText({ cardId: '008', name: 'Charmander' }),
+      ],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const originalCards = await database!.select().from(Card);
+
+    await seedSource({
+      moved: [{
+        kind:            'card',
+        setId:           'english/base-set',
+        addressId:       '007',
+        declaration:     'merged',
+        targetKind:      'card',
+        targetSetId:     'english/base-set',
+        targetAddressId: '008',
+        targets:         [{ $kind: 'card', set: 'english/base-set', id: '008' }],
+      }],
+    });
+    const merged = await runProjectionTask({ dryRun: false });
+    expect(merged.error?.message).toContain('多个已有卡牌身份');
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({
+      cards: [sourceCard({ cardId: '007' })],
+      texts: [sourceText({ cardId: '007' })],
+    });
+    const seeded = await runProjectionTask({ dryRun: false });
+    expect(seeded.error).toBeNull();
+    await database!.delete(CardCorpusCard).where(eq(CardCorpusCard.cardId, '007'));
+    await database!.delete(CardCorpusText).where(eq(CardCorpusText.cardId, '007'));
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '008', name: 'Squirtle A', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '009', name: 'Squirtle B', englishName: 'Charmander' }),
+      ],
+      moved: [{
+        kind:        'card',
+        setId:       'english/base-set',
+        addressId:   '007',
+        declaration: 'split',
+        targets:     [
+          { $kind: 'card', set: 'english/base-set', id: '008' },
+          { $kind: 'card', set: 'english/base-set', id: '009' },
+        ],
+      }],
+    });
+    const split = await runProjectionTask({ dryRun: true });
+    expect(split.error?.message).toContain('拆分');
+    expect(await database!.select().from(Card)).toHaveLength(1);
+  });
+
+  test.skipIf(!testDatabase)('assigns initial card ids to missing-text duplicate slug buckets in deterministic order', async () => {
+    const missingTextInput = '[null,[],null,null,[],0,[],[],[],[],null]';
+    const slug = slugifyPokemonName('Missingno');
+    await seedSource({
+      cards: [
+        sourceCard({ setId: 'english/zeta', cardId: '002', name: 'Missingno', englishName: 'Missingno', date: '2001-01-01' }),
+        sourceCard({ setId: 'english/alpha', cardId: '010', name: 'Missingno', englishName: 'Missingno', date: '2001-01-01' }),
+        sourceCard({ setId: 'english/alpha', cardId: '002', name: 'Missingno', englishName: 'Missingno', date: '2001-01-01' }),
+      ],
+    });
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result).toMatchObject({
+      sourceCards: 3,
+      cards:       { inserted: 3, updated: 0, deleted: 0, unchanged: 0 },
+      identities:  { total: 3, allocated: 3, retained: 0 },
+    });
+    expect(await database!.select().from(CardIdentityAllocation)).toHaveLength(0);
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    const expectedCards = new Map([
+      ['english/alpha/002', `${slug}--${shortHash(missingTextInput)}`],
+      ['english/alpha/010', `${slug}--${shortHash(`${missingTextInput}#1`)}`],
+      ['english/zeta/002', `${slug}--${shortHash(`${missingTextInput}#2`)}`],
+    ]);
+    const identities = await database!.select().from(CardIdentityAllocation);
+    expect(identities).toHaveLength(3);
+    for (const identity of identities) {
+      const sourceKey = `${identity.representativeSetId}/${identity.representativeCardId}`;
+      const expectedCardId = expectedCards.get(sourceKey);
+      expect(expectedCardId).toBeDefined();
+      expect(identity.cardId).toBe(expectedCardId!);
+      expect(identity.hashInput).toBe(missingTextInput);
+      expect(identity.slug).toBe(slug);
+    }
+
+    const rerun = await runProjectionTask({ dryRun: false });
+    expect(rerun.error).toBeNull();
+    expect(rerun.result?.identities).toEqual({ total: 3, allocated: 0, retained: 3 });
   });
 
   test.skipIf(!testDatabase)('projects trainer cards with a bare slug when the name is unique', async () => {

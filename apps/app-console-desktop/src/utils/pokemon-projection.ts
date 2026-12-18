@@ -4,6 +4,11 @@ import type { PokemonProjectionHistoryTask } from '@tcg-cards/model/pokemon/proj
 export function pokemonProjectionWarningLabel(type: string): string {
   if (type === 'missing_source_card') return '来源卡牌缺失';
   if (type === 'missing_play') return '重印分组缺失';
+  if (type === 'unread_play_member') return '重印成员待核查';
+  if (type === 'missing_painting_member') return '插画同卡成员缺失';
+  if (type === 'missing_counterpart_target') return '对应卡牌缺失';
+  if (type === 'missing_piece_card') return '分体成员缺失';
+  if (type === 'missing_moved_target') return '地址变更目标缺失';
   if (type === 'mixed_card_kind') return '卡牌类型不一致';
   if (type === 'unsupported_language') return '语言暂不支持';
   return '其他提示';

@@ -1,6 +1,19 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 
-import { Card, CardLocalization, CardIdentityAllocation, CardProjectionRun, CardSourceMapping, CardCorpusCard, CardCorpusPlay, CardCorpusPlayMember, CardCorpusText } from '@tcg-cards/db/schema/local/pokemon';
+import {
+  Card,
+  CardLocalization,
+  CardIdentityAllocation,
+  CardProjectionRun,
+  CardSourceMapping,
+  CardCorpusCard,
+  CardCorpusCounterpart,
+  CardCorpusMoved,
+  CardCorpusPaintingMember,
+  CardCorpusPlay,
+  CardCorpusPlayMember,
+  CardCorpusText,
+} from '@tcg-cards/db/schema/local/pokemon';
 import type { LocalDb } from '../../hearthstone/hsdata-local-db';
 import { canonicalJson } from '../cardcorpus/canonical';
 import type {
@@ -17,6 +30,9 @@ import {
   type ProjectionExistingIdentity,
   type ProjectionExistingMapping,
   type ProjectionSourceCard,
+  type ProjectionSourceCounterpart,
+  type ProjectionSourceMoved,
+  type ProjectionSourcePaintingMember,
   type ProjectionSourcePlay,
   type ProjectionSourcePlayMember,
   type ProjectionSourceTextRow,
@@ -48,12 +64,15 @@ function batches<T>(rows: readonly T[], size = batchSize): T[][] {
 
 /** Reads all current source rows needed by the minimal Card projection. */
 async function loadSourceRows(executor: DbExecutor): Promise<{
-  cards:       ProjectionSourceCard[];
-  texts:       ProjectionSourceTextRow[];
-  plays:       ProjectionSourcePlay[];
-  playMembers: ProjectionSourcePlayMember[];
+  cards:           ProjectionSourceCard[];
+  texts:           ProjectionSourceTextRow[];
+  plays:           ProjectionSourcePlay[];
+  playMembers:     ProjectionSourcePlayMember[];
+  paintingMembers: ProjectionSourcePaintingMember[];
+  counterparts:    ProjectionSourceCounterpart[];
+  moved:           ProjectionSourceMoved[];
 }> {
-  const [cards, texts, plays, playMembers] = await Promise.all([
+  const [cards, texts, plays, playMembers, paintingMembers, counterparts, moved] = await Promise.all([
     executor.select({
       setId:       CardCorpusCard.setId,
       cardId:      CardCorpusCard.cardId,
@@ -76,9 +95,34 @@ async function loadSourceRows(executor: DbExecutor): Promise<{
       playId: CardCorpusPlayMember.playId,
       setId:  CardCorpusPlayMember.setId,
       cardId: CardCorpusPlayMember.cardId,
+      basis:  CardCorpusPlayMember.basis,
     }).from(CardCorpusPlayMember),
+    executor.select({
+      paintingId: CardCorpusPaintingMember.paintingId,
+      groupIndex: CardCorpusPaintingMember.groupIndex,
+      setId:      CardCorpusPaintingMember.setId,
+      cardId:     CardCorpusPaintingMember.cardId,
+    }).from(CardCorpusPaintingMember),
+    executor.select({
+      setId:        CardCorpusCounterpart.setId,
+      cardId:       CardCorpusCounterpart.cardId,
+      targetSetId:  CardCorpusCounterpart.targetSetId,
+      targetCardId: CardCorpusCounterpart.targetCardId,
+    }).from(CardCorpusCounterpart),
+    executor.select({
+      kind:            CardCorpusMoved.kind,
+      setId:           CardCorpusMoved.setId,
+      cardId:          CardCorpusMoved.cardId,
+      addressId:       CardCorpusMoved.addressId,
+      declaration:     CardCorpusMoved.declaration,
+      targetKind:      CardCorpusMoved.targetKind,
+      targetSetId:     CardCorpusMoved.targetSetId,
+      targetCardId:    CardCorpusMoved.targetCardId,
+      targetAddressId: CardCorpusMoved.targetAddressId,
+      targets:         CardCorpusMoved.targets,
+    }).from(CardCorpusMoved),
   ]);
-  return { cards, texts, plays, playMembers };
+  return { cards, texts, plays, playMembers, paintingMembers, counterparts, moved };
 }
 
 /** Reads persisted source mappings and first-allocation identities. */

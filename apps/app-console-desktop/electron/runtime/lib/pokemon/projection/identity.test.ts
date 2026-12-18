@@ -186,4 +186,36 @@ describe('Pokémon projection identity helpers', () => {
       ['one', { cardId: 'potion', retry: 0 }],
     ]));
   });
+
+  test('assigns golden suffixes to missing-text duplicate slug buckets in source-key order', () => {
+    const emptyInput = encodePokemonHashInput(buildPokemonHashInput(null));
+    expect(emptyInput).toBe('[null,[],null,null,[],0,[],[],[],[],null]');
+    const candidates = [
+      {
+        key:          'zeta',
+        slug:         'missingno',
+        kind:         'pokemon' as const,
+        hashInput:    emptyInput,
+        minSourceKey: { setId: 'english/zeta', cardId: '002' },
+      },
+      {
+        key:          'alpha-late',
+        slug:         'missingno',
+        kind:         'pokemon' as const,
+        hashInput:    emptyInput,
+        minSourceKey: { setId: 'english/alpha', cardId: '010' },
+      },
+      {
+        key:          'alpha-early',
+        slug:         'missingno',
+        kind:         'pokemon' as const,
+        hashInput:    emptyInput,
+        minSourceKey: { setId: 'english/alpha', cardId: '002' },
+      },
+    ];
+    const allocated = allocateNewCardIds(candidates, []);
+    expect(allocated.get('alpha-early')?.cardId).toBe('missingno--51e8');
+    expect(allocated.get('alpha-late')?.cardId).toBe('missingno--6142');
+    expect(allocated.get('zeta')?.cardId).toBe('missingno--d66e');
+  });
 });
