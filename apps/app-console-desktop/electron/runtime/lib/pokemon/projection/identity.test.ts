@@ -9,6 +9,7 @@ import {
   languagePriority,
   normalizeMoveName,
   ProjectionIdentityError,
+  releaseDateLowerBound,
   releaseDateUpperBound,
   shortHash,
   slugifyPokemonName,
@@ -105,6 +106,10 @@ describe('Pokémon projection identity helpers', () => {
     expect(releaseDateUpperBound('2003')).toBe('2003-12-31');
     expect(releaseDateUpperBound('2004-02')).toBe('2004-02-31');
     expect(releaseDateUpperBound(undefined)).toBe('9999');
+    expect(releaseDateLowerBound('2003')).toBe('2003-01-01');
+    expect(releaseDateLowerBound('2004-02')).toBe('2004-02-01');
+    expect(releaseDateLowerBound('2004-02-03')).toBe('2004-02-03');
+    expect(releaseDateLowerBound(undefined)).toBeNull();
     expect(languagePriority('ja')).toBe(0);
     expect(languagePriority('en')).toBe(1);
     expect(languagePriority('fr')).toBe(2);

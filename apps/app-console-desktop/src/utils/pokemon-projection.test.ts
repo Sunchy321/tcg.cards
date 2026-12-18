@@ -20,6 +20,11 @@ describe('Pokémon projection page copy', () => {
     expect(pokemonProjectionWarningLabel('missing_piece_card')).toBe('分体成员缺失');
     expect(pokemonProjectionWarningLabel('missing_moved_target')).toBe('地址变更目标缺失');
     expect(pokemonProjectionWarningLabel('mixed_card_kind')).toBe('卡牌类型不一致');
+    expect(pokemonProjectionWarningLabel('missing_set_type')).toBe('系列类型缺失');
+    expect(pokemonProjectionWarningLabel('missing_species_family')).toBe('物种家族资料缺失');
+    expect(pokemonProjectionWarningLabel('missing_species_category')).toBe('物种分类资料缺失');
+    expect(pokemonProjectionWarningLabel('missing_species_form')).toBe('物种形态资料缺失');
+    expect(pokemonProjectionWarningLabel('duplicate_species_form')).toBe('物种形态重复');
     expect(pokemonProjectionWarningLabel('unknown_code')).toBe('其他提示');
     expect(pokemonProjectionChangeSummary({ inserted: 1, updated: 2, deleted: 3, unchanged: 4 }))
       .toBe('新增 1 · 更新 2 · 移除 3 · 未变化 4');

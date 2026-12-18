@@ -9,11 +9,19 @@ import {
   CardSourceMapping,
   CardCorpusCard,
   CardCorpusCounterpart,
+  CardCorpusFamily,
   CardCorpusMoved,
   CardCorpusPaintingMember,
   CardCorpusPlay,
   CardCorpusPlayMember,
+  CardCorpusSet,
+  CardCorpusSpecies,
   CardCorpusText,
+  Set as PokemonSet,
+  SetLocalization as PokemonSetLocalization,
+  Species as PokemonSpecies,
+  SpeciesForm as PokemonSpeciesForm,
+  SpeciesLocalization as PokemonSpeciesLocalization,
 } from '@tcg-cards/db/schema/local/pokemon';
 import type { PokemonProjectionResult } from '@tcg-cards/model/pokemon/projection';
 
@@ -125,6 +133,94 @@ function sourceText(overrides: {
   };
 }
 
+/** Minimal source set fixture stored in cardcorpus_sets. */
+function sourceSet(overrides: {
+  setId?:        string;
+  language?:     string;
+  name?:         string;
+  englishName?:  string;
+  code?:         string | null;
+  releaseDate?:  string | null;
+  type?:         string;
+  printedTotal?: number | null;
+} = {}) {
+  const setId = overrides.setId ?? 'english/base-set';
+  const language = overrides.language ?? 'en';
+  const name = overrides.name ?? 'Base Set';
+  const englishName = overrides.englishName ?? 'Base Set';
+  const code = overrides.code === undefined ? 'BS' : overrides.code;
+  return {
+    setId,
+    catalog: language === 'ja' ? 'japanese' : language === 'zh-Hans' ? 'zh-hans' : 'english',
+    language,
+    name,
+    englishName,
+    code,
+    eraId:   'english/original-series',
+    data:    {
+      id:           setId,
+      language,
+      name,
+      englishName,
+      type:         overrides.type ?? 'expansion',
+      code:         code ?? undefined,
+      printedTotal: overrides.printedTotal === undefined ? 102 : overrides.printedTotal,
+      ...(overrides.releaseDate === null
+        ? {}
+        : { released: { date: overrides.releaseDate ?? '1999-01-09' } }),
+    },
+    hash,
+  };
+}
+
+/** Minimal source species fixture stored in cardcorpus_species. */
+function sourceSpecies(overrides: {
+  dex?:        number;
+  name?:       string;
+  generation?: number;
+  familyId?:   string;
+  category?:   string | null;
+  names?:      Record<string, string>;
+  types?:      string[];
+  forms?:      Array<Record<string, unknown>>;
+} = {}) {
+  const dex = overrides.dex ?? 52;
+  const name = overrides.name ?? 'Meowth';
+  const generation = overrides.generation ?? 1;
+  const familyId = overrides.familyId ?? 'meowth';
+  const category = overrides.category === undefined ? 'Scratch Cat Pokémon' : overrides.category;
+  return {
+    dex,
+    name,
+    generation,
+    familyId,
+    data: {
+      dex,
+      name,
+      generation,
+      ...(category === null ? {} : { category }),
+      family: { $kind: 'pokemon-family', id: familyId },
+      names:  overrides.names ?? { en: name, ja: 'ニャース' },
+      types:  overrides.types ?? ['normal'],
+      forms:  overrides.forms ?? [{ id: String(dex), name, generation }],
+    },
+    hash,
+  };
+}
+
+/** Minimal evolution family fixture stored in cardcorpus_families. */
+function sourceFamily(familyId: string, species: Array<Record<string, unknown>>) {
+  return {
+    familyId,
+    data: {
+      id:          familyId,
+      species,
+      transitions: [],
+    },
+    hash,
+  };
+}
+
 /** Minimal play group fixture stored in cardcorpus_plays. */
 function sourcePlay(playId: string, name: string) {
   return {
@@ -139,6 +235,9 @@ function sourcePlay(playId: string, name: string) {
 async function seedSource(options: {
   cards?:           ReturnType<typeof sourceCard>[];
   texts?:           ReturnType<typeof sourceText>[];
+  sets?:            ReturnType<typeof sourceSet>[];
+  species?:         ReturnType<typeof sourceSpecies>[];
+  families?:        ReturnType<typeof sourceFamily>[];
   plays?:           Array<{ play: ReturnType<typeof sourcePlay>, members: Array<{ setId: string, cardId: string, basis?: string }> }>;
   paintingMembers?: Array<{ paintingId: string, groupIndex: number, setId: string, cardId: string }>;
   counterparts?:    Array<{ setId: string, cardId: string, targetCatalog?: string, targetSetId: string, targetCardId: string }>;
@@ -157,6 +256,9 @@ async function seedSource(options: {
 }): Promise<void> {
   if (options.cards && options.cards.length > 0) await database!.insert(CardCorpusCard).values(options.cards);
   if (options.texts && options.texts.length > 0) await database!.insert(CardCorpusText).values(options.texts);
+  if (options.sets && options.sets.length > 0) await database!.insert(CardCorpusSet).values(options.sets);
+  if (options.species && options.species.length > 0) await database!.insert(CardCorpusSpecies).values(options.species);
+  if (options.families && options.families.length > 0) await database!.insert(CardCorpusFamily).values(options.families);
   if (options.plays && options.plays.length > 0) {
     await database!.insert(CardCorpusPlay).values(options.plays.map(entry => entry.play));
     const members = options.plays.flatMap(entry => entry.members.map((member, position) => ({
@@ -242,11 +344,19 @@ async function runProjectionTask(params: { dryRun: boolean }) {
 const cleanTables = sqlTruncate([
   'pokemon.card_localizations',
   'pokemon.cards',
+  'pokemon.set_localizations',
+  'pokemon.sets',
+  'pokemon.species_localizations',
+  'pokemon.species_forms',
+  'pokemon.species',
   'pokemon_data.card_source_mappings',
   'pokemon_data.card_identity_allocations',
   'pokemon_data.card_projection_runs',
   'pokemon_data.cardcorpus_cards',
   'pokemon_data.cardcorpus_texts',
+  'pokemon_data.cardcorpus_sets',
+  'pokemon_data.cardcorpus_species',
+  'pokemon_data.cardcorpus_families',
   'pokemon_data.cardcorpus_plays',
   'pokemon_data.cardcorpus_play_members',
   'pokemon_data.cardcorpus_painting_members',
@@ -832,5 +942,256 @@ describe('Pokémon projection task', () => {
     expect(card).toMatchObject({ cardId: 'potion', kind: 'trainer' });
     const [identity] = await database!.select().from(CardIdentityAllocation);
     expect(identity?.hashInput).toBe('[null,[],null,null,[],0,[],[],[],[],null]');
+  });
+
+  test.skipIf(!testDatabase)('projects sets by source id and species, forms and localized names', async () => {
+    const family = sourceFamily('meowth', [
+      {
+        dex:      52,
+        name:     'Meowth',
+        category: 'Scratch Cat Pokémon',
+        forms:    [
+          { id: '52', name: 'Meowth', generation: 1 },
+          { id: '52:galar', name: 'Galarian Meowth', category: 'regional', generation: 8 },
+        ],
+      },
+      {
+        dex:   53,
+        name:  'Persian',
+        forms: [{ id: '53', name: 'Persian', generation: 1 }],
+      },
+    ]);
+    await seedSource({
+      sets: [
+        sourceSet({ setId: 'english/base-set', language: 'en', code: 'BS', releaseDate: '1999-01-09' }),
+        sourceSet({
+          setId:       'japanese/base-set',
+          language:    'ja',
+          code:        'BS',
+          name:        '基本セット',
+          englishName: 'Base Set',
+          releaseDate: '1999-01',
+        }),
+        sourceSet({
+          setId:        'zh-hans/collect-151',
+          language:     'zh-Hans',
+          code:         '151C',
+          name:         '收集啦151',
+          englishName:  'Collect 151',
+          type:         'special_expansion',
+          releaseDate:  '2025-11',
+          printedTotal: 151,
+        }),
+        sourceSet({
+          setId:        'french/partial',
+          language:     'fr',
+          code:         null,
+          name:         'Partiel',
+          englishName:  'Partial',
+          releaseDate:  '2000',
+          printedTotal: null,
+        }),
+      ],
+      species: [
+        sourceSpecies({
+          dex:   52,
+          names: {
+            'en':      'Meowth',
+            'ja':      'ニャース',
+            'zh-Hans': '喵喵',
+            'zh-Hant': '喵喵',
+            'th':      'เนียส',
+            'ja-Hrkt': 'ニャース',
+          },
+          forms: [
+            { id: '52', name: 'Meowth', generation: 1 },
+            { id: '52:galar', name: 'Galarian Meowth' },
+          ],
+        }),
+        sourceSpecies({
+          dex:      53,
+          name:     'Persian',
+          category: 'Classy Cat Pokémon',
+          names:    { en: 'Persian', ja: 'ペルシアン' },
+          forms:    [{ id: '53', name: 'Persian', generation: 1 }],
+        }),
+      ],
+      families: [family],
+    });
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result).toMatchObject({
+      dryRun:               true,
+      sourceSets:           4,
+      sourceSpecies:        2,
+      sets:                 { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+      setLocalizations:     { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+      species:              { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      speciesForms:         { inserted: 3, updated: 0, deleted: 0, unchanged: 0 },
+      speciesLocalizations: { inserted: 7, updated: 0, deleted: 0, unchanged: 0 },
+    });
+    expect(await database!.select().from(PokemonSet)).toHaveLength(0);
+    expect(await database!.select().from(PokemonSetLocalization)).toHaveLength(0);
+    expect(await database!.select().from(PokemonSpecies)).toHaveLength(0);
+    expect(await database!.select().from(PokemonSpeciesForm)).toHaveLength(0);
+    expect(await database!.select().from(PokemonSpeciesLocalization)).toHaveLength(0);
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    expect(run.result).toMatchObject({
+      dryRun:               false,
+      sourceSets:           4,
+      sourceSpecies:        2,
+      sets:                 { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+      setLocalizations:     { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+      species:              { inserted: 2, updated: 0, deleted: 0, unchanged: 0 },
+      speciesForms:         { inserted: 3, updated: 0, deleted: 0, unchanged: 0 },
+      speciesLocalizations: { inserted: 7, updated: 0, deleted: 0, unchanged: 0 },
+    });
+
+    const setRows = await database!.select().from(PokemonSet);
+    expect(setRows).toHaveLength(4);
+    const setsById = new Map(setRows.map(row => [row.setId, row]));
+    expect(setsById.get('english/base-set')).toMatchObject({
+      code:        'BS',
+      type:        'expansion',
+      name:        'Base Set',
+      printedSize: 102,
+      releaseDate: '1999-01-09',
+      langs:       ['en'],
+      deletedAt:   null,
+    });
+    expect(setsById.get('japanese/base-set')).toMatchObject({
+      code:        'BS',
+      name:        'Base Set',
+      releaseDate: '1999-01-01',
+      langs:       ['ja'],
+    });
+    expect(setsById.get('zh-hans/collect-151')).toMatchObject({
+      code:        '151C',
+      type:        'special_expansion',
+      printedSize: 151,
+      releaseDate: '2025-11-01',
+      langs:       ['zhs'],
+    });
+    expect(setsById.get('french/partial')).toMatchObject({
+      code:        null,
+      printedSize: null,
+      releaseDate: '2000-01-01',
+      langs:       ['fr'],
+    });
+
+    const setLocalizationRows = await database!.select().from(PokemonSetLocalization);
+    expect(setLocalizationRows).toHaveLength(4);
+    expect(setLocalizationRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({ setId: 'english/base-set', lang: 'en', name: 'Base Set' }),
+      expect.objectContaining({ setId: 'japanese/base-set', lang: 'ja', name: '基本セット' }),
+      expect.objectContaining({ setId: 'zh-hans/collect-151', lang: 'zhs', name: '收集啦151' }),
+      expect.objectContaining({ setId: 'french/partial', lang: 'fr', name: 'Partiel' }),
+    ]));
+
+    const speciesRows = await database!.select().from(PokemonSpecies);
+    expect(speciesRows).toHaveLength(2);
+    const speciesByDex = new Map(speciesRows.map(row => [row.dex, row]));
+    expect(speciesByDex.get(52)).toMatchObject({
+      name:       'Meowth',
+      generation: 1,
+      category:   'Scratch Cat Pokémon',
+      family:     'meowth',
+      types:      ['normal'],
+      deletedAt:  null,
+    });
+    expect(speciesByDex.get(53)).toMatchObject({
+      name:       'Persian',
+      generation: 1,
+      category:   'Classy Cat Pokémon',
+      family:     'meowth',
+      types:      ['normal'],
+    });
+
+    const formRows = await database!.select().from(PokemonSpeciesForm);
+    expect(formRows).toHaveLength(3);
+    const formByKey = new Map(formRows.map(row => [`${row.dex}/${row.id}`, row]));
+    expect(formByKey.get('52/52')).toMatchObject({
+      name:       'Meowth',
+      category:   null,
+      generation: 1,
+      deletedAt:  null,
+    });
+    expect(formByKey.get('52/52:galar')).toMatchObject({
+      name:       'Galarian Meowth',
+      category:   'regional',
+      generation: 8,
+    });
+    expect(formByKey.get('53/53')).toMatchObject({
+      name:       'Persian',
+      category:   null,
+      generation: 1,
+    });
+
+    const speciesLocalizationRows = await database!.select().from(PokemonSpeciesLocalization);
+    expect(speciesLocalizationRows).toHaveLength(7);
+    const namesByKey = new Map(
+      speciesLocalizationRows.map(row => [`${row.dex}/${row.locale}`, row.name]),
+    );
+    expect(namesByKey.get('52/zhs')).toBe('喵喵');
+    expect(namesByKey.get('52/zht')).toBe('喵喵');
+    expect(namesByKey.get('52/ja')).toBe('ニャース');
+    expect(namesByKey.get('52/en')).toBe('Meowth');
+    expect(namesByKey.get('53/ja')).toBe('ペルシアン');
+    expect(speciesLocalizationRows.filter(row => row.dex === 52)).toHaveLength(5);
+
+    const setUpdatedAts = setRows.map(row => row.updatedAt);
+    const speciesUpdatedAts = speciesRows.map(row => row.updatedAt);
+    const formUpdatedAts = formRows.map(row => row.updatedAt);
+    const rerun = await runProjectionTask({ dryRun: false });
+    expect(rerun.error).toBeNull();
+    expect(rerun.result).toMatchObject({
+      sets:                 { inserted: 0, updated: 0, deleted: 0, unchanged: 4 },
+      setLocalizations:     { inserted: 0, updated: 0, deleted: 0, unchanged: 4 },
+      species:              { inserted: 0, updated: 0, deleted: 0, unchanged: 2 },
+      speciesForms:         { inserted: 0, updated: 0, deleted: 0, unchanged: 3 },
+      speciesLocalizations: { inserted: 0, updated: 0, deleted: 0, unchanged: 7 },
+    });
+    expect((await database!.select().from(PokemonSet)).map(row => row.updatedAt)).toEqual(setUpdatedAts);
+    expect((await database!.select().from(PokemonSpecies)).map(row => row.updatedAt)).toEqual(speciesUpdatedAts);
+    expect((await database!.select().from(PokemonSpeciesForm)).map(row => row.updatedAt)).toEqual(formUpdatedAts);
+  });
+
+  test.skipIf(!testDatabase)('rolls back set and species writes and keeps the previous version on failure', async () => {
+    await seedSource({
+      sets:     [sourceSet()],
+      species:  [sourceSpecies()],
+      families: [sourceFamily('meowth', [
+        {
+          dex:      52,
+          name:     'Meowth',
+          category: 'Scratch Cat Pokémon',
+          forms:    [{ id: '52', name: 'Meowth', generation: 1 }],
+        },
+      ])],
+    });
+    const first = await runProjectionTask({ dryRun: false });
+    expect(first.error).toBeNull();
+    const originalSets = await database!.select().from(PokemonSet);
+    const originalSetLocalizations = await database!.select().from(PokemonSetLocalization);
+    const originalSpecies = await database!.select().from(PokemonSpecies);
+    const originalSpeciesForms = await database!.select().from(PokemonSpeciesForm);
+    const originalSpeciesLocalizations = await database!.select().from(PokemonSpeciesLocalization);
+
+    await database!.update(CardCorpusSet)
+      .set({ data: sourceSet({ printedTotal: -1 }).data })
+      .where(eq(CardCorpusSet.setId, 'english/base-set'));
+
+    const failed = await runProjectionTask({ dryRun: false });
+    expect(failed.error).not.toBeNull();
+    expect(failed.result).toBeNull();
+
+    expect(await database!.select().from(PokemonSet)).toEqual(originalSets);
+    expect(await database!.select().from(PokemonSetLocalization)).toEqual(originalSetLocalizations);
+    expect(await database!.select().from(PokemonSpecies)).toEqual(originalSpecies);
+    expect(await database!.select().from(PokemonSpeciesForm)).toEqual(originalSpeciesForms);
+    expect(await database!.select().from(PokemonSpeciesLocalization)).toEqual(originalSpeciesLocalizations);
   });
 });

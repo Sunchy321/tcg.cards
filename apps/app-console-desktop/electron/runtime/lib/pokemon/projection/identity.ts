@@ -146,6 +146,15 @@ export function releaseDateUpperBound(value: string | null | undefined): string 
   return value;
 }
 
+/** Expands a partial release date to a valid interval start date, or null when absent. */
+export function releaseDateLowerBound(value: string | null | undefined): string | null {
+  if (!value) return null;
+  if (/^\d{4}$/.test(value)) return `${value}-01-01`;
+  if (/^\d{4}-\d{2}$/.test(value)) return `${value}-01`;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  return null;
+}
+
 /** Language priority for representative selection: Japanese, then English, then others. */
 export function languagePriority(language: string): number {
   if (language === 'ja') return 0;

@@ -8,11 +8,19 @@ import {
   CardSourceMapping,
   CardCorpusCard,
   CardCorpusCounterpart,
+  CardCorpusFamily,
   CardCorpusMoved,
   CardCorpusPaintingMember,
   CardCorpusPlay,
   CardCorpusPlayMember,
+  CardCorpusSet,
+  CardCorpusSpecies,
   CardCorpusText,
+  Set as PokemonSet,
+  SetLocalization as PokemonSetLocalization,
+  Species as PokemonSpecies,
+  SpeciesForm as PokemonSpeciesForm,
+  SpeciesLocalization as PokemonSpeciesLocalization,
 } from '@tcg-cards/db/schema/local/pokemon';
 import type { LocalDb } from '../../hearthstone/hsdata-local-db';
 import { canonicalJson } from '../cardcorpus/canonical';
@@ -26,15 +34,23 @@ import {
   computeProjection,
   type DesiredCard,
   type DesiredCardLocalization,
+  type DesiredSet,
+  type DesiredSetLocalization,
+  type DesiredSpecies,
+  type DesiredSpeciesForm,
+  type DesiredSpeciesLocalization,
   type ProjectionComputation,
   type ProjectionExistingIdentity,
   type ProjectionExistingMapping,
   type ProjectionSourceCard,
   type ProjectionSourceCounterpart,
+  type ProjectionSourceFamily,
   type ProjectionSourceMoved,
   type ProjectionSourcePaintingMember,
   type ProjectionSourcePlay,
   type ProjectionSourcePlayMember,
+  type ProjectionSourceSet,
+  type ProjectionSourceSpecies,
   type ProjectionSourceTextRow,
 } from './project';
 
@@ -62,17 +78,31 @@ function batches<T>(rows: readonly T[], size = batchSize): T[][] {
   return result;
 }
 
-/** Reads all current source rows needed by the minimal Card projection. */
+/** Reads all current source rows needed by the projection. */
 async function loadSourceRows(executor: DbExecutor): Promise<{
   cards:           ProjectionSourceCard[];
   texts:           ProjectionSourceTextRow[];
+  sets:            ProjectionSourceSet[];
+  species:         ProjectionSourceSpecies[];
+  families:        ProjectionSourceFamily[];
   plays:           ProjectionSourcePlay[];
   playMembers:     ProjectionSourcePlayMember[];
   paintingMembers: ProjectionSourcePaintingMember[];
   counterparts:    ProjectionSourceCounterpart[];
   moved:           ProjectionSourceMoved[];
 }> {
-  const [cards, texts, plays, playMembers, paintingMembers, counterparts, moved] = await Promise.all([
+  const [
+    cards,
+    texts,
+    sets,
+    species,
+    families,
+    plays,
+    playMembers,
+    paintingMembers,
+    counterparts,
+    moved,
+  ] = await Promise.all([
     executor.select({
       setId:       CardCorpusCard.setId,
       cardId:      CardCorpusCard.cardId,
@@ -87,6 +117,25 @@ async function loadSourceRows(executor: DbExecutor): Promise<{
       cardId: CardCorpusText.cardId,
       data:   CardCorpusText.data,
     }).from(CardCorpusText),
+    executor.select({
+      setId:       CardCorpusSet.setId,
+      language:    CardCorpusSet.language,
+      name:        CardCorpusSet.name,
+      englishName: CardCorpusSet.englishName,
+      code:        CardCorpusSet.code,
+      data:        CardCorpusSet.data,
+    }).from(CardCorpusSet),
+    executor.select({
+      dex:        CardCorpusSpecies.dex,
+      name:       CardCorpusSpecies.name,
+      generation: CardCorpusSpecies.generation,
+      familyId:   CardCorpusSpecies.familyId,
+      data:       CardCorpusSpecies.data,
+    }).from(CardCorpusSpecies),
+    executor.select({
+      familyId: CardCorpusFamily.familyId,
+      data:     CardCorpusFamily.data,
+    }).from(CardCorpusFamily),
     executor.select({
       playId: CardCorpusPlay.playId,
       name:   CardCorpusPlay.name,
@@ -122,7 +171,7 @@ async function loadSourceRows(executor: DbExecutor): Promise<{
       targets:         CardCorpusMoved.targets,
     }).from(CardCorpusMoved),
   ]);
-  return { cards, texts, plays, playMembers, paintingMembers, counterparts, moved };
+  return { cards, texts, sets, species, families, plays, playMembers, paintingMembers, counterparts, moved };
 }
 
 /** Reads persisted source mappings and first-allocation identities. */
@@ -152,16 +201,44 @@ async function loadProjectionState(executor: DbExecutor): Promise<{
 
 /** Reads all current domain rows, including soft-deleted ones needed for restoration. */
 async function loadDomainRows(executor: DbExecutor): Promise<{
-  cards:         Array<typeof Card.$inferSelect>;
-  localizations: Array<typeof CardLocalization.$inferSelect>;
-  mappings:      Array<typeof CardSourceMapping.$inferSelect>;
+  cards:                Array<typeof Card.$inferSelect>;
+  localizations:        Array<typeof CardLocalization.$inferSelect>;
+  mappings:             Array<typeof CardSourceMapping.$inferSelect>;
+  sets:                 Array<typeof PokemonSet.$inferSelect>;
+  setLocalizations:     Array<typeof PokemonSetLocalization.$inferSelect>;
+  species:              Array<typeof PokemonSpecies.$inferSelect>;
+  speciesForms:         Array<typeof PokemonSpeciesForm.$inferSelect>;
+  speciesLocalizations: Array<typeof PokemonSpeciesLocalization.$inferSelect>;
 }> {
-  const [cards, localizations, mappings] = await Promise.all([
+  const [
+    cards,
+    localizations,
+    mappings,
+    sets,
+    setLocalizations,
+    species,
+    speciesForms,
+    speciesLocalizations,
+  ] = await Promise.all([
     executor.select().from(Card),
     executor.select().from(CardLocalization),
     executor.select().from(CardSourceMapping),
+    executor.select().from(PokemonSet),
+    executor.select().from(PokemonSetLocalization),
+    executor.select().from(PokemonSpecies),
+    executor.select().from(PokemonSpeciesForm),
+    executor.select().from(PokemonSpeciesLocalization),
   ]);
-  return { cards, localizations, mappings };
+  return {
+    cards,
+    localizations,
+    mappings,
+    sets,
+    setLocalizations,
+    species,
+    speciesForms,
+    speciesLocalizations,
+  };
 }
 
 /** Extracts the comparable content fields of an existing Card row. */
@@ -204,6 +281,63 @@ function localizationKey(cardId: string, locale: string): string {
   return `${cardId}\u0000${locale}`;
 }
 
+/** Extracts the comparable content fields of an existing Set row. */
+function existingSetContent(row: typeof PokemonSet.$inferSelect): DesiredSet {
+  return {
+    setId:       row.setId,
+    code:        row.code,
+    type:        row.type,
+    name:        row.name,
+    printedSize: row.printedSize,
+    releaseDate: row.releaseDate,
+    langs:       row.langs as DesiredSet['langs'],
+    boosters:    row.boosters,
+  };
+}
+
+/** Extracts the comparable content fields of an existing SetLocalization row. */
+function existingSetLocalizationContent(row: typeof PokemonSetLocalization.$inferSelect): DesiredSetLocalization {
+  return {
+    setId: row.setId,
+    lang:  row.lang as DesiredSetLocalization['lang'],
+    name:  row.name,
+  };
+}
+
+/** Extracts the comparable content fields of an existing Species row. */
+function existingSpeciesContent(row: typeof PokemonSpecies.$inferSelect): DesiredSpecies {
+  return {
+    dex:        row.dex,
+    name:       row.name,
+    generation: row.generation,
+    category:   row.category,
+    family:     row.family,
+    types:      row.types,
+  };
+}
+
+/** Extracts the comparable content fields of an existing SpeciesForm row. */
+function existingSpeciesFormContent(row: typeof PokemonSpeciesForm.$inferSelect): DesiredSpeciesForm {
+  return {
+    dex:        row.dex,
+    id:         row.id,
+    name:       row.name,
+    category:   row.category,
+    generation: row.generation,
+  };
+}
+
+/** Extracts the comparable content fields of an existing SpeciesLocalization row. */
+function existingSpeciesLocalizationContent(
+  row: typeof PokemonSpeciesLocalization.$inferSelect,
+): DesiredSpeciesLocalization {
+  return {
+    dex:    row.dex,
+    locale: row.locale as DesiredSpeciesLocalization['locale'],
+    name:   row.name,
+  };
+}
+
 /** Difference plan between computed desired rows and current database rows. */
 interface ProjectionDiff {
   cardCounts:            PokemonProjectionCounts;
@@ -216,15 +350,42 @@ interface ProjectionDiff {
   localizationsToDelete: Array<{ cardId: string, locale: DesiredCardLocalization['locale'] }>;
   mappingsToInsert:      Array<typeof CardSourceMapping.$inferInsert>;
   mappingsToUpdate:      Array<{ sourceSetId: string, sourceCardId: string, cardId: string, active: boolean }>;
+
+  setCounts:                PokemonProjectionCounts;
+  setLocalizationCounts:    PokemonProjectionCounts;
+  setsToInsert:             DesiredSet[];
+  setsToUpdate:             DesiredSet[];
+  setIdsToDelete:           string[];
+  setLocalizationsToInsert: DesiredSetLocalization[];
+  setLocalizationsToUpdate: DesiredSetLocalization[];
+  setLocalizationsToDelete: Array<{ setId: string, lang: DesiredSetLocalization['lang'] }>;
+
+  speciesCounts:                PokemonProjectionCounts;
+  speciesFormCounts:            PokemonProjectionCounts;
+  speciesLocalizationCounts:    PokemonProjectionCounts;
+  speciesToInsert:              DesiredSpecies[];
+  speciesToUpdate:              DesiredSpecies[];
+  speciesDexesToDelete:         number[];
+  speciesFormsToInsert:         DesiredSpeciesForm[];
+  speciesFormsToUpdate:         DesiredSpeciesForm[];
+  speciesFormsToDelete:         Array<{ dex: number, id: string }>;
+  speciesLocalizationsToInsert: DesiredSpeciesLocalization[];
+  speciesLocalizationsToUpdate: DesiredSpeciesLocalization[];
+  speciesLocalizationsToDelete: Array<{ dex: number, locale: DesiredSpeciesLocalization['locale'] }>;
 }
 
 /** Computes only-changed-row mutations and counts for one projection. */
 function buildDiff(
   computed: ProjectionComputation,
   current: {
-    cards:         Array<typeof Card.$inferSelect>;
-    localizations: Array<typeof CardLocalization.$inferSelect>;
-    mappings:      Array<typeof CardSourceMapping.$inferSelect>;
+    cards:                Array<typeof Card.$inferSelect>;
+    localizations:        Array<typeof CardLocalization.$inferSelect>;
+    mappings:             Array<typeof CardSourceMapping.$inferSelect>;
+    sets:                 Array<typeof PokemonSet.$inferSelect>;
+    setLocalizations:     Array<typeof PokemonSetLocalization.$inferSelect>;
+    species:              Array<typeof PokemonSpecies.$inferSelect>;
+    speciesForms:         Array<typeof PokemonSpeciesForm.$inferSelect>;
+    speciesLocalizations: Array<typeof PokemonSpeciesLocalization.$inferSelect>;
   },
 ): ProjectionDiff {
   const cardCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
@@ -313,6 +474,155 @@ function buildDiff(
     }
   }
 
+  const setCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
+  const setsToInsert: DesiredSet[] = [];
+  const setsToUpdate: DesiredSet[] = [];
+  const setIdsToDelete: string[] = [];
+  const existingSets = new Map(current.sets.map(row => [row.setId, row]));
+  const desiredSetIds = new Set(computed.sets.map(set => set.setId));
+  for (const set of computed.sets) {
+    const existing = existingSets.get(set.setId);
+    if (!existing) {
+      setsToInsert.push(set);
+      setCounts.inserted++;
+    } else if (existing.deletedAt != null || canonicalJson(existingSetContent(existing)) !== canonicalJson(set)) {
+      setsToUpdate.push(set);
+      setCounts.updated++;
+    } else {
+      setCounts.unchanged++;
+    }
+  }
+  for (const existing of current.sets) {
+    if (desiredSetIds.has(existing.setId)) continue;
+    if (existing.deletedAt == null) {
+      setIdsToDelete.push(existing.setId);
+      setCounts.deleted++;
+    }
+  }
+
+  const setLocalizationCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
+  const setLocalizationsToInsert: DesiredSetLocalization[] = [];
+  const setLocalizationsToUpdate: DesiredSetLocalization[] = [];
+  const setLocalizationsToDelete: Array<{ setId: string, lang: DesiredSetLocalization['lang'] }> = [];
+  const existingSetLocalizations = new Map(
+    current.setLocalizations.map(row => [localizationKey(row.setId, row.lang), row]),
+  );
+  const desiredSetLocalizationKeys = new Set<string>();
+  for (const localization of computed.setLocalizations) {
+    const key = localizationKey(localization.setId, localization.lang);
+    desiredSetLocalizationKeys.add(key);
+    const existing = existingSetLocalizations.get(key);
+    if (!existing) {
+      setLocalizationsToInsert.push(localization);
+      setLocalizationCounts.inserted++;
+    } else if (existing.deletedAt != null
+      || canonicalJson(existingSetLocalizationContent(existing)) !== canonicalJson(localization)) {
+      setLocalizationsToUpdate.push(localization);
+      setLocalizationCounts.updated++;
+    } else {
+      setLocalizationCounts.unchanged++;
+    }
+  }
+  for (const existing of current.setLocalizations) {
+    if (desiredSetLocalizationKeys.has(localizationKey(existing.setId, existing.lang))) continue;
+    if (existing.deletedAt == null) {
+      setLocalizationsToDelete.push({ setId: existing.setId, lang: existing.lang as DesiredSetLocalization['lang'] });
+      setLocalizationCounts.deleted++;
+    }
+  }
+
+  const speciesCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
+  const speciesToInsert: DesiredSpecies[] = [];
+  const speciesToUpdate: DesiredSpecies[] = [];
+  const speciesDexesToDelete: number[] = [];
+  const existingSpecies = new Map(current.species.map(row => [row.dex, row]));
+  const desiredSpeciesDexes = new Set(computed.species.map(species => species.dex));
+  for (const species of computed.species) {
+    const existing = existingSpecies.get(species.dex);
+    if (!existing) {
+      speciesToInsert.push(species);
+      speciesCounts.inserted++;
+    } else if (existing.deletedAt != null
+      || canonicalJson(existingSpeciesContent(existing)) !== canonicalJson(species)) {
+      speciesToUpdate.push(species);
+      speciesCounts.updated++;
+    } else {
+      speciesCounts.unchanged++;
+    }
+  }
+  for (const existing of current.species) {
+    if (desiredSpeciesDexes.has(existing.dex)) continue;
+    if (existing.deletedAt == null) {
+      speciesDexesToDelete.push(existing.dex);
+      speciesCounts.deleted++;
+    }
+  }
+
+  const speciesFormCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
+  const speciesFormsToInsert: DesiredSpeciesForm[] = [];
+  const speciesFormsToUpdate: DesiredSpeciesForm[] = [];
+  const speciesFormsToDelete: Array<{ dex: number, id: string }> = [];
+  const existingSpeciesForms = new Map(
+    current.speciesForms.map(row => [localizationKey(String(row.dex), row.id), row]),
+  );
+  const desiredSpeciesFormKeys = new Set<string>();
+  for (const form of computed.speciesForms) {
+    const key = localizationKey(String(form.dex), form.id);
+    desiredSpeciesFormKeys.add(key);
+    const existing = existingSpeciesForms.get(key);
+    if (!existing) {
+      speciesFormsToInsert.push(form);
+      speciesFormCounts.inserted++;
+    } else if (existing.deletedAt != null
+      || canonicalJson(existingSpeciesFormContent(existing)) !== canonicalJson(form)) {
+      speciesFormsToUpdate.push(form);
+      speciesFormCounts.updated++;
+    } else {
+      speciesFormCounts.unchanged++;
+    }
+  }
+  for (const existing of current.speciesForms) {
+    if (desiredSpeciesFormKeys.has(localizationKey(String(existing.dex), existing.id))) continue;
+    if (existing.deletedAt == null) {
+      speciesFormsToDelete.push({ dex: existing.dex, id: existing.id });
+      speciesFormCounts.deleted++;
+    }
+  }
+
+  const speciesLocalizationCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
+  const speciesLocalizationsToInsert: DesiredSpeciesLocalization[] = [];
+  const speciesLocalizationsToUpdate: DesiredSpeciesLocalization[] = [];
+  const speciesLocalizationsToDelete: Array<{ dex: number, locale: DesiredSpeciesLocalization['locale'] }> = [];
+  const existingSpeciesLocalizations = new Map(
+    current.speciesLocalizations.map(row => [localizationKey(String(row.dex), row.locale), row]),
+  );
+  const desiredSpeciesLocalizationKeys = new Set<string>();
+  for (const localization of computed.speciesLocalizations) {
+    const key = localizationKey(String(localization.dex), localization.locale);
+    desiredSpeciesLocalizationKeys.add(key);
+    const existing = existingSpeciesLocalizations.get(key);
+    if (!existing) {
+      speciesLocalizationsToInsert.push(localization);
+      speciesLocalizationCounts.inserted++;
+    } else if (existing.deletedAt != null
+      || canonicalJson(existingSpeciesLocalizationContent(existing)) !== canonicalJson(localization)) {
+      speciesLocalizationsToUpdate.push(localization);
+      speciesLocalizationCounts.updated++;
+    } else {
+      speciesLocalizationCounts.unchanged++;
+    }
+  }
+  for (const existing of current.speciesLocalizations) {
+    if (desiredSpeciesLocalizationKeys.has(localizationKey(String(existing.dex), existing.locale))) continue;
+    if (existing.deletedAt == null) {
+      speciesLocalizationsToDelete.push({
+        dex:    existing.dex,
+        locale: existing.locale as DesiredSpeciesLocalization['locale'],
+      });
+      speciesLocalizationCounts.deleted++;
+    }
+  }
+
   return {
     cardCounts,
     localizationCounts,
@@ -324,6 +634,26 @@ function buildDiff(
     localizationsToDelete,
     mappingsToInsert,
     mappingsToUpdate,
+    setCounts,
+    setLocalizationCounts,
+    setsToInsert,
+    setsToUpdate,
+    setIdsToDelete,
+    setLocalizationsToInsert,
+    setLocalizationsToUpdate,
+    setLocalizationsToDelete,
+    speciesCounts,
+    speciesFormCounts,
+    speciesLocalizationCounts,
+    speciesToInsert,
+    speciesToUpdate,
+    speciesDexesToDelete,
+    speciesFormsToInsert,
+    speciesFormsToUpdate,
+    speciesFormsToDelete,
+    speciesLocalizationsToInsert,
+    speciesLocalizationsToUpdate,
+    speciesLocalizationsToDelete,
   };
 }
 
@@ -397,17 +727,126 @@ async function applyDiff(
   for (const batch of batches(computed.newIdentities)) {
     await executor.insert(CardIdentityAllocation).values(batch);
   }
+
+  for (const batch of batches(diff.setsToInsert)) {
+    await executor.insert(PokemonSet).values(batch);
+  }
+  for (const set of diff.setsToUpdate) {
+    await executor.update(PokemonSet)
+      .set({
+        code:        set.code,
+        type:        set.type,
+        name:        set.name,
+        printedSize: set.printedSize,
+        releaseDate: set.releaseDate,
+        langs:       set.langs,
+        boosters:    set.boosters,
+        updatedAt:   now,
+        deletedAt:   null,
+      })
+      .where(eq(PokemonSet.setId, set.setId));
+  }
+  for (const batch of batches(diff.setIdsToDelete)) {
+    await executor.update(PokemonSet)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(inArray(PokemonSet.setId, batch));
+  }
+  for (const batch of batches(diff.setLocalizationsToInsert)) {
+    await executor.insert(PokemonSetLocalization).values(batch);
+  }
+  for (const localization of diff.setLocalizationsToUpdate) {
+    const { setId, lang, ...values } = localization;
+    await executor.update(PokemonSetLocalization)
+      .set({ ...values, updatedAt: now, deletedAt: null })
+      .where(and(eq(PokemonSetLocalization.setId, setId), eq(PokemonSetLocalization.lang, lang)));
+  }
+  for (const localization of diff.setLocalizationsToDelete) {
+    await executor.update(PokemonSetLocalization)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(
+        eq(PokemonSetLocalization.setId, localization.setId),
+        eq(PokemonSetLocalization.lang, localization.lang),
+      ));
+  }
+
+  for (const batch of batches(diff.speciesToInsert)) {
+    await executor.insert(PokemonSpecies).values(batch);
+  }
+  for (const species of diff.speciesToUpdate) {
+    await executor.update(PokemonSpecies)
+      .set({
+        name:       species.name,
+        generation: species.generation,
+        category:   species.category,
+        family:     species.family,
+        types:      species.types,
+        updatedAt:  now,
+        deletedAt:  null,
+      })
+      .where(eq(PokemonSpecies.dex, species.dex));
+  }
+  for (const batch of batches(diff.speciesDexesToDelete)) {
+    await executor.update(PokemonSpecies)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(inArray(PokemonSpecies.dex, batch));
+  }
+  for (const batch of batches(diff.speciesFormsToInsert)) {
+    await executor.insert(PokemonSpeciesForm).values(batch);
+  }
+  for (const form of diff.speciesFormsToUpdate) {
+    await executor.update(PokemonSpeciesForm)
+      .set({
+        name:       form.name,
+        category:   form.category,
+        generation: form.generation,
+        updatedAt:  now,
+        deletedAt:  null,
+      })
+      .where(and(eq(PokemonSpeciesForm.dex, form.dex), eq(PokemonSpeciesForm.id, form.id)));
+  }
+  for (const form of diff.speciesFormsToDelete) {
+    await executor.update(PokemonSpeciesForm)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(eq(PokemonSpeciesForm.dex, form.dex), eq(PokemonSpeciesForm.id, form.id)));
+  }
+  for (const batch of batches(diff.speciesLocalizationsToInsert)) {
+    await executor.insert(PokemonSpeciesLocalization).values(batch);
+  }
+  for (const localization of diff.speciesLocalizationsToUpdate) {
+    const { dex, locale, ...values } = localization;
+    await executor.update(PokemonSpeciesLocalization)
+      .set({ ...values, updatedAt: now, deletedAt: null })
+      .where(and(
+        eq(PokemonSpeciesLocalization.dex, dex),
+        eq(PokemonSpeciesLocalization.locale, locale),
+      ));
+  }
+  for (const localization of diff.speciesLocalizationsToDelete) {
+    await executor.update(PokemonSpeciesLocalization)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(and(
+        eq(PokemonSpeciesLocalization.dex, localization.dex),
+        eq(PokemonSpeciesLocalization.locale, localization.locale),
+      ));
+  }
 }
 
 /** Builds the persisted task result for one completed run. */
 function buildResult(computed: ProjectionComputation, diff: ProjectionDiff, dryRun: boolean): PokemonProjectionResult {
   return {
     dryRun,
-    sourceCards:   computed.sourceCards,
-    cards:         diff.cardCounts,
-    localizations: diff.localizationCounts,
-    identities:    computed.identities,
-    warnings:      computed.warnings,
+    sourceCards:          computed.sourceCards,
+    sourceSets:           computed.sourceSets,
+    sourceSpecies:        computed.sourceSpecies,
+    cards:                diff.cardCounts,
+    localizations:        diff.localizationCounts,
+    sets:                 diff.setCounts,
+    setLocalizations:     diff.setLocalizationCounts,
+    species:              diff.speciesCounts,
+    speciesForms:         diff.speciesFormCounts,
+    speciesLocalizations: diff.speciesLocalizationCounts,
+    identities:           computed.identities,
+    warnings:             computed.warnings,
   };
 }
 

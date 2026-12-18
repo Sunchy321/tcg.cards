@@ -23,11 +23,18 @@ export const pokemonProjectionWarningGroup = z.strictObject({
 
 /** Result persisted by the desktop Pokémon projection task. */
 export const pokemonProjectionResult = z.strictObject({
-  dryRun:        z.boolean(),
-  sourceCards:   z.int().nonnegative(),
-  cards:         pokemonProjectionCounts,
-  localizations: pokemonProjectionCounts,
-  identities:    z.strictObject({
+  dryRun:               z.boolean(),
+  sourceCards:          z.int().nonnegative(),
+  sourceSets:           z.int().nonnegative(),
+  sourceSpecies:        z.int().nonnegative(),
+  cards:                pokemonProjectionCounts,
+  localizations:        pokemonProjectionCounts,
+  sets:                 pokemonProjectionCounts,
+  setLocalizations:     pokemonProjectionCounts,
+  species:              pokemonProjectionCounts,
+  speciesForms:         pokemonProjectionCounts,
+  speciesLocalizations: pokemonProjectionCounts,
+  identities:           z.strictObject({
     total:     z.int().nonnegative(),
     allocated: z.int().nonnegative(),
     retained:  z.int().nonnegative(),

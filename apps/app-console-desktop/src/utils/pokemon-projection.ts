@@ -11,6 +11,11 @@ export function pokemonProjectionWarningLabel(type: string): string {
   if (type === 'missing_moved_target') return '地址变更目标缺失';
   if (type === 'mixed_card_kind') return '卡牌类型不一致';
   if (type === 'unsupported_language') return '语言暂不支持';
+  if (type === 'missing_set_type') return '系列类型缺失';
+  if (type === 'missing_species_family') return '物种家族资料缺失';
+  if (type === 'missing_species_category') return '物种分类资料缺失';
+  if (type === 'missing_species_form') return '物种形态资料缺失';
+  if (type === 'duplicate_species_form') return '物种形态重复';
   return '其他提示';
 }
 

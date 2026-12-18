@@ -37,6 +37,41 @@
             <td class="px-3 py-2 text-right tabular-nums">{{ result.localizations.deleted }}</td>
             <td class="px-3 py-2 text-right tabular-nums">{{ result.localizations.unchanged }}</td>
           </tr>
+          <tr class="border-b border-default">
+            <td class="px-3 py-2 font-medium">系列</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.sets.inserted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.sets.updated }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.sets.deleted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.sets.unchanged }}</td>
+          </tr>
+          <tr class="border-b border-default">
+            <td class="px-3 py-2 font-medium">系列名称</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.setLocalizations.inserted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.setLocalizations.updated }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.setLocalizations.deleted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.setLocalizations.unchanged }}</td>
+          </tr>
+          <tr class="border-b border-default">
+            <td class="px-3 py-2 font-medium">物种</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.species.inserted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.species.updated }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.species.deleted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.species.unchanged }}</td>
+          </tr>
+          <tr class="border-b border-default">
+            <td class="px-3 py-2 font-medium">形态</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.speciesForms.inserted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.speciesForms.updated }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.speciesForms.deleted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.speciesForms.unchanged }}</td>
+          </tr>
+          <tr>
+            <td class="px-3 py-2 font-medium">物种名称</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.speciesLocalizations.inserted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.speciesLocalizations.updated }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.speciesLocalizations.deleted }}</td>
+            <td class="px-3 py-2 text-right tabular-nums">{{ result.speciesLocalizations.unchanged }}</td>
+          </tr>
         </tbody>
       </table>
     </div>
@@ -83,5 +118,13 @@ const metrics = computed(() => [
   { label: '卡牌身份', value: props.result.identities.total },
   { label: '新增身份', value: props.result.identities.allocated },
   { label: '沿用身份', value: props.result.identities.retained },
+  { label: '系列', value: countTotal(props.result.sets) },
+  { label: '物种', value: countTotal(props.result.species) },
+  { label: '形态', value: countTotal(props.result.speciesForms) },
 ]);
+
+/** Returns the total number of resulting rows for one change group. */
+function countTotal(counts: { inserted: number, updated: number, unchanged: number }): number {
+  return counts.inserted + counts.updated + counts.unchanged;
+}
 </script>

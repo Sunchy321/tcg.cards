@@ -1,5 +1,7 @@
 import type { Ability, Attack, Card, CardLocalization, CardKind, Modifier, MoveLocalization, RuleText } from '@tcg-cards/model/pokemon/schema/card';
 import type { MainLocale } from '@tcg-cards/model/pokemon/schema/basic';
+import type { Set as PokemonSetModel } from '@tcg-cards/model/pokemon/schema/set';
+import type { Species as PokemonSpeciesModel } from '@tcg-cards/model/pokemon/schema/species';
 
 import {
   allocateNewCardIds,
@@ -9,6 +11,7 @@ import {
   compareSourceKeys,
   encodePokemonHashInput,
   ProjectionIdentityError,
+  releaseDateLowerBound,
   slugifyPokemonName,
   type NewCardCandidate,
   type ProjectionSourceKey,
@@ -31,6 +34,31 @@ export interface ProjectionSourceTextRow {
   setId:  string;
   cardId: string;
   data:   Record<string, unknown>;
+}
+
+/** One source set row loaded from pokemon_data. */
+export interface ProjectionSourceSet {
+  setId:       string;
+  language:    string;
+  name:        string;
+  englishName: string;
+  code:        string | null;
+  data:        Record<string, unknown>;
+}
+
+/** One source species row loaded from pokemon_data. */
+export interface ProjectionSourceSpecies {
+  dex:        number;
+  name:       string;
+  generation: number;
+  familyId:   string;
+  data:       Record<string, unknown>;
+}
+
+/** One source evolution family row loaded from pokemon_data. */
+export interface ProjectionSourceFamily {
+  familyId: string;
+  data:     Record<string, unknown>;
 }
 
 /** One source play group row loaded from pokemon_data. */
@@ -106,6 +134,44 @@ export interface DesiredCardLocalization extends Omit<CardLocalization, 'locale'
   locale: MainLocale;
 }
 
+/** One desired active set row produced by the projection. */
+export interface DesiredSet {
+  setId:       string;
+  code:        string | null;
+  type:        string;
+  name:        string;
+  printedSize: number | null;
+  releaseDate: string | null;
+  langs:       MainLocale[];
+  boosters:    PokemonSetModel['boosters'];
+}
+
+/** One desired active set localization row produced by the projection. */
+export interface DesiredSetLocalization {
+  setId: string;
+  lang:  MainLocale;
+  name:  string;
+}
+
+/** One desired active species row produced by the projection. */
+export type DesiredSpecies = Omit<PokemonSpeciesModel, 'forms'>;
+
+/** One desired active species form row produced by the projection. */
+export interface DesiredSpeciesForm {
+  dex:        number;
+  id:         string;
+  name:       string;
+  category:   string | null;
+  generation: number;
+}
+
+/** One desired active species localization row produced by the projection. */
+export interface DesiredSpeciesLocalization {
+  dex:    number;
+  locale: MainLocale;
+  name:   string;
+}
+
 /** One desired source-card mapping row. */
 export interface DesiredMapping {
   sourceSetId:  string;
@@ -133,11 +199,18 @@ export interface ProjectionWarningGroup {
 
 /** Complete in-memory projection computation before database diffing or writing. */
 export interface ProjectionComputation {
-  sourceCards:   number;
-  cards:         DesiredCard[];
-  localizations: DesiredCardLocalization[];
-  mappings:      DesiredMapping[];
-  newIdentities: NewIdentityAllocation[];
+  sourceCards:          number;
+  sourceSets:           number;
+  sourceSpecies:        number;
+  cards:                DesiredCard[];
+  localizations:        DesiredCardLocalization[];
+  sets:                 DesiredSet[];
+  setLocalizations:     DesiredSetLocalization[];
+  species:              DesiredSpecies[];
+  speciesForms:         DesiredSpeciesForm[];
+  speciesLocalizations: DesiredSpeciesLocalization[];
+  mappings:             DesiredMapping[];
+  newIdentities:        NewIdentityAllocation[];
   identities: {
     total:     number;
     allocated: number;
@@ -313,6 +386,174 @@ function mapLocale(language: string): MainLocale | null {
   case 'pl': return 'pl';
   default: return null;
   }
+}
+
+/** One species entry and its forms read from evolution family source data for fallback. */
+interface FamilySpeciesFallback {
+  unit:  Record<string, unknown>;
+  forms: Map<string, Record<string, unknown>>;
+}
+
+/** Indexes evolution family species entries by National Pokédex number. */
+function buildFamilySpeciesFallback(
+  families: readonly ProjectionSourceFamily[],
+): Map<number, FamilySpeciesFallback> {
+  const fallback = new Map<number, FamilySpeciesFallback>();
+  for (const family of families) {
+    const data = asRecord(family.data);
+    if (!data || !Array.isArray(data.species)) continue;
+    for (const entry of data.species) {
+      const unit = asRecord(entry);
+      const dex = asInteger(unit?.dex);
+      if (!unit || dex == null) continue;
+      const forms = new Map<string, Record<string, unknown>>();
+      if (Array.isArray(unit.forms)) {
+        for (const formEntry of unit.forms) {
+          const form = asRecord(formEntry);
+          const id = asString(form?.id);
+          if (form && id) forms.set(id, form);
+        }
+      }
+      fallback.set(dex, { unit, forms });
+    }
+  }
+  return fallback;
+}
+
+/** Builds the desired Set and its language names from one source set row. */
+function desiredSetFromSource(
+  row:      ProjectionSourceSet,
+  warnings: WarningCollector,
+): { set: DesiredSet, localizations: DesiredSetLocalization[] } {
+  const data = asRecord(row.data) ?? {};
+  const locale = mapLocale(row.language);
+  if (!locale) {
+    warnings.add('unsupported_language', row.setId, '来源系列使用了暂不支持的语言。');
+  }
+  const type = asString(data.type);
+  if (!type) {
+    warnings.add('missing_set_type', row.setId, '来源系列缺少系列类型。');
+  }
+  const localizations = locale ? [{ setId: row.setId, lang: locale, name: row.name }] : [];
+  return {
+    set: {
+      setId:       row.setId,
+      code:        row.code ?? asString(data.code) ?? null,
+      type:        type ?? '',
+      name:        nonEmpty(row.englishName) ?? nonEmpty(asString(data.englishName)) ?? row.name,
+      printedSize: asInteger(data.printedTotal),
+      releaseDate: releaseDateLowerBound(asString(asRecord(data.released)?.date)),
+      langs:       locale ? [locale] : [],
+      boosters:    null,
+    },
+    localizations,
+  };
+}
+
+/** Builds the desired Species, forms and language names from source species and family rows. */
+function desiredSpeciesFromSource(
+  rows:     readonly ProjectionSourceSpecies[],
+  families: readonly ProjectionSourceFamily[],
+  warnings: WarningCollector,
+): {
+  species:              DesiredSpecies[];
+  speciesForms:         DesiredSpeciesForm[];
+  speciesLocalizations: DesiredSpeciesLocalization[];
+} {
+  const fallbackByDex = buildFamilySpeciesFallback(families);
+  const species: DesiredSpecies[] = [];
+  const speciesForms: DesiredSpeciesForm[] = [];
+  const speciesLocalizations: DesiredSpeciesLocalization[] = [];
+
+  for (const row of rows) {
+    const data = asRecord(row.data) ?? {};
+    const fallback = fallbackByDex.get(row.dex);
+    const familyPointer = asRecord(data.family);
+    const familyId = asString(familyPointer?.id) ?? row.familyId;
+    if (!fallback && !families.some(family => family.familyId === row.familyId)) {
+      warnings.add('missing_species_family', String(row.dex), '物种引用的进化家族资料缺失，已按物种资料投影。');
+    }
+
+    const name = nonEmpty(asString(data.name)) ?? row.name;
+    const generation = asInteger(data.generation) ?? row.generation;
+    const rawCategory = asString(data.category) ?? asString(fallback?.unit.category);
+    if (!rawCategory) {
+      warnings.add('missing_species_category', String(row.dex), '物种缺少分类资料。');
+    }
+    species.push({
+      dex:      row.dex,
+      name,
+      generation,
+      category: rawCategory ?? '',
+      family:   familyId,
+      types:    asStringArray(data.types),
+    });
+
+    const summaryForms: Array<{ id: string, record: Record<string, unknown> }> = [];
+    if (Array.isArray(data.forms)) {
+      for (const formEntry of data.forms) {
+        const record = asRecord(formEntry);
+        const id = asString(record?.id);
+        if (!record || !id) {
+          warnings.add('missing_species_form', String(row.dex), '物种形态缺少标识，已跳过。');
+          continue;
+        }
+        summaryForms.push({ id, record });
+      }
+    }
+    if (fallback) {
+      for (const [id, record] of fallback.forms) {
+        if (!summaryForms.some(form => form.id === id)) {
+          summaryForms.push({ id, record });
+        }
+      }
+    }
+
+    const seenForms = new Set<string>();
+    for (const { id, record } of summaryForms) {
+      if (seenForms.has(id)) {
+        warnings.add('duplicate_species_form', `${row.dex}/${id}`, '物种形态标识重复，已保留首个记录。');
+        continue;
+      }
+      seenForms.add(id);
+      const familyForm = fallback?.forms.get(id);
+      const formName = nonEmpty(asString(record.name)) ?? nonEmpty(asString(familyForm?.name));
+      if (!formName) {
+        warnings.add('missing_species_form', `${row.dex}/${id}`, '物种形态缺少名称。');
+      }
+      const formCategory = asString(record.category) ?? asString(familyForm?.category);
+      const formGeneration = asInteger(record.generation) ?? asInteger(familyForm?.generation) ?? generation;
+      speciesForms.push({
+        dex:        row.dex,
+        id,
+        name:       formName ?? name,
+        category:   formCategory ?? null,
+        generation: formGeneration,
+      });
+    }
+
+    const names = asRecord(data.names);
+    if (!names) continue;
+    const byLocale = new Map<MainLocale, string>();
+    for (const key of Object.keys(names).sort(compareCodePoints)) {
+      const value = names[key];
+      if (typeof value !== 'string' || key === 'ja-Hrkt') continue;
+      const locale = mapLocale(key);
+      if (!locale) {
+        warnings.add('unsupported_language', `${row.dex}/${key}`, '物种名称使用了暂不支持的语言。');
+        continue;
+      }
+      if (!byLocale.has(locale)) byLocale.set(locale, value);
+    }
+    for (const [locale, localizedName] of [...byLocale.entries()].sort(([left], [right]) => compareCodePoints(left, right))) {
+      speciesLocalizations.push({ dex: row.dex, locale, name: localizedName });
+    }
+  }
+
+  species.sort((left, right) => left.dex - right.dex);
+  speciesForms.sort((left, right) => left.dex - right.dex || compareCodePoints(left.id, right.id));
+  speciesLocalizations.sort((left, right) => left.dex - right.dex || compareCodePoints(left.locale, right.locale));
+  return { species, speciesForms, speciesLocalizations };
 }
 
 /** Builds the source-order descriptor for one source card. */
@@ -534,6 +775,9 @@ function representativeOf(
 export function computeProjection(snapshot: {
   cards:           readonly ProjectionSourceCard[];
   texts:           readonly ProjectionSourceTextRow[];
+  sets:            readonly ProjectionSourceSet[];
+  species:         readonly ProjectionSourceSpecies[];
+  families:        readonly ProjectionSourceFamily[];
   plays:           readonly ProjectionSourcePlay[];
   playMembers:     readonly ProjectionSourcePlayMember[];
   paintingMembers: readonly ProjectionSourcePaintingMember[];
@@ -890,6 +1134,24 @@ export function computeProjection(snapshot: {
     }
   }
 
+  const sets: DesiredSet[] = [];
+  const setLocalizations: DesiredSetLocalization[] = [];
+  for (const row of snapshot.sets) {
+    const desired = desiredSetFromSource(row, warnings);
+    sets.push(desired.set);
+    setLocalizations.push(...desired.localizations);
+  }
+  sets.sort((left, right) => compareCodePoints(left.setId, right.setId));
+  setLocalizations.sort((left, right) => (
+    compareCodePoints(left.setId, right.setId) || compareCodePoints(left.lang, right.lang)
+  ));
+
+  const {
+    species,
+    speciesForms,
+    speciesLocalizations,
+  } = desiredSpeciesFromSource(snapshot.species, snapshot.families, warnings);
+
   cards.sort((left, right) => compareCodePoints(left.cardId, right.cardId));
   localizations.sort((left, right) => (
     compareCodePoints(left.cardId, right.cardId) || compareCodePoints(left.locale, right.locale)
@@ -903,12 +1165,19 @@ export function computeProjection(snapshot: {
   newIdentities.sort((left, right) => compareCodePoints(left.cardId, right.cardId));
 
   return {
-    sourceCards: snapshot.cards.length,
+    sourceCards:   snapshot.cards.length,
+    sourceSets:    snapshot.sets.length,
+    sourceSpecies: snapshot.species.length,
     cards,
     localizations,
+    sets,
+    setLocalizations,
+    species,
+    speciesForms,
+    speciesLocalizations,
     mappings,
     newIdentities,
-    identities:  {
+    identities:    {
       total:     cards.length,
       allocated: newIdentities.length,
       retained:  cards.length - newIdentities.length,

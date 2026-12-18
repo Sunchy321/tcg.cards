@@ -53,6 +53,9 @@
         <div v-if="task.result" class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
           <span>卡牌 {{ changeSummary(task.result.cards) }}</span>
           <span>语言文本 {{ changeSummary(task.result.localizations) }}</span>
+          <span>系列 {{ changeSummary(task.result.sets) }}</span>
+          <span>物种 {{ changeSummary(task.result.species) }}</span>
+          <span>形态 {{ changeSummary(task.result.speciesForms) }}</span>
         </div>
         <div class="ml-auto flex items-center gap-3">
           <span class="text-xs text-muted tabular-nums">总耗时 {{ formatDuration(task.totalMs) }}</span>
