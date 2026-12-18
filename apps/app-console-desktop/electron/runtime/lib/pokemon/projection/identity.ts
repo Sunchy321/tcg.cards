@@ -55,7 +55,15 @@ export type PokemonHashInput = [
 
 /** Error raised when a deterministic identity allocation cannot proceed. */
 export class ProjectionIdentityError extends Error {
-  constructor(readonly code: 'missing_english_name' | 'manual_disambiguation_required' | 'existing_identity_conflict' | 'missing_card_kind', message: string) {
+  constructor(
+    readonly code:
+      | 'missing_english_name'
+      | 'manual_disambiguation_required'
+      | 'existing_identity_conflict'
+      | 'missing_card_kind'
+      | 'manual_decision_conflict',
+    message: string,
+  ) {
     super(message);
     this.name = 'ProjectionIdentityError';
   }

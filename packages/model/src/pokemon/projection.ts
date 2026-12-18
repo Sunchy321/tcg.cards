@@ -60,6 +60,39 @@ export const pokemonProjectionResult = z.strictObject({
   warnings: z.array(pokemonProjectionWarningGroup),
 });
 
+/** Kinds of manual identity decisions that maintainers edit and projection applies. */
+export const pokemonIdentityDecisionKind = z.enum([
+  'manual_label',
+  'trusted_english_name',
+  'assignment',
+  'force_merge',
+  'forbid_merge',
+]);
+
+/** One source card addressed by its set identifier and source card number. */
+export const pokemonSourceKey = z.strictObject({
+  setId:  z.string().min(1),
+  cardId: z.string().min(1),
+});
+
+/** Editable fields of one manual identity decision before creation or update. */
+export const pokemonIdentityDecisionDraft = z.strictObject({
+  kind:       pokemonIdentityDecisionKind,
+  sourceKeys: z.array(pokemonSourceKey).min(1),
+  value:      z.string().nullable(),
+  targetKey:  pokemonSourceKey.nullable(),
+  note:       z.string().nullable(),
+});
+
+/** One persisted manual identity decision shown in the desktop page. */
+export const pokemonIdentityDecision = z.strictObject({
+  id:        z.uuid(),
+  ...pokemonIdentityDecisionDraft.shape,
+  enabled:   z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
 /** One projection task run shown in desktop history, newest first. */
 export const pokemonProjectionHistoryTask = z.strictObject({
   taskRunId:  z.string(),
@@ -78,4 +111,8 @@ export type PokemonProjectionWarningGroup = z.infer<typeof pokemonProjectionWarn
 export type PokemonProjectionConflictSample = z.infer<typeof pokemonProjectionConflictSample>;
 export type PokemonProjectionConflictGroup = z.infer<typeof pokemonProjectionConflictGroup>;
 export type PokemonProjectionResult = z.infer<typeof pokemonProjectionResult>;
+export type PokemonIdentityDecisionKind = z.infer<typeof pokemonIdentityDecisionKind>;
+export type PokemonSourceKey = z.infer<typeof pokemonSourceKey>;
+export type PokemonIdentityDecisionDraft = z.infer<typeof pokemonIdentityDecisionDraft>;
+export type PokemonIdentityDecision = z.infer<typeof pokemonIdentityDecision>;
 export type PokemonProjectionHistoryTask = z.infer<typeof pokemonProjectionHistoryTask>;

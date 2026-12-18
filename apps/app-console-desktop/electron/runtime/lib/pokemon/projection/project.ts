@@ -12,6 +12,7 @@ import {
   compareRepresentativeOrder,
   compareSourceKeys,
   encodePokemonHashInput,
+  normalizeMoveName,
   ProjectionIdentityError,
   releaseDateLowerBound,
   slugifyPokemonName,
@@ -124,6 +125,17 @@ export interface ProjectionExistingIdentity {
   representativeSetId:  string;
   representativeCardId: string;
   sourceKeys:           ProjectionSourceKey[];
+}
+
+/** One persisted manual identity decision loaded from pokemon_data. */
+export interface ProjectionSourceDecision {
+  id:         string;
+  kind:       'manual_label' | 'trusted_english_name' | 'assignment' | 'force_merge' | 'forbid_merge';
+  sourceKeys: ProjectionSourceKey[];
+  value:      string | null;
+  targetKey:  ProjectionSourceKey | null;
+  enabled:    boolean;
+  note:       string | null;
 }
 
 /** One desired active card row produced by the projection. */
@@ -1495,6 +1507,43 @@ function representativeOf(
   return { setId: card.setId, cardId: card.cardId };
 }
 
+/** Formats one source key for maintainer-facing decision error messages. */
+function sourceKeyLabel(key: ProjectionSourceKey): string {
+  return `${key.setId}/${key.cardId}`;
+}
+
+/** Formats one internal source row key for maintainer-facing error messages. */
+function sourceRowKeyLabel(key: string): string {
+  return key.replace('\u0000', '/');
+}
+
+/** Maps one decision kind to the maintainer-facing copy used in errors. */
+function decisionKindLabel(kind: ProjectionSourceDecision['kind']): string {
+  switch (kind) {
+  case 'manual_label': return '区分标识';
+  case 'trusted_english_name': return '可信英文名';
+  case 'assignment': return '归属';
+  case 'force_merge': return '强制合并';
+  case 'forbid_merge': return '禁止合并';
+  }
+}
+
+/** Builds a deterministic ordering key for manual identity decisions. */
+function decisionOrderKey(decision: ProjectionSourceDecision): string {
+  return [
+    decision.kind,
+    decision.sourceKeys.map(sourceKeyLabel).join(','),
+    decision.value ?? '',
+    decision.targetKey ? sourceKeyLabel(decision.targetKey) : '',
+    decision.id,
+  ].join('\u0000');
+}
+
+/** Orders manual identity decisions deterministically before applying them. */
+function compareIdentityDecisions(left: ProjectionSourceDecision, right: ProjectionSourceDecision): number {
+  return compareCodePoints(decisionOrderKey(left), decisionOrderKey(right));
+}
+
 /** Computes the complete projection result from loaded source and state rows. */
 export function computeProjection(snapshot: {
   cards:           readonly ProjectionSourceCard[];
@@ -1509,6 +1558,7 @@ export function computeProjection(snapshot: {
   moved:           readonly ProjectionSourceMoved[];
   mappings:        readonly ProjectionExistingMapping[];
   identities:      readonly ProjectionExistingIdentity[];
+  decisions?:      readonly ProjectionSourceDecision[];
 }): ProjectionComputation {
   const warnings = new WarningCollector();
   const conflicts = new ConflictCollector();
@@ -1663,6 +1713,213 @@ export function computeProjection(snapshot: {
     }
   }
 
+  const automaticRootByCardKey = new Map<string, string>();
+  for (const card of snapshot.cards) {
+    const key = sourceRowKey(card.setId, card.cardId);
+    automaticRootByCardKey.set(key, components.find(key));
+  }
+  const existingIdsByAutomaticRoot = new Map<string, Set<string>>();
+  for (const mapping of snapshot.mappings) {
+    const key = sourceRowKey(mapping.sourceSetId, mapping.sourceCardId);
+    if (!components.has(key)) continue;
+    const root = components.find(key);
+    const ids = existingIdsByAutomaticRoot.get(root) ?? new Set<string>();
+    ids.add(mapping.cardId);
+    existingIdsByAutomaticRoot.set(root, ids);
+  }
+
+  const decisionIssues = new Set<string>();
+  const addDecisionIssue = (message: string) => {
+    decisionIssues.add(message);
+  };
+  const activeDecisions = [...(snapshot.decisions ?? [])]
+    .filter(decision => decision.enabled)
+    .sort(compareIdentityDecisions);
+  const labelDecisions: Array<{ decision: ProjectionSourceDecision, keys: string[] }> = [];
+  const englishNameDecisions: Array<{ decision: ProjectionSourceDecision, keys: string[] }> = [];
+  const forbidMergeDecisions: Array<{ decision: ProjectionSourceDecision, keys: string[] }> = [];
+  const targetSelections: Array<{ targetKey: string, existingIds: Set<string> }> = [];
+
+  for (const decision of activeDecisions) {
+    const kindLabel = decisionKindLabel(decision.kind);
+    const rawKeys = decision.sourceKeys.map(key => sourceRowKey(key.setId, key.cardId));
+    const uniqueKeys = [...new Set(rawKeys)];
+    if (uniqueKeys.length !== rawKeys.length) {
+      addDecisionIssue(`人工身份决定（${kindLabel}）包含重复的来源卡。`);
+      continue;
+    }
+    const missingKeys = decision.sourceKeys.filter(key => !cardByKey.has(sourceRowKey(key.setId, key.cardId)));
+    if (missingKeys.length > 0) {
+      addDecisionIssue(
+        `人工身份决定（${kindLabel}）引用的来源卡不存在：${missingKeys.map(sourceKeyLabel).join('、')}。`,
+      );
+      continue;
+    }
+
+    if (decision.kind === 'manual_label' || decision.kind === 'trusted_english_name') {
+      if (decision.targetKey != null) {
+        addDecisionIssue(`人工身份决定（${kindLabel}）不需要填写目标来源卡。`);
+        continue;
+      }
+      const value = decision.value?.trim() ?? '';
+      if (!value) {
+        addDecisionIssue(
+          `人工身份决定（${kindLabel}）缺少填写内容：${uniqueKeys.map(sourceRowKeyLabel).join('、')}。`,
+        );
+        continue;
+      }
+      (decision.kind === 'manual_label' ? labelDecisions : englishNameDecisions).push({
+        decision,
+        keys: uniqueKeys,
+      });
+      continue;
+    }
+
+    if (decision.kind === 'assignment') {
+      if (decision.value != null) {
+        addDecisionIssue(`人工身份决定（${kindLabel}）不需要填写标识内容。`);
+        continue;
+      }
+      if (!decision.targetKey) {
+        addDecisionIssue(`人工身份决定（${kindLabel}）需要指定目标来源卡。`);
+        continue;
+      }
+      const targetRowKey = sourceRowKey(decision.targetKey.setId, decision.targetKey.cardId);
+      if (!cardByKey.has(targetRowKey)) {
+        addDecisionIssue(
+          `人工身份决定（${kindLabel}）的目标来源卡不存在：${sourceKeyLabel(decision.targetKey)}。`,
+        );
+        continue;
+      }
+      const unionKeys = [...uniqueKeys, targetRowKey];
+      for (let index = 1; index < unionKeys.length; index++) {
+        components.union(unionKeys[0]!, unionKeys[index]!);
+      }
+      const automaticRoot = automaticRootByCardKey.get(targetRowKey)!;
+      targetSelections.push({
+        targetKey:   targetRowKey,
+        existingIds: new Set(existingIdsByAutomaticRoot.get(automaticRoot) ?? []),
+      });
+      continue;
+    }
+
+    if (decision.kind === 'force_merge') {
+      if (decision.value != null) {
+        addDecisionIssue(`人工身份决定（${kindLabel}）不需要填写标识内容。`);
+        continue;
+      }
+      let targetRowKey: string | null = null;
+      if (decision.targetKey != null) {
+        targetRowKey = sourceRowKey(decision.targetKey.setId, decision.targetKey.cardId);
+        if (!cardByKey.has(targetRowKey)) {
+          addDecisionIssue(
+            `人工身份决定（${kindLabel}）的目标来源卡不存在：${sourceKeyLabel(decision.targetKey)}。`,
+          );
+          continue;
+        }
+      }
+      const unionKeys = [...new Set(targetRowKey ? [...uniqueKeys, targetRowKey] : uniqueKeys)];
+      if (unionKeys.length < 2) {
+        addDecisionIssue(`人工身份决定（${kindLabel}）至少需要合并两张不同的来源卡。`);
+        continue;
+      }
+      for (let index = 1; index < unionKeys.length; index++) {
+        components.union(unionKeys[0]!, unionKeys[index]!);
+      }
+      if (targetRowKey != null) {
+        const automaticRoot = automaticRootByCardKey.get(targetRowKey)!;
+        targetSelections.push({
+          targetKey:   targetRowKey,
+          existingIds: new Set(existingIdsByAutomaticRoot.get(automaticRoot) ?? []),
+        });
+      }
+      continue;
+    }
+
+    if (decision.targetKey != null) {
+      addDecisionIssue(`人工身份决定（${kindLabel}）不需要填写目标来源卡。`);
+      continue;
+    }
+    if (uniqueKeys.length < 2) {
+      addDecisionIssue(`人工身份决定（${kindLabel}）至少需要两张不同的来源卡。`);
+      continue;
+    }
+    forbidMergeDecisions.push({ decision, keys: uniqueKeys });
+  }
+
+  const manualLabelByRoot = new Map<string, string>();
+  for (const { decision, keys } of labelDecisions) {
+    const roots = new Set(keys.map(key => components.find(key)));
+    if (roots.size > 1) {
+      addDecisionIssue(
+        `人工身份决定（区分标识）的来源卡分属多个尚未合并的候选分组：${keys.map(sourceRowKeyLabel).join('、')}。`,
+      );
+      continue;
+    }
+    const root = [...roots][0]!;
+    const value = decision.value!.trim();
+    const normalized = normalizeMoveName(value);
+    if (!normalized) {
+      addDecisionIssue(
+        `人工身份决定（区分标识）的内容无效：${keys.map(sourceRowKeyLabel).join('、')}。`,
+      );
+      continue;
+    }
+    const existing = manualLabelByRoot.get(root);
+    if (existing != null && normalizeMoveName(existing) !== normalized) {
+      addDecisionIssue(
+        `人工身份决定（区分标识）互相冲突：${keys.map(sourceRowKeyLabel).join('、')} 同时指定了“${existing}”和“${value}”。`,
+      );
+      continue;
+    }
+    if (existing == null) manualLabelByRoot.set(root, value);
+  }
+
+  const manualEnglishNameByRoot = new Map<string, string>();
+  for (const { decision, keys } of englishNameDecisions) {
+    const roots = new Set(keys.map(key => components.find(key)));
+    if (roots.size > 1) {
+      addDecisionIssue(
+        `人工身份决定（可信英文名）的来源卡分属多个尚未合并的候选分组：${keys.map(sourceRowKeyLabel).join('、')}。`,
+      );
+      continue;
+    }
+    const root = [...roots][0]!;
+    const value = decision.value!.trim();
+    if (!slugifyPokemonName(value)) {
+      addDecisionIssue(
+        `人工身份决定（可信英文名）无法生成卡牌标识：${value}。`,
+      );
+      continue;
+    }
+    const existing = manualEnglishNameByRoot.get(root);
+    if (existing != null && existing !== value) {
+      addDecisionIssue(
+        `人工身份决定（可信英文名）互相冲突：${keys.map(sourceRowKeyLabel).join('、')} 同时指定了“${existing}”和“${value}”。`,
+      );
+      continue;
+    }
+    if (existing == null) manualEnglishNameByRoot.set(root, value);
+  }
+
+  for (const { keys } of forbidMergeDecisions) {
+    for (let left = 0; left < keys.length; left++) {
+      for (let right = left + 1; right < keys.length; right++) {
+        if (components.find(keys[left]!) !== components.find(keys[right]!)) continue;
+        addDecisionIssue(
+          `人工身份决定（禁止合并）的来源卡仍被归入同一张卡：${sourceRowKeyLabel(keys[left]!)} 与 ${sourceRowKeyLabel(keys[right]!)}。`,
+        );
+      }
+    }
+  }
+
+  if (decisionIssues.size > 0) {
+    throw new ProjectionIdentityError(
+      'manual_decision_conflict',
+      `人工身份决定无法应用：\n${[...decisionIssues].map(issue => `- ${issue}`).join('\n')}`,
+    );
+  }
+
   const mappingCardIdsByRoot = new Map<string, Set<string>>();
   for (const mapping of snapshot.mappings) {
     const key = sourceRowKey(mapping.sourceSetId, mapping.sourceCardId);
@@ -1671,6 +1928,14 @@ export function computeProjection(snapshot: {
     const ids = mappingCardIdsByRoot.get(root) ?? new Set<string>();
     ids.add(mapping.cardId);
     mappingCardIdsByRoot.set(root, ids);
+  }
+
+  const selectedExistingIdsByRoot = new Map<string, Set<string>>();
+  for (const selection of targetSelections) {
+    const root = components.find(selection.targetKey);
+    const ids = selectedExistingIdsByRoot.get(root) ?? new Set<string>();
+    for (const cardId of selection.existingIds) ids.add(cardId);
+    selectedExistingIdsByRoot.set(root, ids);
   }
 
   for (const fromKey of splitFromKeys) {
@@ -1727,7 +1992,7 @@ export function computeProjection(snapshot: {
       .map(card => ({ setId: card.setId, cardId: card.cardId }))
       .sort(compareSourceKeys);
     const kind = resolveGroupKind(group.cards, textByKey, group.key, warnings);
-    const englishName = resolveEnglishName(group.playName, orderedCards);
+    const englishName = manualEnglishNameByRoot.get(group.root) ?? resolveEnglishName(group.playName, orderedCards);
     if (!englishName) {
       throw new ProjectionIdentityError(
         'missing_english_name',
@@ -1750,17 +2015,31 @@ export function computeProjection(snapshot: {
       })
       .filter((entry): entry is { card: ProjectionSourceCard, textRow: ProjectionSourceTextRow, body: Record<string, unknown> } => entry !== null);
     const representativeBody = usableRecords[0]?.body ?? null;
-    const hashInput = encodePokemonHashInput(buildPokemonHashInput(identityTextSource(representativeBody), null));
+    const manualLabel = manualLabelByRoot.get(group.root) ?? null;
+    const hashInput = encodePokemonHashInput(buildPokemonHashInput(identityTextSource(representativeBody), manualLabel));
     const representative = representativeOf(group.cards, orderedCards);
 
     const existingCardIds = mappingCardIdsByRoot.get(group.root) ?? new Set<string>();
-    if (existingCardIds.size > 1) {
-      throw new ProjectionIdentityError(
-        'existing_identity_conflict',
-        '同一分组的来源卡牌指向多个已有卡牌身份，需要人工确认。',
-      );
+    let existingCardId: string | null = null;
+    if (existingCardIds.size === 1) {
+      existingCardId = [...existingCardIds][0]!;
+    } else if (existingCardIds.size > 1) {
+      const selected = [...(selectedExistingIdsByRoot.get(group.root) ?? [])]
+        .filter(cardId => existingCardIds.has(cardId));
+      if (selected.length === 1) {
+        existingCardId = selected[0]!;
+      } else if (selected.length > 1) {
+        throw new ProjectionIdentityError(
+          'manual_decision_conflict',
+          '人工身份决定指定保留多个已有卡牌身份，需要人工确认保留哪一张。',
+        );
+      } else {
+        throw new ProjectionIdentityError(
+          'existing_identity_conflict',
+          '同一分组的来源卡牌指向多个已有卡牌身份，需要人工确认。',
+        );
+      }
     }
-    const existingCardId = existingCardIds.size === 1 ? [...existingCardIds][0]! : null;
     if (existingCardId != null && !existingIdentityByCardId.has(existingCardId)) {
       throw new ProjectionIdentityError(
         'existing_identity_conflict',

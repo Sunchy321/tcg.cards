@@ -2,6 +2,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import {
   Card,
+  CardIdentityDecision,
   CardLocalization,
   CardIdentityAllocation,
   CardProjectionRun,
@@ -48,6 +49,7 @@ import {
   type ProjectionExistingMapping,
   type ProjectionSourceCard,
   type ProjectionSourceCounterpart,
+  type ProjectionSourceDecision,
   type ProjectionSourceFamily,
   type ProjectionSourceMoved,
   type ProjectionSourcePaintingMember,
@@ -178,12 +180,13 @@ async function loadSourceRows(executor: DbExecutor): Promise<{
   return { cards, texts, sets, species, families, plays, playMembers, paintingMembers, counterparts, moved };
 }
 
-/** Reads persisted source mappings and first-allocation identities. */
+/** Reads persisted source mappings, first-allocation identities and manual decisions. */
 async function loadProjectionState(executor: DbExecutor): Promise<{
   mappings:   ProjectionExistingMapping[];
   identities: ProjectionExistingIdentity[];
+  decisions:  ProjectionSourceDecision[];
 }> {
-  const [mappings, identities] = await Promise.all([
+  const [mappings, identities, decisions] = await Promise.all([
     executor.select({
       sourceSetId:  CardSourceMapping.sourceSetId,
       sourceCardId: CardSourceMapping.sourceCardId,
@@ -199,8 +202,17 @@ async function loadProjectionState(executor: DbExecutor): Promise<{
       representativeCardId: CardIdentityAllocation.representativeCardId,
       sourceKeys:           CardIdentityAllocation.sourceKeys,
     }).from(CardIdentityAllocation),
+    executor.select({
+      id:         CardIdentityDecision.id,
+      kind:       CardIdentityDecision.kind,
+      sourceKeys: CardIdentityDecision.sourceKeys,
+      value:      CardIdentityDecision.value,
+      targetKey:  CardIdentityDecision.targetKey,
+      enabled:    CardIdentityDecision.enabled,
+      note:       CardIdentityDecision.note,
+    }).from(CardIdentityDecision),
   ]);
-  return { mappings, identities };
+  return { mappings, identities, decisions };
 }
 
 /** Reads all current domain rows, including soft-deleted ones needed for restoration. */

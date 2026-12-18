@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import {
   Card,
   CardIdentityAllocation,
+  CardIdentityDecision,
   CardLocalization,
   CardProjectionRun,
   CardRuleConflict,
@@ -25,7 +26,7 @@ import {
   SpeciesForm as PokemonSpeciesForm,
   SpeciesLocalization as PokemonSpeciesLocalization,
 } from '@tcg-cards/db/schema/local/pokemon';
-import type { PokemonProjectionResult } from '@tcg-cards/model/pokemon/projection';
+import type { PokemonIdentityDecisionDraft, PokemonProjectionResult } from '@tcg-cards/model/pokemon/projection';
 
 import { getTask } from '../../../../task/registry';
 import type { TaskStageContext } from '../../../../task/registry';
@@ -33,6 +34,11 @@ import '../../../../task/pokemon.task';
 import { closeLocalDb } from '../../hearthstone/hsdata-local-db';
 import { setLocalDatabaseUrlOverride } from '../../../runtime-config';
 import { pokemonProjectionTaskType } from './constants';
+import {
+  createIdentityDecision,
+  setIdentityDecisionEnabled,
+  updateIdentityDecision,
+} from './decisions';
 import { buildPokemonHashInput, encodePokemonHashInput, shortHash, slugifyPokemonName } from './identity';
 import { listPokemonProjectionHistory } from './run';
 
@@ -353,6 +359,7 @@ const cleanTables = sqlTruncate([
   'pokemon.species_forms',
   'pokemon.species',
   'pokemon_data.card_rule_conflicts',
+  'pokemon_data.card_identity_decisions',
   'pokemon_data.card_source_mappings',
   'pokemon_data.card_identity_allocations',
   'pokemon_data.card_projection_runs',
@@ -1501,5 +1508,418 @@ describe('Pokémon projection task', () => {
     expect(await database!.select().from(PokemonSpecies)).toEqual(originalSpecies);
     expect(await database!.select().from(PokemonSpeciesForm)).toEqual(originalSpeciesForms);
     expect(await database!.select().from(PokemonSpeciesLocalization)).toEqual(originalSpeciesLocalizations);
+  });
+
+  test.skipIf(!testDatabase)('applies Q114 manual labels to hash input and ignores disabled decisions', async () => {
+    const slug = slugifyPokemonName('Missingno');
+    await seedSource({
+      cards: [
+        sourceCard({ setId: 'english/alpha', cardId: '002', name: 'Missingno', englishName: 'Missingno' }),
+        sourceCard({ setId: 'english/beta', cardId: '002', name: 'Missingno', englishName: 'Missingno' }),
+      ],
+    });
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [{ setId: 'english/alpha', cardId: '002' }],
+      value:      'A',
+      targetKey:  null,
+      note:       null,
+    });
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [{ setId: 'english/beta', cardId: '002' }],
+      value:      'G',
+      targetKey:  null,
+      note:       null,
+    });
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(await database!.select().from(CardIdentityAllocation)).toHaveLength(0);
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    const alphaInput = encodePokemonHashInput(buildPokemonHashInput(null, 'A'));
+    const betaInput = encodePokemonHashInput(buildPokemonHashInput(null, 'G'));
+    expect(alphaInput).toBe('[null,[],null,null,[],0,[],[],[],[],"a"]');
+    expect(betaInput).toBe('[null,[],null,null,[],0,[],[],[],[],"g"]');
+    const identities = await database!.select().from(CardIdentityAllocation);
+    const alphaIdentity = identities.find(row => row.representativeSetId === 'english/alpha')!;
+    const betaIdentity = identities.find(row => row.representativeSetId === 'english/beta')!;
+    expect(alphaIdentity).toMatchObject({
+      cardId:    `${slug}--${shortHash(alphaInput)}`,
+      hashInput: alphaInput,
+    });
+    expect(betaIdentity).toMatchObject({
+      cardId:    `${slug}--${shortHash(betaInput)}`,
+      hashInput: betaInput,
+    });
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({
+      cards: [sourceCard({ setId: 'english/alpha', cardId: '002', name: 'Missingno', englishName: 'Missingno' })],
+    });
+    const disabled = await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [{ setId: 'english/alpha', cardId: '002' }],
+      value:      'A',
+      targetKey:  null,
+      note:       null,
+    });
+    await setIdentityDecisionEnabled(database!, disabled.id, false);
+
+    const disabledRun = await runProjectionTask({ dryRun: false });
+    expect(disabledRun.error).toBeNull();
+    const emptyInput = encodePokemonHashInput(buildPokemonHashInput(null));
+    const [disabledIdentity] = await database!.select().from(CardIdentityAllocation);
+    expect(disabledIdentity).toMatchObject({
+      cardId:    `${slug}--${shortHash(emptyInput)}`,
+      hashInput: emptyInput,
+    });
+  });
+
+  test.skipIf(!testDatabase)('completes a missing trusted English name through a manual decision', async () => {
+    await seedSource({
+      cards: [sourceCard({
+        setId:       'korean/sun-moon-promos',
+        cardId:      '097',
+        language:    'ko',
+        name:        '보스놀이 피카츄',
+        englishName: null,
+      })],
+    });
+    const blocked = await runProjectionTask({ dryRun: true });
+    expect(blocked.error?.message).toContain('英文名称');
+
+    const draft: PokemonIdentityDecisionDraft = {
+      kind:       'trusted_english_name',
+      sourceKeys: [{ setId: 'korean/sun-moon-promos', cardId: '097' }],
+      value:      'Pikachu',
+      targetKey:  null,
+      note:       '人工核对英文名',
+    };
+    const decision = await createIdentityDecision(database!, draft);
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result).toMatchObject({
+      cards:      { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      identities: { total: 1, allocated: 1, retained: 0 },
+    });
+    expect(await database!.select().from(Card)).toHaveLength(0);
+    expect(await database!.select().from(CardIdentityAllocation)).toHaveLength(0);
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    const emptyInput = encodePokemonHashInput(buildPokemonHashInput(null));
+    const [identity] = await database!.select().from(CardIdentityAllocation);
+    expect(identity).toMatchObject({
+      cardId:    `pikachu--${shortHash(emptyInput)}`,
+      slug:      'pikachu',
+      hashInput: emptyInput,
+    });
+
+    const updated = await updateIdentityDecision(database!, decision.id, { ...draft, note: '已复核' });
+    expect(updated).toMatchObject({ value: 'Pikachu', note: '已复核', enabled: true });
+    const rerun = await runProjectionTask({ dryRun: false });
+    expect(rerun.error).toBeNull();
+    expect(rerun.result).toMatchObject({
+      cards:      { inserted: 0, updated: 0, deleted: 0, unchanged: 1 },
+      identities: { total: 1, allocated: 0, retained: 1 },
+    });
+    expect(await database!.select().from(CardIdentityAllocation)).toHaveLength(1);
+  });
+
+  test.skipIf(!testDatabase)('applies assignment and force merge while preserving the targeted identity', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '008', name: 'Charmander', englishName: 'Charmander' }),
+        sourceCard({ cardId: '009', name: 'Bulbasaur', englishName: 'Bulbasaur' }),
+      ],
+      texts: [
+        sourceText({ cardId: '007', name: 'Squirtle' }),
+        sourceText({ cardId: '008', name: 'Charmander' }),
+        sourceText({ cardId: '009', name: 'Bulbasaur' }),
+      ],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const initialMappings = await database!.select().from(CardSourceMapping);
+    const cardIdOf = (cardId: string) => initialMappings
+      .find(row => row.sourceSetId === 'english/base-set' && row.sourceCardId === cardId)!.cardId;
+    const squirtleId = cardIdOf('007');
+    const charmanderId = cardIdOf('008');
+    const bulbasaurId = cardIdOf('009');
+
+    await createIdentityDecision(database!, {
+      kind:       'assignment',
+      sourceKeys: [{ setId: 'english/base-set', cardId: '008' }],
+      value:      null,
+      targetKey:  { setId: 'english/base-set', cardId: '007' },
+      note:       null,
+    });
+    const assigned = await runProjectionTask({ dryRun: false });
+    expect(assigned.error).toBeNull();
+    expect(assigned.result).toMatchObject({
+      cards:      { inserted: 0, updated: 0, deleted: 1, unchanged: 2 },
+      identities: { total: 2, allocated: 0, retained: 2 },
+    });
+    const afterAssignment = await database!.select().from(CardSourceMapping);
+    expect(afterAssignment.find(row => row.sourceCardId === '007')).toMatchObject({ cardId: squirtleId });
+    expect(afterAssignment.find(row => row.sourceCardId === '008')).toMatchObject({ cardId: squirtleId });
+    expect(afterAssignment.find(row => row.sourceCardId === '009')).toMatchObject({ cardId: bulbasaurId });
+    const cardsAfterAssignment = await database!.select().from(Card);
+    expect(cardsAfterAssignment.find(row => row.cardId === squirtleId)?.deletedAt).toBeNull();
+    expect(cardsAfterAssignment.find(row => row.cardId === charmanderId)?.deletedAt).not.toBeNull();
+
+    await createIdentityDecision(database!, {
+      kind:       'force_merge',
+      sourceKeys: [{ setId: 'english/base-set', cardId: '009' }],
+      value:      null,
+      targetKey:  { setId: 'english/base-set', cardId: '007' },
+      note:       null,
+    });
+    const merged = await runProjectionTask({ dryRun: false });
+    expect(merged.error).toBeNull();
+    expect(merged.result).toMatchObject({
+      cards:      { inserted: 0, updated: 0, deleted: 1, unchanged: 1 },
+      identities: { total: 1, allocated: 0, retained: 1 },
+    });
+    const afterMerge = await database!.select().from(CardSourceMapping);
+    expect(afterMerge.map(row => row.cardId)).toEqual([squirtleId, squirtleId, squirtleId]);
+    const cardsAfterMerge = await database!.select().from(Card);
+    expect(cardsAfterMerge.find(row => row.cardId === bulbasaurId)?.deletedAt).not.toBeNull();
+    expect(cardsAfterMerge.find(row => row.cardId === squirtleId)?.deletedAt).toBeNull();
+    expect((await database!.select().from(CardIdentityAllocation)).map(row => row.cardId))
+      .toEqual(expect.arrayContaining([squirtleId, charmanderId, bulbasaurId]));
+  });
+
+  test.skipIf(!testDatabase)('blocks forbid-merge conflicts with automatic evidence until disabled', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '008', name: 'Squirtle', englishName: 'Squirtle' }),
+      ],
+      texts: [
+        sourceText({ cardId: '007', name: 'Squirtle' }),
+        sourceText({ cardId: '008', name: 'Squirtle' }),
+      ],
+      plays: [{
+        play:    sourcePlay('play-squirtle', 'Squirtle'),
+        members: [
+          { setId: 'english/base-set', cardId: '007' },
+          { setId: 'english/base-set', cardId: '008' },
+        ],
+      }],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const originalCards = await database!.select().from(Card);
+    expect(originalCards).toHaveLength(1);
+
+    const decision = await createIdentityDecision(database!, {
+      kind:       'forbid_merge',
+      sourceKeys: [
+        { setId: 'english/base-set', cardId: '007' },
+        { setId: 'english/base-set', cardId: '008' },
+      ],
+      value:     null,
+      targetKey: null,
+      note:      null,
+    });
+
+    const blockedPreview = await runProjectionTask({ dryRun: true });
+    expect(blockedPreview.error?.message).toContain('禁止合并');
+    const blockedFormal = await runProjectionTask({ dryRun: false });
+    expect(blockedFormal.error?.message).toContain('禁止合并');
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+
+    await setIdentityDecisionEnabled(database!, decision.id, false);
+    const allowed = await runProjectionTask({ dryRun: false });
+    expect(allowed.error).toBeNull();
+    expect(allowed.result).toMatchObject({
+      cards:      { inserted: 0, updated: 0, deleted: 0, unchanged: 1 },
+      identities: { total: 1, allocated: 0, retained: 1 },
+    });
+  });
+
+  test.skipIf(!testDatabase)('blocks invalid, ambiguous and conflicting manual identity decisions', async () => {
+    await seedSource({ cards: [sourceCard()] });
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [{ setId: 'english/missing', cardId: '999' }],
+      value:      'A',
+      targetKey:  null,
+      note:       null,
+    });
+    const missing = await runProjectionTask({ dryRun: true });
+    expect(missing.error?.message).toContain('来源卡不存在');
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '001', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '002', name: 'Charmander', englishName: 'Charmander' }),
+      ],
+    });
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [
+        { setId: 'english/base-set', cardId: '001' },
+        { setId: 'english/base-set', cardId: '002' },
+      ],
+      value:     'A',
+      targetKey: null,
+      note:      null,
+    });
+    const ambiguous = await runProjectionTask({ dryRun: true });
+    expect(ambiguous.error?.message).toContain('候选分组');
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({ cards: [sourceCard()] });
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [{ setId: 'english/base-set', cardId: '007' }],
+      value:      'A',
+      targetKey:  null,
+      note:       null,
+    });
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [{ setId: 'english/base-set', cardId: '007' }],
+      value:      'G',
+      targetKey:  null,
+      note:       null,
+    });
+    const conflicting = await runProjectionTask({ dryRun: true });
+    expect(conflicting.error?.message).toContain('互相冲突');
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '001', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '002', name: 'Charmander', englishName: 'Charmander' }),
+      ],
+    });
+    await createIdentityDecision(database!, {
+      kind:       'assignment',
+      sourceKeys: [{ setId: 'english/base-set', cardId: '001' }],
+      value:      null,
+      targetKey:  { setId: 'english/base-set', cardId: '999' },
+      note:       null,
+    });
+    const missingTarget = await runProjectionTask({ dryRun: true });
+    expect(missingTarget.error?.message).toContain('目标来源卡不存在');
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '001', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '002', name: 'Charmander', englishName: 'Charmander' }),
+      ],
+    });
+    await createIdentityDecision(database!, {
+      kind:       'force_merge',
+      sourceKeys: [
+        { setId: 'english/base-set', cardId: '001' },
+        { setId: 'english/base-set', cardId: '002' },
+      ],
+      value:     null,
+      targetKey: { setId: 'english/base-set', cardId: '001' },
+      note:      null,
+    });
+    await createIdentityDecision(database!, {
+      kind:       'forbid_merge',
+      sourceKeys: [
+        { setId: 'english/base-set', cardId: '001' },
+        { setId: 'english/base-set', cardId: '002' },
+      ],
+      value:     null,
+      targetKey: null,
+      note:      null,
+    });
+    const mutual = await runProjectionTask({ dryRun: true });
+    expect(mutual.error?.message).toContain('禁止合并');
+    expect(mutual.error?.message).toContain('仍被归入同一张卡');
+    expect(await database!.select().from(CardIdentityDecision)).toHaveLength(2);
+  });
+
+  test.skipIf(!testDatabase)('merges the four Q120 reprint pairs through initial manual merge decisions', async () => {
+    const pairs = [
+      ['english/delta-reign', '026', 'english/me-black-star-promos', '117', 'Kyogre'],
+      ['english/perfect-order', '018', 'english/me-black-star-promos', '116', 'Seel'],
+      ['english/perfect-order', '035', 'english/me-black-star-promos', '115', 'Spritzee'],
+      ['english/swsh-black-star-promos', 'swsh215', 'english/swsh-black-star-promos', 'swsh287', 'Morpeko V-UNION'],
+    ] as const;
+    for (const [firstSet, firstCard, secondSet, secondCard, name] of pairs) {
+      await seedSource({
+        cards: [
+          sourceCard({ setId: firstSet, cardId: firstCard, name, englishName: name }),
+          sourceCard({ setId: secondSet, cardId: secondCard, name, englishName: name }),
+        ],
+      });
+    }
+    await createIdentityDecision(database!, {
+      kind:       'force_merge',
+      sourceKeys: [
+        { setId: 'english/delta-reign', cardId: '026' },
+        { setId: 'english/me-black-star-promos', cardId: '117' },
+      ],
+      value:     null,
+      targetKey: { setId: 'english/delta-reign', cardId: '026' },
+      note:      null,
+    });
+    await createIdentityDecision(database!, {
+      kind:       'force_merge',
+      sourceKeys: [
+        { setId: 'english/perfect-order', cardId: '018' },
+        { setId: 'english/me-black-star-promos', cardId: '116' },
+      ],
+      value:     null,
+      targetKey: { setId: 'english/perfect-order', cardId: '018' },
+      note:      null,
+    });
+    await createIdentityDecision(database!, {
+      kind:       'force_merge',
+      sourceKeys: [
+        { setId: 'english/perfect-order', cardId: '035' },
+        { setId: 'english/me-black-star-promos', cardId: '115' },
+      ],
+      value:     null,
+      targetKey: { setId: 'english/perfect-order', cardId: '035' },
+      note:      null,
+    });
+    await createIdentityDecision(database!, {
+      kind:       'force_merge',
+      sourceKeys: [
+        { setId: 'english/swsh-black-star-promos', cardId: 'swsh215' },
+        { setId: 'english/swsh-black-star-promos', cardId: 'swsh287' },
+      ],
+      value:     null,
+      targetKey: { setId: 'english/swsh-black-star-promos', cardId: 'swsh215' },
+      note:      null,
+    });
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    expect(run.result).toMatchObject({
+      cards:      { inserted: 4, updated: 0, deleted: 0, unchanged: 0 },
+      identities: { total: 4, allocated: 4, retained: 0 },
+    });
+    const mappings = await database!.select().from(CardSourceMapping);
+    const mappedCardId = (setId: string, cardId: string) => mappings
+      .find(row => row.sourceSetId === setId && row.sourceCardId === cardId)!.cardId;
+    for (const [firstSet, firstCard, secondSet, secondCard] of pairs) {
+      expect(mappedCardId(firstSet, firstCard)).toBe(mappedCardId(secondSet, secondCard));
+    }
+    expect(new Set(mappings.map(row => row.cardId)).size).toBe(4);
+
+    const rerun = await runProjectionTask({ dryRun: false });
+    expect(rerun.error).toBeNull();
+    expect(rerun.result).toMatchObject({
+      cards:      { inserted: 0, updated: 0, deleted: 0, unchanged: 4 },
+      identities: { total: 4, allocated: 0, retained: 4 },
+    });
   });
 });

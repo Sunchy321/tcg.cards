@@ -83,6 +83,63 @@ export const CardIdentityAllocation = dataSchema.table('card_identity_allocation
   check('card_identity_allocations_slug_nonempty_chk', sql`length(${table.slug}) > 0`),
 ]);
 
+/** Kinds of manual identity decisions that take precedence during projection. */
+export const cardIdentityDecisionKind = dataSchema.enum('card_identity_decision_kind', [
+  'manual_label',
+  'trusted_english_name',
+  'assignment',
+  'force_merge',
+  'forbid_merge',
+]);
+
+/** One source card addressed by its set identifier and source card number. */
+export interface CardIdentityDecisionSourceKey {
+  setId:  string;
+  cardId: string;
+}
+
+/**
+ * Unified editable manual identity decisions. Rows are imported-side
+ * configuration: projection reads them but never rewrites or deletes them, so
+ * decisions survive full rebuilds until a maintainer edits or disables them.
+ */
+export const CardIdentityDecision = dataSchema.table('card_identity_decisions', {
+  id:         uuid('id').primaryKey().defaultRandom(),
+  kind:       cardIdentityDecisionKind('kind').notNull(),
+  sourceKeys: jsonb('source_keys').$type<CardIdentityDecisionSourceKey[]>().notNull(),
+  value:      text('value'),
+  targetKey:  jsonb('target_key').$type<CardIdentityDecisionSourceKey | null>(),
+  enabled:    boolean('enabled').notNull().default(true),
+  note:       text('note'),
+
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+}, table => [
+  index('card_identity_decisions_kind_idx').on(table.kind),
+  index('card_identity_decisions_enabled_idx').on(table.enabled),
+  check(
+    'card_identity_decisions_source_keys_nonempty_chk',
+    sql`jsonb_typeof(${table.sourceKeys}) = 'array' and jsonb_array_length(${table.sourceKeys}) > 0`,
+  ),
+  check(
+    'card_identity_decisions_value_chk',
+    sql`(${table.kind} in ('manual_label', 'trusted_english_name')
+      and ${table.value} is not null
+      and length(btrim(${table.value})) > 0)
+      or (${table.kind} not in ('manual_label', 'trusted_english_name')
+      and ${table.value} is null)`,
+  ),
+  check(
+    'card_identity_decisions_target_chk',
+    sql`(${table.kind} = 'assignment' and ${table.targetKey} is not null)
+      or (${table.kind} in ('manual_label', 'trusted_english_name', 'forbid_merge') and ${table.targetKey} is null)
+      or (${table.kind} = 'force_merge')`,
+  ),
+]);
+
 /** One persisted cross-language standard-rule conflict awaiting review. */
 export const CardRuleConflict = dataSchema.table('card_rule_conflicts', {
   cardId: text('card_id').notNull(),

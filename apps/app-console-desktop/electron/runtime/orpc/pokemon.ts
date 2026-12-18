@@ -1,9 +1,19 @@
 import { z } from 'zod';
 import { cardCorpusImportHistoryTask as cardCorpusImportHistoryTaskSchema } from '@tcg-cards/model/pokemon/cardcorpus-import';
-import { pokemonProjectionHistoryTask as pokemonProjectionHistoryTaskSchema } from '@tcg-cards/model/pokemon/projection';
+import {
+  pokemonIdentityDecision as pokemonIdentityDecisionSchema,
+  pokemonIdentityDecisionDraft as pokemonIdentityDecisionDraftSchema,
+  pokemonProjectionHistoryTask as pokemonProjectionHistoryTaskSchema,
+} from '@tcg-cards/model/pokemon/projection';
 
 import { resolvePath } from '../lib/game-paths';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
+import {
+  createIdentityDecision,
+  listIdentityDecisions,
+  setIdentityDecisionEnabled,
+  updateIdentityDecision,
+} from '../lib/pokemon/projection/decisions';
 import { listPokemonProjectionHistory } from '../lib/pokemon/projection/run';
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import { readLocalDatabaseUrl } from '../runtime-config';
@@ -40,9 +50,40 @@ const listProjectionHistory = os.output(z.array(pokemonProjectionHistoryTaskSche
   return listPokemonProjectionHistory(getLocalDb());
 });
 
-/** Desktop procedures for the Pokémon CardCorpus data source. */
+/** Lists manual identity decisions for the desktop editing page. */
+const listIdentityDecisionsProcedure = os.output(z.array(pokemonIdentityDecisionSchema)).handler(async () => {
+  if (!readLocalDatabaseUrl()) return [];
+  return listIdentityDecisions(getLocalDb());
+});
+
+/** Creates one manual identity decision. */
+const createIdentityDecisionProcedure = os
+  .input(pokemonIdentityDecisionDraftSchema)
+  .output(pokemonIdentityDecisionSchema)
+  .handler(async ({ input }) => createIdentityDecision(getLocalDb(), input));
+
+/** Updates one manual identity decision while preserving its enabled state. */
+const updateIdentityDecisionProcedure = os
+  .input(z.strictObject({ id: z.uuid(), ...pokemonIdentityDecisionDraftSchema.shape }))
+  .output(pokemonIdentityDecisionSchema)
+  .handler(async ({ input }) => {
+    const { id, ...draft } = input;
+    return updateIdentityDecision(getLocalDb(), id, draft);
+  });
+
+/** Enables or disables one manual identity decision. */
+const setIdentityDecisionEnabledProcedure = os
+  .input(z.strictObject({ id: z.uuid(), enabled: z.boolean() }))
+  .output(pokemonIdentityDecisionSchema)
+  .handler(async ({ input }) => setIdentityDecisionEnabled(getLocalDb(), input.id, input.enabled));
+
+/** Desktop procedures for the Pokémon CardCorpus data source and projection. */
 export const pokemonRouter = {
   getDataState,
   listImportHistory,
   listProjectionHistory,
+  listIdentityDecisions:      listIdentityDecisionsProcedure,
+  createIdentityDecision:     createIdentityDecisionProcedure,
+  updateIdentityDecision:     updateIdentityDecisionProcedure,
+  setIdentityDecisionEnabled: setIdentityDecisionEnabledProcedure,
 };

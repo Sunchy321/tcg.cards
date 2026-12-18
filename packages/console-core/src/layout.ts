@@ -183,6 +183,7 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
         label:    '数据投影',
         icon:     'i-lucide-workflow',
         children: [
+          { label: '人工身份决定', icon: 'i-lucide-user-cog', to: `/${game}/identity-decisions` },
           { label: '卡牌数据投影', icon: 'i-lucide-box', to: `/${game}/projection` },
         ],
       },
