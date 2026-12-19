@@ -100,7 +100,7 @@ function batches<T>(rows: readonly T[], size = batchSize): T[][] {
 }
 
 /** Reads all current source rows needed by the projection. */
-async function loadSourceRows(executor: DbExecutor): Promise<{
+export async function loadSourceRows(executor: DbExecutor): Promise<{
   cards:           ProjectionSourceCard[];
   texts:           ProjectionSourceTextRow[];
   sets:            ProjectionSourceSet[];
@@ -196,7 +196,7 @@ async function loadSourceRows(executor: DbExecutor): Promise<{
 }
 
 /** Reads persisted source mappings, first-allocation identities, manual decisions and baselines. */
-async function loadProjectionState(executor: DbExecutor): Promise<{
+export async function loadProjectionState(executor: DbExecutor): Promise<{
   mappings:   ProjectionExistingMapping[];
   identities: ProjectionExistingIdentity[];
   decisions:  ProjectionSourceDecision[];
@@ -909,7 +909,7 @@ async function applyBaselineAndHistory(
   executor: DbExecutor,
   computed: ProjectionComputation,
   drift:    BaselineDriftResult,
-  baselines: readonly Array<typeof CardIdentityBaseline.$inferSelect>,
+  baselines: ReadonlyArray<typeof CardIdentityBaseline.$inferSelect>,
   current:  { cards: Array<typeof Card.$inferSelect> },
   diff:     ProjectionDiff,
   taskRunId: string,

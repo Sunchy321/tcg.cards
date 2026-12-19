@@ -3,7 +3,10 @@ import { cardCorpusImportHistoryTask as cardCorpusImportHistoryTaskSchema } from
 import {
   pokemonIdentityDecision as pokemonIdentityDecisionSchema,
   pokemonIdentityDecisionDraft as pokemonIdentityDecisionDraftSchema,
+  pokemonProjectionDriftConfirmation as pokemonProjectionDriftConfirmationSchema,
+  pokemonProjectionDriftEvent as pokemonProjectionDriftEventSchema,
   pokemonProjectionHistoryTask as pokemonProjectionHistoryTaskSchema,
+  pokemonProjectionIdentityHistoryEntry as pokemonProjectionIdentityHistoryEntrySchema,
 } from '@tcg-cards/model/pokemon/projection';
 
 import { resolvePath } from '../lib/game-paths';
@@ -14,6 +17,11 @@ import {
   setIdentityDecisionEnabled,
   updateIdentityDecision,
 } from '../lib/pokemon/projection/decisions';
+import {
+  confirmDriftEvents,
+  listIdentityHistory,
+  listPendingDriftEvents,
+} from '../lib/pokemon/projection/confirmation';
 import { listPokemonProjectionHistory } from '../lib/pokemon/projection/run';
 import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
 import { readLocalDatabaseUrl } from '../runtime-config';
@@ -77,6 +85,27 @@ const setIdentityDecisionEnabledProcedure = os
   .output(pokemonIdentityDecisionSchema)
   .handler(async ({ input }) => setIdentityDecisionEnabled(getLocalDb(), input.id, input.enabled));
 
+/** Lists pending identity drift events awaiting maintainer confirmation. */
+const listDriftEventsProcedure = os.output(z.array(pokemonProjectionDriftEventSchema)).handler(async () => {
+  if (!readLocalDatabaseUrl()) return [];
+  return listPendingDriftEvents(getLocalDb());
+});
+
+/** Confirms selected drift events and updates the affected card baselines and cardIds. */
+const confirmDriftEventsProcedure = os
+  .input(z.strictObject({ eventIds: z.array(z.uuid()).min(1) }))
+  .output(pokemonProjectionDriftConfirmationSchema)
+  .handler(async ({ input }) => confirmDriftEvents(getLocalDb(), input.eventIds));
+
+/** Lists recent card identity change history rows. */
+const listIdentityHistoryProcedure = os
+  .input(z.strictObject({ limit: z.int().min(1).max(200).default(100) }))
+  .output(z.array(pokemonProjectionIdentityHistoryEntrySchema))
+  .handler(async ({ input }) => {
+    if (!readLocalDatabaseUrl()) return [];
+    return listIdentityHistory(getLocalDb(), input.limit);
+  });
+
 /** Desktop procedures for the Pokémon CardCorpus data source and projection. */
 export const pokemonRouter = {
   getDataState,
@@ -86,4 +115,7 @@ export const pokemonRouter = {
   createIdentityDecision:     createIdentityDecisionProcedure,
   updateIdentityDecision:     updateIdentityDecisionProcedure,
   setIdentityDecisionEnabled: setIdentityDecisionEnabledProcedure,
+  listDriftEvents:            listDriftEventsProcedure,
+  confirmDriftEvents:         confirmDriftEventsProcedure,
+  listIdentityHistory:        listIdentityHistoryProcedure,
 };

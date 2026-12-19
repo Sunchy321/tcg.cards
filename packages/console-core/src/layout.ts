@@ -185,6 +185,7 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
         children: [
           { label: '人工身份决定', icon: 'i-lucide-user-cog', to: `/${game}/identity-decisions` },
           { label: '卡牌数据投影', icon: 'i-lucide-box', to: `/${game}/projection` },
+          { label: '身份变化确认', icon: 'i-lucide-shield-alert', to: `/${game}/drift` },
         ],
       },
     );

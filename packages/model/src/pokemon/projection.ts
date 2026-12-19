@@ -111,6 +111,67 @@ export const pokemonSourceKey = z.strictObject({
   cardId: z.string().min(1),
 });
 
+/** Review lifecycle of one persisted identity drift event. */
+export const pokemonProjectionDriftStatus = z.enum([
+  'pending',
+  'confirmed',
+  'superseded',
+]);
+
+/** One persisted identity drift event awaiting review or previously handled. */
+export const pokemonProjectionDriftEvent = z.strictObject({
+  id:          z.uuid(),
+  taskRunId:   z.string(),
+  cardId:      z.string().nullable(),
+  type:        pokemonProjectionDriftType,
+  status:      pokemonProjectionDriftStatus,
+  message:     z.string(),
+  beforeState: z.record(z.string(), z.unknown()).nullable(),
+  afterState:  z.record(z.string(), z.unknown()).nullable(),
+  sourceKeys:  z.array(pokemonSourceKey),
+  confirmedAt: z.string().nullable(),
+  createdAt:   z.string(),
+  updatedAt:   z.string(),
+});
+
+/** Card identity facts updated by one drift confirmation. */
+export const pokemonProjectionDriftConfirmationCard = z.strictObject({
+  previousCardId: z.string(),
+  cardId:         z.string(),
+  slug:           z.string(),
+  kind:           z.string(),
+  sourceKeys:     z.array(pokemonSourceKey),
+  cardIdChanged:  z.boolean(),
+});
+
+/** Result returned after confirming one or more identity drift events. */
+export const pokemonProjectionDriftConfirmation = z.strictObject({
+  confirmedEvents: z.int().nonnegative(),
+  updatedCards:    z.array(pokemonProjectionDriftConfirmationCard),
+});
+
+/** Ledger action recorded in the per-card identity history. */
+export const pokemonProjectionIdentityHistoryAction = z.enum([
+  'initial_allocation',
+  'manual_decision_updated',
+  'source_moved',
+  'baseline_confirmed',
+  'card_id_changed',
+  'card_removed',
+  'card_restored',
+]);
+
+/** One per-card identity allocation, confirmation or cardId change history row. */
+export const pokemonProjectionIdentityHistoryEntry = z.strictObject({
+  id:             z.uuid(),
+  cardId:         z.string(),
+  action:         pokemonProjectionIdentityHistoryAction,
+  taskRunId:      z.string(),
+  previousCardId: z.string().nullable(),
+  detail:         z.record(z.string(), z.unknown()),
+  createdAt:      z.string(),
+});
+
 /** Editable fields of one manual identity decision before creation or update. */
 export const pokemonIdentityDecisionDraft = z.strictObject({
   kind:       pokemonIdentityDecisionKind,
@@ -153,6 +214,12 @@ export type PokemonProjectionDriftSummary = z.infer<typeof pokemonProjectionDrif
 export type PokemonProjectionResult = z.infer<typeof pokemonProjectionResult>;
 export type PokemonIdentityDecisionKind = z.infer<typeof pokemonIdentityDecisionKind>;
 export type PokemonSourceKey = z.infer<typeof pokemonSourceKey>;
+export type PokemonProjectionDriftStatus = z.infer<typeof pokemonProjectionDriftStatus>;
+export type PokemonProjectionDriftEvent = z.infer<typeof pokemonProjectionDriftEvent>;
+export type PokemonProjectionDriftConfirmationCard = z.infer<typeof pokemonProjectionDriftConfirmationCard>;
+export type PokemonProjectionDriftConfirmation = z.infer<typeof pokemonProjectionDriftConfirmation>;
+export type PokemonProjectionIdentityHistoryAction = z.infer<typeof pokemonProjectionIdentityHistoryAction>;
+export type PokemonProjectionIdentityHistoryEntry = z.infer<typeof pokemonProjectionIdentityHistoryEntry>;
 export type PokemonIdentityDecisionDraft = z.infer<typeof pokemonIdentityDecisionDraft>;
 export type PokemonIdentityDecision = z.infer<typeof pokemonIdentityDecision>;
 export type PokemonProjectionHistoryTask = z.infer<typeof pokemonProjectionHistoryTask>;

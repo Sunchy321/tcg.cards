@@ -147,7 +147,7 @@ export function analyzeBaselineDrift(input: {
   identities:               readonly ProjectedCardIdentity[];
   baselines:                readonly ProjectionBaselineRow[];
   manualDecisionSourceKeys: readonly ProjectionSourceKey[];
-  movedSourceKeys:          readonly Array<{ from: ProjectionSourceKey, to: ProjectionSourceKey }>;
+  movedSourceKeys:          ReadonlyArray<{ from: ProjectionSourceKey, to: ProjectionSourceKey }>;
 }): BaselineDriftResult {
   const baselineById = new Map(input.baselines.map(row => [row.cardId, row]));
   const currentIds = new Set(input.identities.map(identity => identity.cardId));
