@@ -11,6 +11,38 @@
       </div>
     </div>
 
+    <div v-if="(result.drift?.total ?? 0) > 0" class="space-y-3">
+      <UAlert
+        color="error"
+        variant="soft"
+        icon="i-lucide-shield-alert"
+        :description="result.dryRun
+          ? '以下身份变化会阻止正式执行，请先确认相关变化后再正式投影。'
+          : '检测到需要人工确认的身份变化，正式投影已停止，未修改已有资料。'"
+      />
+      <div
+        v-for="group in result.drift?.groups ?? []"
+        :key="group.type"
+        class="rounded-lg border border-default p-3"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-sm font-medium">{{ driftLabel(group.type) }}</span>
+          <UBadge :label="`${group.total} 项`" color="error" variant="soft" size="xs" />
+        </div>
+        <ul v-if="group.samples.length > 0" class="mt-2 space-y-1 text-xs text-muted">
+          <li
+            v-for="(sample, index) in group.samples"
+            :key="`${group.type}:${sample.cardId ?? ''}:${index}`"
+            class="flex flex-wrap gap-x-2 gap-y-0.5"
+          >
+            <span v-if="sample.cardId" class="text-default">卡牌 {{ sample.cardId }}</span>
+            <span v-if="sample.cardId">·</span>
+            <span>{{ sample.message }}</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+
     <div class="overflow-x-auto">
       <table class="w-full text-sm">
         <thead>
@@ -139,6 +171,7 @@
 import type { PokemonProjectionResult } from '@tcg-cards/model/pokemon/projection';
 import {
   pokemonProjectionConflictLabel as conflictLabel,
+  pokemonProjectionDriftLabel as driftLabel,
   pokemonProjectionWarningLabel as warningLabel,
 } from '~/utils/pokemon-projection';
 

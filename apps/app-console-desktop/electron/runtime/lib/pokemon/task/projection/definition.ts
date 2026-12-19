@@ -1,6 +1,6 @@
 import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
 import type { TaskDefinition } from '../../../../../task/registry';
-import { runPokemonProjection } from '../../projection/run';
+import { ProjectionDriftBlockedError, runPokemonProjection } from '../../projection/run';
 
 /** Desktop task that previews or executes the local Pokémon domain projection. */
 export const pokemonProjectionTaskDefinition: TaskDefinition = {
@@ -13,13 +13,20 @@ export const pokemonProjectionTaskDefinition: TaskDefinition = {
       resumeMode:   'none',
       prepare:      () => ({ total: 3 }),
       async run(context) {
-        const result = await runPokemonProjection({
-          db:         getLocalDb(),
-          taskRunId:  context.taskRunId,
-          dryRun:     params.dryRun === true,
-          onProgress: update => context.progress(update),
-        });
-        await context.saveResult(result as unknown as Record<string, unknown>);
+        try {
+          const result = await runPokemonProjection({
+            db:         getLocalDb(),
+            taskRunId:  context.taskRunId,
+            dryRun:     params.dryRun === true,
+            onProgress: update => context.progress(update),
+          });
+          await context.saveResult(result as unknown as Record<string, unknown>);
+        } catch (error) {
+          if (error instanceof ProjectionDriftBlockedError) {
+            await context.saveResult(error.result as unknown as Record<string, unknown>);
+          }
+          throw error;
+        }
       },
     }];
   },

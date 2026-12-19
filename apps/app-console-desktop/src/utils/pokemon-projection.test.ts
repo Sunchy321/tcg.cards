@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   pokemonProjectionChangeSummary,
   pokemonProjectionConflictLabel,
+  pokemonProjectionDriftLabel,
   pokemonProjectionModeLabel,
   pokemonProjectionStatusLabel,
   pokemonProjectionWarningLabel,
@@ -33,5 +34,8 @@ describe('Pokémon projection page copy', () => {
     expect(pokemonProjectionConflictLabel('unknown_field')).toBe('其他规则');
     expect(pokemonProjectionChangeSummary({ inserted: 1, updated: 2, deleted: 3, unchanged: 4 }))
       .toBe('新增 1 · 更新 2 · 移除 3 · 未变化 4');
+    expect(pokemonProjectionDriftLabel('identity_input_changed')).toBe('卡牌规则资料变化');
+    expect(pokemonProjectionDriftLabel('member_added')).toBe('来源成员新增');
+    expect(pokemonProjectionDriftLabel('short_code_collision_changed')).toBe('标识碰撞顺序变化');
   });
 });

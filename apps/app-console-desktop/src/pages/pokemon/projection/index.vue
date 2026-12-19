@@ -64,7 +64,7 @@
           icon="i-lucide-circle-alert"
           :description="selectedTask.error ?? '投影失败，请检查来源资料后重试。'"
         />
-        <PokemonProjectionReport v-else-if="selectedTask.result" :result="selectedTask.result" />
+        <PokemonProjectionReport v-if="selectedTask.result" :result="selectedTask.result" />
       </div>
     </UCard>
 

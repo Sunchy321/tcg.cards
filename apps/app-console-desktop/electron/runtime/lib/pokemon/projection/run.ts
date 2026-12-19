@@ -1,10 +1,14 @@
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray } from 'drizzle-orm';
 
 import {
   Card,
+  CardIdentityBaseline,
   CardIdentityDecision,
+  CardIdentityDriftEvent,
+  CardIdentityHistory,
   CardLocalization,
   CardIdentityAllocation,
+  CardProjectionChangeHistory,
   CardProjectionRun,
   CardRuleConflict,
   CardSourceMapping,
@@ -29,10 +33,21 @@ import type { LocalDb } from '../../hearthstone/hsdata-local-db';
 import { canonicalJson } from '../cardcorpus/canonical';
 import type {
   PokemonProjectionCounts,
+  PokemonProjectionDriftSummary,
   PokemonProjectionHistoryTask,
   PokemonProjectionResult,
 } from '@tcg-cards/model/pokemon/projection';
 
+import {
+  analyzeBaselineDrift,
+  buildDriftSummary,
+  computeDriftFingerprint,
+  driftEventsFromIssues,
+  type BaselineDriftResult,
+  type DriftEventInput,
+  type IdentityBaselineSnapshot,
+} from './drift';
+import { ProjectionIdentityError } from './identity';
 import {
   computeProjection,
   type DesiredCard,
@@ -180,13 +195,14 @@ async function loadSourceRows(executor: DbExecutor): Promise<{
   return { cards, texts, sets, species, families, plays, playMembers, paintingMembers, counterparts, moved };
 }
 
-/** Reads persisted source mappings, first-allocation identities and manual decisions. */
+/** Reads persisted source mappings, first-allocation identities, manual decisions and baselines. */
 async function loadProjectionState(executor: DbExecutor): Promise<{
   mappings:   ProjectionExistingMapping[];
   identities: ProjectionExistingIdentity[];
   decisions:  ProjectionSourceDecision[];
+  baselines:  Array<typeof CardIdentityBaseline.$inferSelect>;
 }> {
-  const [mappings, identities, decisions] = await Promise.all([
+  const [mappings, identities, decisions, baselines] = await Promise.all([
     executor.select({
       sourceSetId:  CardSourceMapping.sourceSetId,
       sourceCardId: CardSourceMapping.sourceCardId,
@@ -211,8 +227,9 @@ async function loadProjectionState(executor: DbExecutor): Promise<{
       enabled:    CardIdentityDecision.enabled,
       note:       CardIdentityDecision.note,
     }).from(CardIdentityDecision),
+    executor.select().from(CardIdentityBaseline),
   ]);
-  return { mappings, identities, decisions };
+  return { mappings, identities, decisions, baselines };
 }
 
 /** Reads all current domain rows, including soft-deleted ones needed for restoration. */
@@ -404,6 +421,31 @@ function existingSpeciesLocalizationContent(
     dex:    row.dex,
     locale: row.locale as DesiredSpeciesLocalization['locale'],
     name:   row.name,
+  };
+}
+
+/** Error carrying a structured drift report when a formal run is blocked. */
+export class ProjectionDriftBlockedError extends Error {
+  constructor(
+    message: string,
+    readonly result: PokemonProjectionResult,
+    readonly events: DriftEventInput[],
+  ) {
+    super(message);
+    this.name = 'ProjectionDriftBlockedError';
+  }
+}
+
+/** Serializes one identity snapshot for history detail storage. */
+function baselineSnapshotDetail(snapshot: IdentityBaselineSnapshot): Record<string, unknown> {
+  return {
+    cardId:          snapshot.cardId,
+    slug:            snapshot.slug,
+    kind:            snapshot.kind,
+    hashInput:       snapshot.hashInput,
+    representative:  snapshot.representative,
+    sourceKeys:      snapshot.sourceKeys,
+    allocationRetry: snapshot.allocationRetry,
   };
 }
 
@@ -805,6 +847,244 @@ function buildDiff(
   };
 }
 
+/** Builds a bounded run-level summary of ordinary content and metadata changes. */
+function buildContentChangeSummary(diff: ProjectionDiff): {
+  changed:  boolean;
+  sections: Array<{ kind: string, counts: PokemonProjectionCounts }>;
+  samples:  Array<{ kind: string, change: 'inserted' | 'updated' | 'deleted', identifier: string }>;
+} {
+  const sections = [
+    { kind: 'cards', counts: diff.cardCounts },
+    { kind: 'localizations', counts: diff.localizationCounts },
+    { kind: 'prints', counts: diff.printCounts },
+    { kind: 'sets', counts: diff.setCounts },
+    { kind: 'setLocalizations', counts: diff.setLocalizationCounts },
+    { kind: 'species', counts: diff.speciesCounts },
+    { kind: 'speciesForms', counts: diff.speciesFormCounts },
+    { kind: 'speciesLocalizations', counts: diff.speciesLocalizationCounts },
+  ];
+  const changed = sections.some(section => (
+    section.counts.inserted + section.counts.updated + section.counts.deleted > 0
+  ));
+  const samples: Array<{
+    kind:       string;
+    change:     'inserted' | 'updated' | 'deleted';
+    identifier: string;
+  }> = [];
+  const sampleLimit = 20;
+  const add = (kind: string, change: 'inserted' | 'updated' | 'deleted', identifier: string) => {
+    if (samples.length < sampleLimit) samples.push({ kind, change, identifier });
+  };
+
+  for (const card of diff.cardsToInsert) add('cards', 'inserted', card.cardId);
+  for (const card of diff.cardsToUpdate) add('cards', 'updated', card.cardId);
+  for (const cardId of diff.cardIdsToDelete) add('cards', 'deleted', cardId);
+  for (const row of diff.localizationsToInsert) add('localizations', 'inserted', `${row.cardId}/${row.locale}`);
+  for (const row of diff.localizationsToUpdate) add('localizations', 'updated', `${row.cardId}/${row.locale}`);
+  for (const row of diff.localizationsToDelete) add('localizations', 'deleted', `${row.cardId}/${row.locale}`);
+  for (const row of diff.printsToInsert) add('prints', 'inserted', `${row.cardId}/${row.set}/${row.lang}/${row.number}`);
+  for (const row of diff.printsToUpdate) add('prints', 'updated', `${row.cardId}/${row.set}/${row.lang}/${row.number}`);
+  for (const row of diff.printKeysToDelete) add('prints', 'deleted', `${row.cardId}/${row.set}/${row.lang}/${row.number}`);
+  for (const row of diff.setsToInsert) add('sets', 'inserted', row.setId);
+  for (const row of diff.setsToUpdate) add('sets', 'updated', row.setId);
+  for (const setId of diff.setIdsToDelete) add('sets', 'deleted', setId);
+  for (const row of diff.setLocalizationsToInsert) add('setLocalizations', 'inserted', `${row.setId}/${row.lang}`);
+  for (const row of diff.setLocalizationsToUpdate) add('setLocalizations', 'updated', `${row.setId}/${row.lang}`);
+  for (const row of diff.setLocalizationsToDelete) add('setLocalizations', 'deleted', `${row.setId}/${row.lang}`);
+  for (const row of diff.speciesToInsert) add('species', 'inserted', String(row.dex));
+  for (const row of diff.speciesToUpdate) add('species', 'updated', String(row.dex));
+  for (const dex of diff.speciesDexesToDelete) add('species', 'deleted', String(dex));
+  for (const row of diff.speciesFormsToInsert) add('speciesForms', 'inserted', `${row.dex}/${row.id}`);
+  for (const row of diff.speciesFormsToUpdate) add('speciesForms', 'updated', `${row.dex}/${row.id}`);
+  for (const row of diff.speciesFormsToDelete) add('speciesForms', 'deleted', `${row.dex}/${row.id}`);
+  for (const row of diff.speciesLocalizationsToInsert) add('speciesLocalizations', 'inserted', `${row.dex}/${row.locale}`);
+  for (const row of diff.speciesLocalizationsToUpdate) add('speciesLocalizations', 'updated', `${row.dex}/${row.locale}`);
+  for (const row of diff.speciesLocalizationsToDelete) add('speciesLocalizations', 'deleted', `${row.dex}/${row.locale}`);
+
+  return { changed, sections, samples };
+}
+
+/** Updates frozen baselines and identity history for one successful formal projection. */
+async function applyBaselineAndHistory(
+  executor: DbExecutor,
+  computed: ProjectionComputation,
+  drift:    BaselineDriftResult,
+  baselines: readonly Array<typeof CardIdentityBaseline.$inferSelect>,
+  current:  { cards: Array<typeof Card.$inferSelect> },
+  diff:     ProjectionDiff,
+  taskRunId: string,
+  now:      Date,
+): Promise<void> {
+  const baselineRows = drift.baselineInserts.map(({ cardId, snapshot }) => ({
+    cardId,
+    slug:                 snapshot.slug,
+    kind:                 snapshot.kind,
+    hashInput:            snapshot.hashInput,
+    representativeSetId:  snapshot.representative.setId,
+    representativeCardId: snapshot.representative.cardId,
+    sourceKeys:           snapshot.sourceKeys,
+    minSourceSetId:       snapshot.minSourceKey.setId,
+    minSourceCardId:      snapshot.minSourceKey.cardId,
+    allocationRetry:      snapshot.allocationRetry,
+    algorithmVersion:     snapshot.algorithmVersion,
+    createdAt:            now,
+    updatedAt:            now,
+  }));
+  for (const batch of batches(baselineRows)) {
+    await executor.insert(CardIdentityBaseline).values(batch).onConflictDoNothing();
+  }
+
+  for (const update of drift.baselineUpdates) {
+    await executor.update(CardIdentityBaseline)
+      .set({
+        slug:                 update.after.slug,
+        kind:                 update.after.kind,
+        hashInput:            update.after.hashInput,
+        representativeSetId:  update.after.representative.setId,
+        representativeCardId: update.after.representative.cardId,
+        sourceKeys:           update.after.sourceKeys,
+        minSourceSetId:       update.after.minSourceKey.setId,
+        minSourceCardId:      update.after.minSourceKey.cardId,
+        allocationRetry:      update.after.allocationRetry,
+        algorithmVersion:     update.after.algorithmVersion,
+        updatedAt:            now,
+      })
+      .where(eq(CardIdentityBaseline.cardId, update.cardId));
+  }
+
+  const historyRows: Array<typeof CardIdentityHistory.$inferInsert> = [];
+  for (const insert of drift.baselineInserts) {
+    historyRows.push({
+      cardId:         insert.cardId,
+      action:         'initial_allocation',
+      taskRunId,
+      previousCardId: null,
+      detail:         baselineSnapshotDetail(insert.snapshot),
+      createdAt:      now,
+    });
+  }
+  for (const update of drift.baselineUpdates) {
+    historyRows.push({
+      cardId:         update.cardId,
+      action:         update.reason === 'manual_decision' ? 'manual_decision_updated' : 'source_moved',
+      taskRunId,
+      previousCardId: null,
+      detail:         {
+        before:            baselineSnapshotDetail(update.before),
+        after:             baselineSnapshotDetail(update.after),
+        addedSourceKeys:   update.addedSourceKeys,
+        removedSourceKeys: update.removedSourceKeys,
+      },
+      createdAt: now,
+    });
+  }
+
+  const baselineIds = new Set(baselines.map(row => row.cardId));
+  const currentCards = new Map(current.cards.map(row => [row.cardId, row]));
+  for (const identity of computed.cardIdentities) {
+    if (!baselineIds.has(identity.cardId)) continue;
+    const existingCard = currentCards.get(identity.cardId);
+    if (!existingCard || existingCard.deletedAt == null) continue;
+    historyRows.push({
+      cardId:         identity.cardId,
+      action:         'card_restored',
+      taskRunId,
+      previousCardId: null,
+      detail:         { sourceKeys: identity.sourceKeys },
+      createdAt:      now,
+    });
+  }
+  for (const removed of drift.removedCards) {
+    const existingCard = currentCards.get(removed.cardId);
+    if (!existingCard || existingCard.deletedAt != null) continue;
+    historyRows.push({
+      cardId:         removed.cardId,
+      action:         'card_removed',
+      taskRunId,
+      previousCardId: null,
+      detail:         { before: baselineSnapshotDetail(removed.snapshot) },
+      createdAt:      now,
+    });
+  }
+  for (const batch of batches(historyRows)) {
+    await executor.insert(CardIdentityHistory).values(batch);
+  }
+
+  const summary = buildContentChangeSummary(diff);
+  if (summary.changed) {
+    await executor.insert(CardProjectionChangeHistory).values({
+      taskRunId,
+      summary:   summary as unknown as Record<string, unknown>,
+      createdAt: now,
+    }).onConflictDoNothing();
+  }
+}
+
+/** Marks all pending drift events as superseded after a clean formal projection. */
+async function supersedePendingDriftEvents(executor: DbExecutor, now: Date): Promise<void> {
+  await executor.update(CardIdentityDriftEvent)
+    .set({ status: 'superseded', updatedAt: now })
+    .where(eq(CardIdentityDriftEvent.status, 'pending'));
+}
+
+/** Persists observed drift events as pending, superseding no-longer-observed pending rows. */
+async function syncPendingDriftEvents(
+  executor: DbExecutor,
+  taskRunId: string,
+  events: readonly DriftEventInput[],
+  now: Date,
+): Promise<void> {
+  const uniqueEvents = new Map<string, { event: DriftEventInput, fingerprint: string }>();
+  for (const event of events) {
+    const fingerprint = computeDriftFingerprint(event);
+    if (!uniqueEvents.has(fingerprint)) uniqueEvents.set(fingerprint, { event, fingerprint });
+  }
+  const fingerprints = [...uniqueEvents.values()].map(entry => entry.fingerprint);
+  if (fingerprints.length === 0) {
+    await supersedePendingDriftEvents(executor, now);
+  } else {
+    await executor.update(CardIdentityDriftEvent)
+      .set({ status: 'superseded', updatedAt: now })
+      .where(and(
+        eq(CardIdentityDriftEvent.status, 'pending'),
+        notInArray(CardIdentityDriftEvent.fingerprint, fingerprints),
+      ));
+  }
+
+  for (const { event, fingerprint } of uniqueEvents.values()) {
+    await executor.insert(CardIdentityDriftEvent).values({
+      cardId:       event.cardId,
+      type:         event.type,
+      status:       'pending',
+      fingerprint,
+      taskRunId,
+      message:      event.message,
+      beforeState:  event.beforeState,
+      afterState:   event.afterState,
+      sourceKeys:   event.sourceKeys,
+      confirmedAt:  null,
+      confirmation: null,
+      createdAt:    now,
+      updatedAt:    now,
+    }).onConflictDoUpdate({
+      target: CardIdentityDriftEvent.fingerprint,
+      set:    {
+        cardId:       event.cardId,
+        type:         event.type,
+        status:       'pending',
+        taskRunId,
+        message:      event.message,
+        beforeState:  event.beforeState,
+        afterState:   event.afterState,
+        sourceKeys:   event.sourceKeys,
+        confirmedAt:  null,
+        confirmation: null,
+        updatedAt:    now,
+      },
+    });
+  }
+}
+
 /** Applies all changed rows inside the caller's transaction. */
 async function applyDiff(
   executor: DbExecutor,
@@ -1019,8 +1299,13 @@ async function applyDiff(
   }
 }
 
-/** Builds the persisted task result for one completed run. */
-function buildResult(computed: ProjectionComputation, diff: ProjectionDiff, dryRun: boolean): PokemonProjectionResult {
+/** Builds the persisted task result for one completed or blocked run. */
+function buildResult(
+  computed: ProjectionComputation,
+  diff:     ProjectionDiff,
+  dryRun:   boolean,
+  drift:    PokemonProjectionDriftSummary,
+): PokemonProjectionResult {
   return {
     dryRun,
     sourceCards:          computed.sourceCards,
@@ -1039,6 +1324,7 @@ function buildResult(computed: ProjectionComputation, diff: ProjectionDiff, dryR
       total:  computed.ruleConflicts.length,
       groups: computed.conflictGroups,
     },
+    drift,
     warnings: computed.warnings,
   };
 }
@@ -1147,11 +1433,22 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
       const source = await loadSourceRows(options.db);
       await progress(1);
       const state = await loadProjectionState(options.db);
-      const computed = computeProjection({ ...source, ...state });
+      const computed = computeProjection({
+        ...source,
+        mappings:   state.mappings,
+        identities: state.identities,
+        decisions:  state.decisions,
+      });
+      const drift = analyzeBaselineDrift({
+        identities:               computed.cardIdentities,
+        baselines:                state.baselines,
+        manualDecisionSourceKeys: computed.manualDecisionSourceKeys,
+        movedSourceKeys:          computed.movedSourceKeys,
+      });
       await progress(2);
       const current = await loadDomainRows(options.db);
       const diff = buildDiff(computed, current);
-      const result = buildResult(computed, diff, true);
+      const result = buildResult(computed, diff, true, buildDriftSummary(drift.events));
       await progress(3);
       const finishedAt = new Date();
       await saveRun(options.db, {
@@ -1171,13 +1468,44 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
       const source = await loadSourceRows(tx);
       await progress(1);
       const state = await loadProjectionState(tx);
-      const computed = computeProjection({ ...source, ...state });
+      const computed = computeProjection({
+        ...source,
+        mappings:   state.mappings,
+        identities: state.identities,
+        decisions:  state.decisions,
+      });
+      const drift = analyzeBaselineDrift({
+        identities:               computed.cardIdentities,
+        baselines:                state.baselines,
+        manualDecisionSourceKeys: computed.manualDecisionSourceKeys,
+        movedSourceKeys:          computed.movedSourceKeys,
+      });
       await progress(2);
       const current = await loadDomainRows(tx);
       const diff = buildDiff(computed, current);
+      const driftSummary = buildDriftSummary(drift.events);
       const now = new Date();
       await applyDiff(tx, computed, diff, now);
-      const result = buildResult(computed, diff, false);
+      if (drift.blocking) {
+        const result = buildResult(computed, diff, false, driftSummary);
+        throw new ProjectionDriftBlockedError(
+          `检测到 ${driftSummary.total} 项需要人工确认的身份变化，正式投影已停止，未修改本地数据。`,
+          result,
+          drift.events,
+        );
+      }
+      await applyBaselineAndHistory(
+        tx,
+        computed,
+        drift,
+        state.baselines,
+        current,
+        diff,
+        options.taskRunId,
+        now,
+      );
+      await supersedePendingDriftEvents(tx, now);
+      const result = buildResult(computed, diff, false, driftSummary);
       const finishedAt = new Date();
       await saveRun(tx, {
         taskRunId: options.taskRunId,
@@ -1193,6 +1521,55 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
       return result;
     });
   } catch (error) {
+    if (error instanceof ProjectionDriftBlockedError) {
+      const finishedAt = new Date();
+      try {
+        await options.db.transaction(async tx => {
+          await syncPendingDriftEvents(tx, options.taskRunId, error.events, finishedAt);
+          await saveRun(tx, {
+            taskRunId: options.taskRunId,
+            dryRun:    false,
+            status:    'failed',
+            result:    error.result,
+            error:     error.message,
+            startedAt,
+            finishedAt,
+            ...runTiming(startedAt, finishedAt),
+          });
+        });
+      } catch {
+        await recordFailure(error);
+      }
+      throw error;
+    }
+
+    if (!options.dryRun && error instanceof ProjectionIdentityError && error.issues.length > 0) {
+      const finishedAt = new Date();
+      try {
+        await options.db.transaction(async tx => {
+          await syncPendingDriftEvents(
+            tx,
+            options.taskRunId,
+            driftEventsFromIssues(error.issues),
+            finishedAt,
+          );
+          await saveRun(tx, {
+            taskRunId: options.taskRunId,
+            dryRun:    false,
+            status:    'failed',
+            result:    null,
+            error:     error.message,
+            startedAt,
+            finishedAt,
+            ...runTiming(startedAt, finishedAt),
+          });
+        });
+      } catch {
+        await recordFailure(error);
+      }
+      throw error;
+    }
+
     await recordFailure(error);
     throw error;
   }

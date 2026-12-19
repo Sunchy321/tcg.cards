@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import type { PokemonProjectionDriftType } from '@tcg-cards/model/pokemon/projection';
 import type { CardKind } from '@tcg-cards/model/pokemon/schema/card';
 
 /** Source key identifying one CardCorpus card record. */
@@ -53,6 +54,16 @@ export type PokemonHashInput = [
   string | null
 ];
 
+/** One structured blocking issue attached to an identity projection error. */
+export interface ProjectionIdentityIssue {
+  type:         PokemonProjectionDriftType;
+  message:      string;
+  cardId?:      string | null;
+  sourceKeys?:  ProjectionSourceKey[];
+  beforeState?: Record<string, unknown> | null;
+  afterState?:  Record<string, unknown> | null;
+}
+
 /** Error raised when a deterministic identity allocation cannot proceed. */
 export class ProjectionIdentityError extends Error {
   constructor(
@@ -63,6 +74,7 @@ export class ProjectionIdentityError extends Error {
       | 'missing_card_kind'
       | 'manual_decision_conflict',
     message: string,
+    readonly issues: ProjectionIdentityIssue[] = [],
   ) {
     super(message);
     this.name = 'ProjectionIdentityError';
@@ -283,6 +295,7 @@ export function allocateNewCardIds(
       throw new ProjectionIdentityError(
         'missing_english_name',
         '缺少可信英文名称，无法生成卡牌标识。',
+        [{ type: 'missing_required_data', message: '缺少可信英文名称，无法生成卡牌标识。' }],
       );
     }
     if (candidate.kind === 'pokemon') {
@@ -295,7 +308,33 @@ export function allocateNewCardIds(
       throw new ProjectionIdentityError(
         'manual_disambiguation_required',
         `卡牌名称“${candidate.slug}”对应多张不同卡牌，需要人工消歧。`,
+        [{
+          type:    'manual_decision_invalid',
+          message: `卡牌名称“${candidate.slug}”对应多张不同卡牌，需要人工消歧。`,
+        }],
       );
+    }
+    occupied.add(candidate.slug);
+    result.set(candidate.key, { cardId: candidate.slug, retry: 0 });
+  }
+
+  return result;
+}
+
+/** Replays deterministic first allocation across all current cards for drift comparison. */
+export function simulateCardIdAllocation(
+  candidates: readonly NewCardCandidate[],
+): Map<string, AllocatedCardId> {
+  const occupied = new Set<string>();
+  const result = new Map<string, AllocatedCardId>();
+  const ordered = [...candidates].sort(compareNewCandidates);
+
+  for (const candidate of ordered) {
+    if (candidate.kind === 'pokemon') {
+      const allocated = allocatePokemonCardId(candidate.slug, candidate.hashInput, occupied);
+      occupied.add(allocated.cardId);
+      result.set(candidate.key, allocated);
+      continue;
     }
     occupied.add(candidate.slug);
     result.set(candidate.key, { cardId: candidate.slug, retry: 0 });

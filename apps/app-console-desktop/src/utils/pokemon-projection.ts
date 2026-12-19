@@ -1,4 +1,7 @@
-import type { PokemonProjectionHistoryTask } from '@tcg-cards/model/pokemon/projection';
+import type {
+  PokemonProjectionDriftType,
+  PokemonProjectionHistoryTask,
+} from '@tcg-cards/model/pokemon/projection';
 
 /** Maps one standard-rule conflict field to maintainer-facing copy. */
 export function pokemonProjectionConflictLabel(field: string): string {
@@ -53,6 +56,23 @@ export function pokemonProjectionModeLabel(dryRun: boolean): string {
 /** Maps preview/formal mode to its badge color. */
 export function pokemonProjectionModeColor(dryRun: boolean): 'info' | 'primary' {
   return dryRun ? 'info' : 'primary';
+}
+
+/** Maps one identity drift type to maintainer-facing copy. */
+export function pokemonProjectionDriftLabel(type: PokemonProjectionDriftType): string {
+  switch (type) {
+  case 'identity_input_changed': return '卡牌规则资料变化';
+  case 'slug_changed': return '卡牌名称标识变化';
+  case 'kind_changed': return '卡牌类型变化';
+  case 'member_added': return '来源成员新增';
+  case 'member_removed': return '来源成员移除';
+  case 'members_merged': return '已有卡牌合并';
+  case 'members_split': return '已有卡牌拆分';
+  case 'manual_decision_invalid': return '人工身份决定无法应用';
+  case 'allocation_order_changed': return '首次分配顺序变化';
+  case 'short_code_collision_changed': return '标识碰撞顺序变化';
+  case 'missing_required_data': return '必要资料缺失';
+  }
 }
 
 /** Formats one row-change summary without exposing internal field names. */

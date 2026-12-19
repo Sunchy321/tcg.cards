@@ -16,6 +16,7 @@ import {
   normalizeWeaknessValue,
   ProjectionIdentityError,
   releaseDateLowerBound,
+  simulateCardIdAllocation,
   slugifyPokemonName,
   type NewCardCandidate,
   type ProjectionSourceKey,
@@ -236,23 +237,39 @@ export interface ProjectionWarningGroup {
   samples: Array<{ recordId: string, message: string }>;
 }
 
+/** Current identity facts for one computed Card, used for baseline drift comparison. */
+export interface ProjectedCardIdentity {
+  cardId:          string;
+  slug:            string;
+  kind:            CardKind;
+  hashInput:       string;
+  representative:  ProjectionSourceKey;
+  sourceKeys:      ProjectionSourceKey[];
+  minSourceKey:    ProjectionSourceKey;
+  allocationRetry: number;
+  simulatedCardId: string;
+}
+
 /** Complete in-memory projection computation before database diffing or writing. */
 export interface ProjectionComputation {
-  sourceCards:          number;
-  sourceSets:           number;
-  sourceSpecies:        number;
-  cards:                DesiredCard[];
-  localizations:        DesiredCardLocalization[];
-  prints:               DesiredPrint[];
-  sets:                 DesiredSet[];
-  setLocalizations:     DesiredSetLocalization[];
-  species:              DesiredSpecies[];
-  speciesForms:         DesiredSpeciesForm[];
-  speciesLocalizations: DesiredSpeciesLocalization[];
-  mappings:             DesiredMapping[];
-  newIdentities:        NewIdentityAllocation[];
-  ruleConflicts:        DesiredRuleConflict[];
-  conflictGroups:       ProjectionConflictGroup[];
+  sourceCards:              number;
+  sourceSets:               number;
+  sourceSpecies:            number;
+  cards:                    DesiredCard[];
+  localizations:            DesiredCardLocalization[];
+  prints:                   DesiredPrint[];
+  sets:                     DesiredSet[];
+  setLocalizations:         DesiredSetLocalization[];
+  species:                  DesiredSpecies[];
+  speciesForms:             DesiredSpeciesForm[];
+  speciesLocalizations:     DesiredSpeciesLocalization[];
+  mappings:                 DesiredMapping[];
+  newIdentities:            NewIdentityAllocation[];
+  ruleConflicts:            DesiredRuleConflict[];
+  conflictGroups:           ProjectionConflictGroup[];
+  cardIdentities:           ProjectedCardIdentity[];
+  manualDecisionSourceKeys: ProjectionSourceKey[];
+  movedSourceKeys:          Array<{ from: ProjectionSourceKey, to: ProjectionSourceKey }>;
   identities: {
     total:     number;
     allocated: number;
@@ -699,7 +716,11 @@ function resolveGroupKind(
     if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   if (counts.size === 0) {
-    throw new ProjectionIdentityError('missing_card_kind', '来源卡牌缺少可识别的卡牌类型，无法投影。');
+    throw new ProjectionIdentityError(
+      'missing_card_kind',
+      '来源卡牌缺少可识别的卡牌类型，无法投影。',
+      [{ type: 'missing_required_data', message: '来源卡牌缺少可识别的卡牌类型，无法投影。' }],
+    );
   }
   if (counts.size > 1) {
     warnings.add('mixed_card_kind', groupId, '同一分组内存在多种卡牌类型，已按多数类型投影。');
@@ -1603,6 +1624,11 @@ export function computeProjection(snapshot: {
       throw new ProjectionIdentityError(
         'existing_identity_conflict',
         '来源卡牌同时属于多个重印分组，无法投影。',
+        [{
+          type:       'members_merged',
+          message:    '来源卡牌同时属于多个重印分组，无法投影。',
+          sourceKeys: [{ setId: member.setId, cardId: member.cardId }],
+        }],
       );
     }
     playIdByKey.set(key, member.playId);
@@ -1683,6 +1709,7 @@ export function computeProjection(snapshot: {
   }
 
   const splitFromKeys: string[] = [];
+  const movedSourceKeys: Array<{ from: ProjectionSourceKey, to: ProjectionSourceKey }> = [];
   for (const entry of snapshot.moved) {
     if (entry.kind !== 'card' || !entry.setId) continue;
     const fromKey = sourceRowKey(entry.setId, entry.addressId);
@@ -1720,6 +1747,12 @@ export function computeProjection(snapshot: {
         '地址变更声明的目标来源卡牌不存在。',
       );
     }
+    if (entry.declaration === 'moved' && !cardByKey.has(fromKey) && cardByKey.has(targetKey)) {
+      movedSourceKeys.push({
+        from: { setId: entry.setId, cardId: entry.addressId },
+        to:   { setId: targetSetId, cardId: targetCardId },
+      });
+    }
   }
 
   const automaticRootByCardKey = new Map<string, string>();
@@ -1748,6 +1781,7 @@ export function computeProjection(snapshot: {
   const englishNameDecisions: Array<{ decision: ProjectionSourceDecision, keys: string[] }> = [];
   const forbidMergeDecisions: Array<{ decision: ProjectionSourceDecision, keys: string[] }> = [];
   const targetSelections: Array<{ targetKey: string, existingIds: Set<string> }> = [];
+  const manualDecisionSourceKeys: ProjectionSourceKey[] = [];
 
   for (const decision of activeDecisions) {
     const kindLabel = decisionKindLabel(decision.kind);
@@ -1804,6 +1838,7 @@ export function computeProjection(snapshot: {
       for (let index = 1; index < unionKeys.length; index++) {
         components.union(unionKeys[0]!, unionKeys[index]!);
       }
+      manualDecisionSourceKeys.push(...decision.sourceKeys, decision.targetKey);
       const automaticRoot = automaticRootByCardKey.get(targetRowKey)!;
       targetSelections.push({
         targetKey:   targetRowKey,
@@ -1835,6 +1870,7 @@ export function computeProjection(snapshot: {
       for (let index = 1; index < unionKeys.length; index++) {
         components.union(unionKeys[0]!, unionKeys[index]!);
       }
+      manualDecisionSourceKeys.push(...decision.sourceKeys, ...(decision.targetKey ? [decision.targetKey] : []));
       if (targetRowKey != null) {
         const automaticRoot = automaticRootByCardKey.get(targetRowKey)!;
         targetSelections.push({
@@ -1926,6 +1962,10 @@ export function computeProjection(snapshot: {
     throw new ProjectionIdentityError(
       'manual_decision_conflict',
       `人工身份决定无法应用：\n${[...decisionIssues].map(issue => `- ${issue}`).join('\n')}`,
+      [...decisionIssues].map(message => ({
+        type: 'manual_decision_invalid' as const,
+        message,
+      })),
     );
   }
 
@@ -1953,6 +1993,11 @@ export function computeProjection(snapshot: {
       throw new ProjectionIdentityError(
         'existing_identity_conflict',
         '卡牌拆分涉及已有卡牌身份，需要人工确认。',
+        [{
+          type:    'members_split',
+          message: '卡牌拆分涉及已有卡牌身份，需要人工确认。',
+          cardId:  [...existingIds][0] ?? null,
+        }],
       );
     }
   }
@@ -1982,6 +2027,11 @@ export function computeProjection(snapshot: {
       throw new ProjectionIdentityError(
         'existing_identity_conflict',
         '同一卡牌分组关联多个重印分组，需要人工确认。',
+        [{
+          type:       'members_merged',
+          message:    '同一卡牌分组关联多个重印分组，需要人工确认。',
+          sourceKeys: sortedSourceKeys,
+        }],
       );
     }
     const playId = playIds.size === 1 ? [...playIds][0] : undefined;
@@ -2002,19 +2052,18 @@ export function computeProjection(snapshot: {
       .sort(compareSourceKeys);
     const kind = resolveGroupKind(group.cards, textByKey, group.key, warnings);
     const englishName = manualEnglishNameByRoot.get(group.root) ?? resolveEnglishName(group.playName, orderedCards);
-    if (!englishName) {
+    if (!englishName || !slugifyPokemonName(englishName)) {
       throw new ProjectionIdentityError(
         'missing_english_name',
         '存在缺少可信英文名称的卡牌，请补充可信英文名称后再投影。',
+        [{
+          type:    'missing_required_data',
+          message: '存在缺少可信英文名称的卡牌，请补充可信英文名称后再投影。',
+          sourceKeys,
+        }],
       );
     }
     const slug = slugifyPokemonName(englishName);
-    if (!slug) {
-      throw new ProjectionIdentityError(
-        'missing_english_name',
-        '存在缺少可信英文名称的卡牌，请补充可信英文名称后再投影。',
-      );
-    }
 
     const usableRecords = orderedCards
       .map(card => {
@@ -2041,11 +2090,21 @@ export function computeProjection(snapshot: {
         throw new ProjectionIdentityError(
           'manual_decision_conflict',
           '人工身份决定指定保留多个已有卡牌身份，需要人工确认保留哪一张。',
+          [{
+            type:    'manual_decision_invalid',
+            message: '人工身份决定指定保留多个已有卡牌身份，需要人工确认保留哪一张。',
+            sourceKeys,
+          }],
         );
       } else {
         throw new ProjectionIdentityError(
           'existing_identity_conflict',
           '同一分组的来源卡牌指向多个已有卡牌身份，需要人工确认。',
+          [{
+            type:    'members_merged',
+            message: '同一分组的来源卡牌指向多个已有卡牌身份，需要人工确认。',
+            sourceKeys,
+          }],
         );
       }
     }
@@ -2053,6 +2112,12 @@ export function computeProjection(snapshot: {
       throw new ProjectionIdentityError(
         'existing_identity_conflict',
         '已有卡牌身份记录缺失，无法保留原卡牌标识。',
+        [{
+          type:    'missing_required_data',
+          message: '已有卡牌身份记录缺失，无法保留原卡牌标识。',
+          cardId:  existingCardId,
+          sourceKeys,
+        }],
       );
     }
 
@@ -2075,10 +2140,21 @@ export function computeProjection(snapshot: {
     if (!resolved.existingCardId) continue;
     existingGroupsByCardId.set(resolved.existingCardId, (existingGroupsByCardId.get(resolved.existingCardId) ?? 0) + 1);
   }
-  if ([...existingGroupsByCardId.values()].some(count => count > 1)) {
+  const splitCardIds = [...existingGroupsByCardId.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([cardId]) => cardId);
+  if (splitCardIds.length > 0) {
     throw new ProjectionIdentityError(
       'existing_identity_conflict',
       '已有卡牌身份同时对应多个当前分组，无法自动拆分。',
+      splitCardIds.map(cardId => ({
+        type:       'members_split' as const,
+        message:    '已有卡牌身份同时对应多个当前分组，无法自动拆分。',
+        cardId,
+        sourceKeys: resolvedGroups
+          .filter(resolved => resolved.existingCardId === cardId)
+          .flatMap(resolved => resolved.sourceKeys),
+      })),
     );
   }
 
@@ -2094,33 +2170,63 @@ export function computeProjection(snapshot: {
     }));
   const allocated = allocateNewCardIds(newCandidates, existingIds);
 
+  const newIdentities: NewIdentityAllocation[] = [];
+  const cardIdByGroupKey = new Map<string, string>();
+  for (const resolved of resolvedGroups) {
+    if (resolved.existingCardId) {
+      cardIdByGroupKey.set(resolved.group.key, resolved.existingCardId);
+      continue;
+    }
+    const allocation = allocated.get(resolved.group.key);
+    if (!allocation) {
+      throw new Error('无法为卡牌分配标识。');
+    }
+    cardIdByGroupKey.set(resolved.group.key, allocation.cardId);
+    newIdentities.push({
+      cardId:               allocation.cardId,
+      slug:                 resolved.slug,
+      kind:                 resolved.kind,
+      hashInput:            resolved.hashInput,
+      representativeSetId:  resolved.representative.setId,
+      representativeCardId: resolved.representative.cardId,
+      sourceKeys:           resolved.sourceKeys,
+    });
+  }
+
+  const simulatedAllocations = simulateCardIdAllocation(resolvedGroups.map(resolved => ({
+    key:          resolved.group.key,
+    slug:         resolved.slug,
+    kind:         resolved.kind,
+    hashInput:    resolved.hashInput,
+    minSourceKey: resolved.sourceKeys[0]!,
+  })));
+  const cardIdentities: ProjectedCardIdentity[] = resolvedGroups.map(resolved => {
+    const cardId = cardIdByGroupKey.get(resolved.group.key)!;
+    const simulated = simulatedAllocations.get(resolved.group.key);
+    if (!simulated) {
+      throw new Error('无法模拟卡牌标识分配。');
+    }
+    return {
+      cardId,
+      slug:            resolved.slug,
+      kind:            resolved.kind,
+      hashInput:       resolved.hashInput,
+      representative:  resolved.representative,
+      sourceKeys:      resolved.sourceKeys,
+      minSourceKey:    resolved.sourceKeys[0]!,
+      allocationRetry: simulated.retry,
+      simulatedCardId: simulated.cardId,
+    };
+  });
+  cardIdentities.sort((left, right) => compareCodePoints(left.cardId, right.cardId));
+
   const cards: DesiredCard[] = [];
   const localizations: DesiredCardLocalization[] = [];
   const printCandidates: PrintCandidate[] = [];
   const mappings: DesiredMapping[] = [];
-  const newIdentities: NewIdentityAllocation[] = [];
 
   for (const resolved of resolvedGroups) {
-    let cardId: string;
-    if (resolved.existingCardId) {
-      cardId = resolved.existingCardId;
-    } else {
-      const allocation = allocated.get(resolved.group.key);
-      if (!allocation) {
-        throw new Error('无法为卡牌分配标识。');
-      }
-      cardId = allocation.cardId;
-      newIdentities.push({
-        cardId,
-        slug:                 resolved.slug,
-        kind:                 resolved.kind,
-        hashInput:            resolved.hashInput,
-        representativeSetId:  resolved.representative.setId,
-        representativeCardId: resolved.representative.cardId,
-        sourceKeys:           resolved.sourceKeys,
-      });
-    }
-
+    const cardId = cardIdByGroupKey.get(resolved.group.key)!;
     const standardRules = mergeStandardRules(
       resolved.usableRecords.map(entry => ({
         card:        entry.card,
@@ -2230,6 +2336,9 @@ export function computeProjection(snapshot: {
     newIdentities,
     ruleConflicts,
     conflictGroups,
+    cardIdentities,
+    manualDecisionSourceKeys,
+    movedSourceKeys,
     identities:    {
       total:     cards.length,
       allocated: newIdentities.length,

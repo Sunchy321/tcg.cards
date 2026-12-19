@@ -4,8 +4,12 @@ import { eq } from 'drizzle-orm';
 import {
   Card,
   CardIdentityAllocation,
+  CardIdentityBaseline,
   CardIdentityDecision,
+  CardIdentityDriftEvent,
+  CardIdentityHistory,
   CardLocalization,
+  CardProjectionChangeHistory,
   CardProjectionRun,
   CardRuleConflict,
   CardSourceMapping,
@@ -362,6 +366,10 @@ const cleanTables = sqlTruncate([
   'pokemon_data.card_identity_decisions',
   'pokemon_data.card_source_mappings',
   'pokemon_data.card_identity_allocations',
+  'pokemon_data.card_identity_baselines',
+  'pokemon_data.card_identity_drift_events',
+  'pokemon_data.card_identity_history',
+  'pokemon_data.card_projection_change_history',
   'pokemon_data.card_projection_runs',
   'pokemon_data.cardcorpus_cards',
   'pokemon_data.cardcorpus_texts',
@@ -555,8 +563,8 @@ describe('Pokémon projection task', () => {
     expect(original).toBeDefined();
 
     await seedSource({
-      cards: [sourceCard({ cardId: '000' })],
-      texts: [sourceText({ cardId: '000' })],
+      cards: [sourceCard({ cardId: '002' })],
+      texts: [sourceText({ cardId: '002' })],
     });
     const second = await runProjectionTask({ dryRun: false });
     expect(second.error).toBeNull();
@@ -1672,6 +1680,11 @@ describe('Pokémon projection task', () => {
     const cardsAfterAssignment = await database!.select().from(Card);
     expect(cardsAfterAssignment.find(row => row.cardId === squirtleId)?.deletedAt).toBeNull();
     expect(cardsAfterAssignment.find(row => row.cardId === charmanderId)?.deletedAt).not.toBeNull();
+    const baselinesAfterAssignment = await database!.select().from(CardIdentityBaseline);
+    expect(baselinesAfterAssignment.find(row => row.cardId === squirtleId)?.sourceKeys).toEqual([
+      { setId: 'english/base-set', cardId: '007' },
+      { setId: 'english/base-set', cardId: '008' },
+    ]);
 
     await createIdentityDecision(database!, {
       kind:       'force_merge',
@@ -1693,6 +1706,15 @@ describe('Pokémon projection task', () => {
     expect(cardsAfterMerge.find(row => row.cardId === squirtleId)?.deletedAt).toBeNull();
     expect((await database!.select().from(CardIdentityAllocation)).map(row => row.cardId))
       .toEqual(expect.arrayContaining([squirtleId, charmanderId, bulbasaurId]));
+    const baselinesAfterMerge = await database!.select().from(CardIdentityBaseline);
+    expect(baselinesAfterMerge.find(row => row.cardId === squirtleId)?.sourceKeys).toEqual([
+      { setId: 'english/base-set', cardId: '007' },
+      { setId: 'english/base-set', cardId: '008' },
+      { setId: 'english/base-set', cardId: '009' },
+    ]);
+    const history = await database!.select().from(CardIdentityHistory);
+    expect(history.filter(row => row.cardId === squirtleId && row.action === 'manual_decision_updated'))
+      .toHaveLength(2);
   });
 
   test.skipIf(!testDatabase)('blocks forbid-merge conflicts with automatic evidence until disabled', async () => {
@@ -1921,5 +1943,392 @@ describe('Pokémon projection task', () => {
       cards:      { inserted: 0, updated: 0, deleted: 0, unchanged: 4 },
       identities: { total: 4, allocated: 0, retained: 4 },
     });
+  });
+});
+
+describe('Pokémon projection baseline drift', () => {
+  test.skipIf(!testDatabase)('freezes baselines and history on the first formal run and reports no drift on repeat', async () => {
+    await seedSource({
+      cards: [sourceCard()],
+      texts: [sourceText()],
+    });
+
+    const first = await runProjectionTask({ dryRun: false });
+    expect(first.error).toBeNull();
+    expect(first.result?.drift).toEqual({ blocking: false, total: 0, groups: [] });
+
+    const [card] = await database!.select().from(Card);
+    const [baseline] = await database!.select().from(CardIdentityBaseline);
+    expect(baseline).toMatchObject({
+      cardId:               card!.cardId,
+      slug:                 'squirtle',
+      kind:                 'pokemon',
+      representativeSetId:  'english/base-set',
+      representativeCardId: '007',
+      sourceKeys:           [{ setId: 'english/base-set', cardId: '007' }],
+      minSourceSetId:       'english/base-set',
+      minSourceCardId:      '007',
+      allocationRetry:      0,
+      algorithmVersion:     'card-identity-baseline-v1',
+    });
+    const history = await database!.select().from(CardIdentityHistory);
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({
+      cardId:    card!.cardId,
+      action:    'initial_allocation',
+      taskRunId: first.taskRunId,
+    });
+    const contentHistory = await database!.select().from(CardProjectionChangeHistory);
+    expect(contentHistory).toHaveLength(1);
+    expect(contentHistory[0]).toMatchObject({ taskRunId: first.taskRunId });
+    expect(await database!.select().from(CardIdentityDriftEvent)).toHaveLength(0);
+
+    const second = await runProjectionTask({ dryRun: false });
+    expect(second.error).toBeNull();
+    expect(second.result?.drift).toEqual({ blocking: false, total: 0, groups: [] });
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual([baseline!]);
+    expect(await database!.select().from(CardIdentityHistory)).toEqual(history);
+    expect(await database!.select().from(CardProjectionChangeHistory)).toEqual(contentHistory);
+    expect(await database!.select().from(CardIdentityDriftEvent)).toHaveLength(0);
+    expect((await database!.select().from(Card))[0]!.updatedAt).toEqual(card!.updatedAt);
+  });
+
+  test.skipIf(!testDatabase)('previews high-risk input drift without side effects and blocks formal execution', async () => {
+    await seedSource({
+      cards: [sourceCard()],
+      texts: [sourceText()],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const originalCards = await database!.select().from(Card);
+    const originalLocalizations = await database!.select().from(CardLocalization);
+    const originalBaselines = await database!.select().from(CardIdentityBaseline);
+    const originalHistory = await database!.select().from(CardIdentityHistory);
+    const originalContentHistory = await database!.select().from(CardProjectionChangeHistory);
+
+    await database!.update(CardCorpusText)
+      .set({ data: sourceText({ hp: 70 }).data })
+      .where(eq(CardCorpusText.cardId, '007'));
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result?.drift).toMatchObject({
+      blocking: true,
+      groups:   expect.arrayContaining([
+        expect.objectContaining({
+          type:    'identity_input_changed',
+          total:   1,
+          samples: [expect.objectContaining({ cardId: originalCards[0]!.cardId })],
+        }),
+      ]),
+    });
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+    expect(await database!.select().from(CardLocalization)).toEqual(originalLocalizations);
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(originalBaselines);
+    expect(await database!.select().from(CardIdentityHistory)).toEqual(originalHistory);
+    expect(await database!.select().from(CardProjectionChangeHistory)).toEqual(originalContentHistory);
+    expect(await database!.select().from(CardIdentityDriftEvent)).toHaveLength(0);
+
+    const formal = await runProjectionTask({ dryRun: false });
+    expect(formal.error?.message).toContain('需要人工确认');
+    expect(formal.result?.drift).toMatchObject({
+      blocking: true,
+      groups:   expect.arrayContaining([
+        expect.objectContaining({ type: 'identity_input_changed', total: 1 }),
+      ]),
+    });
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+    expect(await database!.select().from(CardLocalization)).toEqual(originalLocalizations);
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(originalBaselines);
+    expect(await database!.select().from(CardIdentityHistory)).toEqual(originalHistory);
+    expect(await database!.select().from(CardProjectionChangeHistory)).toEqual(originalContentHistory);
+
+    const events = await database!.select().from(CardIdentityDriftEvent);
+    expect(events.map(event => event.type)).toContain('identity_input_changed');
+    expect(events.every(event => event.status === 'pending' && event.taskRunId === formal.taskRunId)).toBe(true);
+    const inputEvent = events.find(event => event.type === 'identity_input_changed')!;
+    expect(inputEvent).toMatchObject({ cardId: originalCards[0]!.cardId });
+    expect(inputEvent.beforeState).not.toBeNull();
+    expect(inputEvent.afterState).not.toBeNull();
+  });
+
+  test.skipIf(!testDatabase)('blocks slug changes and records a pending drift event', async () => {
+    await seedSource({
+      cards: [sourceCard()],
+      texts: [sourceText()],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const originalCards = await database!.select().from(Card);
+    const originalBaselines = await database!.select().from(CardIdentityBaseline);
+
+    await database!.update(CardCorpusCard)
+      .set({ englishName: 'Wartortle' })
+      .where(eq(CardCorpusCard.cardId, '007'));
+
+    const formal = await runProjectionTask({ dryRun: false });
+    expect(formal.error?.message).toContain('需要人工确认');
+    expect(formal.result?.drift).toMatchObject({
+      blocking: true,
+      groups:   expect.arrayContaining([
+        expect.objectContaining({ type: 'slug_changed', total: 1 }),
+        expect.objectContaining({ type: 'allocation_order_changed', total: 1 }),
+      ]),
+    });
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(originalBaselines);
+    const events = await database!.select().from(CardIdentityDriftEvent);
+    expect(events.map(event => event.type)).toContain('slug_changed');
+    expect(events.every(event => event.status === 'pending')).toBe(true);
+  });
+
+  test.skipIf(!testDatabase)('blocks automatic member additions and removals on existing cards', async () => {
+    await seedSource({
+      cards: [sourceCard({ cardId: '007' })],
+      texts: [sourceText({ cardId: '007' })],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const originalCards = await database!.select().from(Card);
+    const originalBaselines = await database!.select().from(CardIdentityBaseline);
+
+    await seedSource({
+      cards: [sourceCard({ cardId: '008' })],
+      texts: [sourceText({ cardId: '008' })],
+      plays: [{
+        play:    sourcePlay('squirtle-1234', 'Squirtle'),
+        members: [{ setId: 'english/base-set', cardId: '007' }, { setId: 'english/base-set', cardId: '008' }],
+      }],
+    });
+    const added = await runProjectionTask({ dryRun: false });
+    expect(added.error?.message).toContain('需要人工确认');
+    expect(added.result?.drift).toMatchObject({
+      blocking: true,
+      groups:   expect.arrayContaining([
+        expect.objectContaining({ type: 'member_added', total: 1 }),
+      ]),
+    });
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(originalBaselines);
+    const addedEvents = await database!.select().from(CardIdentityDriftEvent);
+    expect(addedEvents).toHaveLength(1);
+    expect(addedEvents[0]).toMatchObject({ type: 'member_added', status: 'pending' });
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({
+      cards: [sourceCard({ cardId: '007' }), sourceCard({ cardId: '008' })],
+      texts: [sourceText({ cardId: '007' }), sourceText({ cardId: '008' })],
+      plays: [{
+        play:    sourcePlay('squirtle-1234', 'Squirtle'),
+        members: [{ setId: 'english/base-set', cardId: '007' }, { setId: 'english/base-set', cardId: '008' }],
+      }],
+    });
+    const withBoth = await runProjectionTask({ dryRun: false });
+    expect(withBoth.error).toBeNull();
+    const cardsWithBoth = await database!.select().from(Card);
+    const baselinesWithBoth = await database!.select().from(CardIdentityBaseline);
+
+    await database!.delete(CardCorpusCard).where(eq(CardCorpusCard.cardId, '008'));
+    await database!.delete(CardCorpusText).where(eq(CardCorpusText.cardId, '008'));
+    const removed = await runProjectionTask({ dryRun: false });
+    expect(removed.error?.message).toContain('需要人工确认');
+    expect(removed.result?.drift).toMatchObject({
+      blocking: true,
+      groups:   expect.arrayContaining([
+        expect.objectContaining({ type: 'member_removed', total: 1 }),
+      ]),
+    });
+    expect(await database!.select().from(Card)).toEqual(cardsWithBoth);
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(baselinesWithBoth);
+    const removedEvents = await database!.select().from(CardIdentityDriftEvent);
+    expect(removedEvents).toHaveLength(1);
+    expect(removedEvents[0]).toMatchObject({ type: 'member_removed', status: 'pending' });
+  });
+
+  test.skipIf(!testDatabase)('blocks automatic merges and splits of existing card identities', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '008', name: 'Charmander', englishName: 'Charmander' }),
+      ],
+      texts: [
+        sourceText({ cardId: '007', name: 'Squirtle' }),
+        sourceText({ cardId: '008', name: 'Charmander' }),
+      ],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const originalCards = await database!.select().from(Card);
+
+    await seedSource({
+      plays: [{
+        play:    sourcePlay('squirtle-charmander', 'Squirtle'),
+        members: [{ setId: 'english/base-set', cardId: '007' }, { setId: 'english/base-set', cardId: '008' }],
+      }],
+    });
+    const merged = await runProjectionTask({ dryRun: false });
+    expect(merged.error?.message).toContain('多个已有卡牌身份');
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+    const mergeEvents = await database!.select().from(CardIdentityDriftEvent);
+    expect(mergeEvents).toHaveLength(1);
+    expect(mergeEvents[0]).toMatchObject({ type: 'members_merged', status: 'pending' });
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '008', name: 'Squirtle', englishName: 'Squirtle' }),
+      ],
+      texts: [
+        sourceText({ cardId: '007', name: 'Squirtle' }),
+        sourceText({ cardId: '008', name: 'Squirtle' }),
+      ],
+      plays: [{
+        play:    sourcePlay('squirtle-1234', 'Squirtle'),
+        members: [{ setId: 'english/base-set', cardId: '007' }, { setId: 'english/base-set', cardId: '008' }],
+      }],
+    });
+    const grouped = await runProjectionTask({ dryRun: false });
+    expect(grouped.error).toBeNull();
+    const cardsGrouped = await database!.select().from(Card);
+
+    await database!.delete(CardCorpusPlayMember)
+      .where(eq(CardCorpusPlayMember.playId, 'squirtle-1234'));
+    const split = await runProjectionTask({ dryRun: false });
+    expect(split.error?.message).toContain('无法自动拆分');
+    expect(await database!.select().from(Card)).toEqual(cardsGrouped);
+    const splitEvents = await database!.select().from(CardIdentityDriftEvent);
+    expect(splitEvents).toHaveLength(1);
+    expect(splitEvents[0]).toMatchObject({ type: 'members_split', status: 'pending' });
+  });
+
+  test.skipIf(!testDatabase)('records manual decision and missing-data errors as pending drift events on formal runs', async () => {
+    await seedSource({
+      cards: [sourceCard({
+        setId:       'korean/sun-moon-promos',
+        cardId:      '097',
+        language:    'ko',
+        name:        '보스놀이 피카츄',
+        englishName: null,
+      })],
+    });
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error?.message).toContain('英文名称');
+    expect(await database!.select().from(CardIdentityDriftEvent)).toHaveLength(0);
+
+    const formal = await runProjectionTask({ dryRun: false });
+    expect(formal.error?.message).toContain('英文名称');
+    const missingEvents = await database!.select().from(CardIdentityDriftEvent);
+    expect(missingEvents).toHaveLength(1);
+    expect(missingEvents[0]).toMatchObject({ type: 'missing_required_data', status: 'pending' });
+
+    await database!.$client.unsafe(cleanTables);
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '001', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '002', name: 'Charmander', englishName: 'Charmander' }),
+      ],
+    });
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [
+        { setId: 'english/base-set', cardId: '001' },
+        { setId: 'english/base-set', cardId: '002' },
+      ],
+      value:     'A',
+      targetKey: null,
+      note:      null,
+    });
+    const conflict = await runProjectionTask({ dryRun: false });
+    expect(conflict.error?.message).toContain('候选分组');
+    const conflictEvents = await database!.select().from(CardIdentityDriftEvent);
+    expect(conflictEvents).toHaveLength(1);
+    expect(conflictEvents[0]).toMatchObject({ type: 'manual_decision_invalid', status: 'pending' });
+  });
+
+  test.skipIf(!testDatabase)('blocks short-code collision retry order changes when a new same-slug card sorts earlier', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ setId: 'english/alpha', cardId: '002', name: 'Missingno', englishName: 'Missingno' }),
+        sourceCard({ setId: 'english/alpha', cardId: '010', name: 'Missingno', englishName: 'Missingno' }),
+      ],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const originalCards = await database!.select().from(Card);
+    const originalBaselines = await database!.select().from(CardIdentityBaseline);
+    expect(originalBaselines.map(row => row.allocationRetry).sort()).toEqual([0, 1]);
+
+    await seedSource({
+      cards: [
+        sourceCard({ setId: 'english/alpha', cardId: '001', name: 'Missingno', englishName: 'Missingno' }),
+      ],
+    });
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result?.drift).toMatchObject({
+      blocking: true,
+      groups:   expect.arrayContaining([
+        expect.objectContaining({ type: 'short_code_collision_changed', total: 2 }),
+      ]),
+    });
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(originalBaselines);
+    expect(await database!.select().from(CardIdentityDriftEvent)).toHaveLength(0);
+
+    const formal = await runProjectionTask({ dryRun: false });
+    expect(formal.error?.message).toContain('需要人工确认');
+    expect(await database!.select().from(Card)).toEqual(originalCards);
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(originalBaselines);
+    const events = await database!.select().from(CardIdentityDriftEvent);
+    expect(events).toHaveLength(2);
+    expect(events.every(event => event.type === 'short_code_collision_changed' && event.status === 'pending')).toBe(true);
+  });
+
+  test.skipIf(!testDatabase)('allows ordinary content changes and records a content change history summary', async () => {
+    await seedSource({
+      cards: [sourceCard()],
+      texts: [sourceText()],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const originalBaselines = await database!.select().from(CardIdentityBaseline);
+    const originalHistory = await database!.select().from(CardIdentityHistory);
+
+    const changedText = sourceText({ cardId: '007' });
+    (changedText.data.text as Record<string, unknown>).flavor = 'Updated flavor text.';
+    await database!.update(CardCorpusText)
+      .set({ data: changedText.data })
+      .where(eq(CardCorpusText.cardId, '007'));
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result).toMatchObject({
+      prints: { inserted: 0, updated: 1, deleted: 0, unchanged: 0 },
+      drift:  { blocking: false, total: 0, groups: [] },
+    });
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(originalBaselines);
+    expect(await database!.select().from(CardIdentityHistory)).toEqual(originalHistory);
+    expect(await database!.select().from(CardProjectionChangeHistory)).toHaveLength(1);
+    expect(await database!.select().from(CardIdentityDriftEvent)).toHaveLength(0);
+
+    const formal = await runProjectionTask({ dryRun: false });
+    expect(formal.error).toBeNull();
+    expect(formal.result).toMatchObject({
+      prints: { inserted: 0, updated: 1, deleted: 0, unchanged: 0 },
+      drift:  { blocking: false, total: 0, groups: [] },
+    });
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual(originalBaselines);
+    expect(await database!.select().from(CardIdentityHistory)).toEqual(originalHistory);
+    expect(await database!.select().from(CardIdentityDriftEvent)).toHaveLength(0);
+    const contentHistory = await database!.select().from(CardProjectionChangeHistory);
+    expect(contentHistory).toHaveLength(2);
+    const latestSummary = contentHistory.find(row => row.taskRunId === formal.taskRunId)!.summary as {
+      changed:  boolean;
+      sections: Array<{ kind: string, counts: { updated: number } }>;
+    };
+    expect(latestSummary.changed).toBe(true);
+    expect(latestSummary.sections.find(section => section.kind === 'prints')?.counts.updated).toBe(1);
   });
 });
