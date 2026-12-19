@@ -1,8 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createDb } from '@tcg-cards/db';
 import { eq } from 'drizzle-orm';
 import {
   Card,
+  CardContentCorrection,
   CardIdentityAllocation,
   CardIdentityBaseline,
   CardIdentityDecision,
@@ -30,6 +34,7 @@ import {
   SpeciesForm as PokemonSpeciesForm,
   SpeciesLocalization as PokemonSpeciesLocalization,
 } from '@tcg-cards/db/schema/local/pokemon';
+import type { PokemonContentCorrectionDraft } from '@tcg-cards/model/pokemon/content-correction';
 import type { PokemonIdentityDecisionDraft, PokemonProjectionResult } from '@tcg-cards/model/pokemon/projection';
 
 import { getTask } from '../../../../task/registry';
@@ -43,6 +48,12 @@ import {
   listIdentityHistory,
   listPendingDriftEvents,
 } from './confirmation';
+import {
+  createContentCorrection,
+  listContentCorrections,
+  setContentCorrectionEnabled,
+  updateContentCorrection,
+} from './corrections';
 import {
   createIdentityDecision,
   setIdentityDecisionEnabled,
@@ -368,6 +379,7 @@ const cleanTables = sqlTruncate([
   'pokemon.species_forms',
   'pokemon.species',
   'pokemon_data.card_rule_conflicts',
+  'pokemon_data.card_content_corrections',
   'pokemon_data.card_identity_decisions',
   'pokemon_data.card_source_mappings',
   'pokemon_data.card_identity_allocations',
@@ -2364,8 +2376,8 @@ describe('Pokémon projection drift confirmation', () => {
     const inputEvent = pending.find(event => event.type === 'identity_input_changed')!;
     expect(pending.length).toBeGreaterThanOrEqual(1);
     expect(inputEvent).toMatchObject({
-      status:  'pending',
-      cardId:  originalBaseline!.cardId,
+      status: 'pending',
+      cardId: originalBaseline!.cardId,
     });
     expect(inputEvent.beforeState).not.toBeNull();
     expect(inputEvent.afterState).not.toBeNull();
@@ -2583,5 +2595,300 @@ describe('Pokémon projection drift confirmation', () => {
       .rejects.toThrow('无法直接确认');
     const events = await database!.select().from(CardIdentityDriftEvent);
     expect(events[0]).toMatchObject({ status: 'pending' });
+  });
+});
+
+describe('Pokémon manual content corrections', () => {
+  /** Builds one correction draft for all tests. */
+  function correctionDraft(overrides: Partial<PokemonContentCorrectionDraft> = {}): PokemonContentCorrectionDraft {
+    return {
+      sourceSetId:  'english/base-set',
+      sourceCardId: '007',
+      field:        'text.name',
+      value:        'Corrected Squirtle',
+      basis:        '官方卡面核对',
+      ...overrides,
+    };
+  }
+
+  test.skipIf(!testDatabase)('creates, updates, toggles and lists corrections with required basis and field validation', async () => {
+    const created = await createContentCorrection(database!, correctionDraft({
+      sourceSetId:  ' english/base-set ',
+      sourceCardId: ' 007 ',
+      basis:        '  官方卡面核对  ',
+    }));
+    expect(created).toMatchObject({
+      sourceSetId:  'english/base-set',
+      sourceCardId: '007',
+      field:        'text.name',
+      value:        'Corrected Squirtle',
+      basis:        '官方卡面核对',
+      enabled:      true,
+    });
+    expect(created.id).toBeTruthy();
+    expect(created.createdAt).toBeTruthy();
+    expect(created.updatedAt).toBeTruthy();
+
+    await expect(createContentCorrection(database!, correctionDraft({ value: 'Duplicate' })))
+      .rejects.toThrow('已有');
+    await expect(createContentCorrection(database!, correctionDraft({
+      sourceCardId: '008',
+      field:        'text.hp',
+      value:        '七十',
+    }))).rejects.toThrow('HP');
+    await expect(createContentCorrection(database!, correctionDraft({
+      sourceCardId: '008',
+      field:        'text.hp',
+      value:        70,
+      basis:        '   ',
+    }))).rejects.toThrow('依据');
+    expect(await database!.select().from(CardContentCorrection)).toHaveLength(1);
+
+    const disabled = await setContentCorrectionEnabled(database!, created.id, false);
+    expect(disabled.enabled).toBe(false);
+
+    const updated = await updateContentCorrection(database!, created.id, correctionDraft({
+      field: 'card.rarity',
+      value: 'Rare Holo',
+      basis: '  官方稀有度核对  ',
+    }));
+    expect(updated).toMatchObject({
+      field:   'card.rarity',
+      value:   'Rare Holo',
+      basis:   '官方稀有度核对',
+      enabled: false,
+    });
+
+    await expect(updateContentCorrection(database!, created.id, correctionDraft({
+      field: 'card.rarity',
+      value: 'Rare Holo',
+      basis: ' ',
+    }))).rejects.toThrow('依据');
+
+    const listed = await listContentCorrections(database!);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      id:      created.id,
+      field:   'card.rarity',
+      value:   'Rare Holo',
+      basis:   '官方稀有度核对',
+      enabled: false,
+    });
+    const reenabled = await setContentCorrectionEnabled(database!, created.id, true);
+    expect(reenabled.enabled).toBe(true);
+  });
+
+  test.skipIf(!testDatabase)('applies effective corrections to projected content and honors disabling', async () => {
+    await seedSource({
+      cards: [sourceCard()],
+      texts: [sourceText()],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const [originalBaseline] = await database!.select().from(CardIdentityBaseline);
+
+    const nameCorrection = await createContentCorrection(database!, correctionDraft({
+      field: 'text.name',
+      value: 'Corrected Squirtle',
+    }));
+    await createContentCorrection(database!, correctionDraft({
+      field: 'card.rarity',
+      value: 'Rare Holo',
+    }));
+    const flavorCorrection = await createContentCorrection(database!, correctionDraft({
+      field: 'text.flavor',
+      value: 'Corrected flavor.',
+    }));
+
+    const applied = await runProjectionTask({ dryRun: false });
+    expect(applied.error).toBeNull();
+    expect(applied.result?.drift).toEqual({ blocking: false, total: 0, groups: [] });
+    const localizations = await database!.select().from(CardLocalization);
+    expect(localizations.find(row => row.locale === 'en')).toMatchObject({ name: 'Corrected Squirtle' });
+    const prints = await database!.select().from(PokemonPrint);
+    expect(prints).toHaveLength(1);
+    expect(prints[0]).toMatchObject({ rarity: 'Rare Holo' });
+    expect(prints[0]!.printedText).toMatchObject({
+      name:   'Corrected Squirtle',
+      flavor: 'Corrected flavor.',
+    });
+    expect(await database!.select().from(CardIdentityBaseline)).toEqual([originalBaseline]);
+
+    await setContentCorrectionEnabled(database!, nameCorrection.id, false);
+    await updateContentCorrection(database!, flavorCorrection.id, correctionDraft({
+      field: 'text.flavor',
+      value: 'Updated flavor.',
+    }));
+    const toggled = await runProjectionTask({ dryRun: false });
+    expect(toggled.error).toBeNull();
+    expect(toggled.result?.drift).toEqual({ blocking: false, total: 0, groups: [] });
+    const localizationsAfter = await database!.select().from(CardLocalization);
+    expect(localizationsAfter.find(row => row.locale === 'en')).toMatchObject({ name: 'Squirtle' });
+    const printsAfter = await database!.select().from(PokemonPrint);
+    expect(printsAfter).toHaveLength(1);
+    expect(printsAfter[0]).toMatchObject({ rarity: 'Rare Holo' });
+    expect(printsAfter[0]!.printedText).toMatchObject({
+      name:   'Squirtle',
+      flavor: 'Updated flavor.',
+    });
+  });
+
+  test.skipIf(!testDatabase)('completes missing printed text manually without a source text row or image', async () => {
+    await seedSource({
+      cards: [sourceCard()],
+    });
+    await createContentCorrection(database!, correctionDraft({ field: 'text.name', value: 'Squirtle' }));
+    await createContentCorrection(database!, correctionDraft({ field: 'text.hp', value: 70 }));
+    await createContentCorrection(database!, correctionDraft({ field: 'text.types', value: ['Water'] }));
+    await createContentCorrection(database!, correctionDraft({
+      field: 'text.attacks',
+      value: [{
+        label:  null,
+        cost:   ['Water'],
+        name:   'Water Gun',
+        damage: '20',
+        text:   'Attack.',
+      }],
+    }));
+    await createContentCorrection(database!, correctionDraft({ field: 'card.rarity', value: 'Common' }));
+
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    expect(run.result?.drift).toEqual({ blocking: false, total: 0, groups: [] });
+    expect(await database!.select().from(CardCorpusText)).toHaveLength(0);
+
+    const cards = await database!.select().from(Card);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({
+      kind:      'pokemon',
+      hp:        70,
+      types:     ['Water'],
+      stage:     null,
+      retreat:   null,
+      abilities: [],
+      attacks:   [{ label: null, cost: ['Water'], damage: '20' }],
+      weakness:  [],
+    });
+    expect(cards[0]!.cardId.startsWith('squirtle--')).toBe(true);
+
+    const localizations = await database!.select().from(CardLocalization);
+    expect(localizations.find(row => row.locale === 'en')).toMatchObject({
+      cardId:  cards[0]!.cardId,
+      name:    'Squirtle',
+      attacks: [{ name: 'Water Gun', text: 'Attack.' }],
+    });
+
+    const prints = await database!.select().from(PokemonPrint);
+    expect(prints).toHaveLength(1);
+    expect(prints[0]).toMatchObject({ rarity: 'Common' });
+    expect(prints[0]!.printedText).toMatchObject({
+      name:    'Squirtle',
+      hp:      70,
+      types:   ['Water'],
+      attacks: [{
+        label:  null,
+        cost:   ['Water'],
+        name:   'Water Gun',
+        damage: '20',
+        text:   'Attack.',
+      }],
+    });
+
+    const expectedInput = encodePokemonHashInput(buildPokemonHashInput({
+      hp:         70,
+      types:      ['Water'],
+      stage:      null,
+      retreat:    null,
+      attacks:    [{ cost: ['Water'], damage: '20', name: 'Water Gun' }],
+      abilities:  [],
+      weakness:   [],
+      resistance: [],
+    }));
+    const [baseline] = await database!.select().from(CardIdentityBaseline);
+    expect(baseline).toMatchObject({
+      cardId:    cards[0]!.cardId,
+      hashInput: expectedInput,
+    });
+  });
+
+  test.skipIf(!testDatabase)('routes identity-input corrections through drift blocking and confirmation without a silent cardId change', async () => {
+    await seedSource({
+      cards: [sourceCard()],
+      texts: [sourceText()],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const [originalBaseline] = await database!.select().from(CardIdentityBaseline);
+
+    await createContentCorrection(database!, correctionDraft({
+      field: 'text.hp',
+      value: 80,
+      basis: '官方更正卡牌生命值',
+    }));
+
+    const preview = await runProjectionTask({ dryRun: true });
+    expect(preview.error).toBeNull();
+    expect(preview.result?.drift.blocking).toBe(true);
+    expect(preview.result?.drift.groups.some(group => group.type === 'identity_input_changed')).toBe(true);
+    expect(await database!.select().from(CardIdentityDriftEvent)).toHaveLength(0);
+    expect((await database!.select().from(CardIdentityBaseline))[0]).toMatchObject({
+      cardId:    originalBaseline!.cardId,
+      hashInput: originalBaseline!.hashInput,
+    });
+    expect((await database!.select().from(Card)).find(row => row.cardId === originalBaseline!.cardId)?.hp)
+      .toBe(60);
+
+    const blocked = await runProjectionTask({ dryRun: false });
+    expect(blocked.error?.message).toContain('需要人工确认');
+    const pending = await listPendingDriftEvents(database!);
+    const inputEvent = pending.find(event => (
+      event.type === 'identity_input_changed' && event.cardId === originalBaseline!.cardId
+    ));
+    expect(inputEvent).toBeDefined();
+    expect((await database!.select().from(CardIdentityBaseline))[0]).toMatchObject({
+      cardId:    originalBaseline!.cardId,
+      hashInput: originalBaseline!.hashInput,
+    });
+    expect((await database!.select().from(Card))
+      .find(row => row.cardId === originalBaseline!.cardId)?.deletedAt).toBeNull();
+
+    const confirmation = await confirmDriftEvents(database!, [inputEvent!.id]);
+    expect(confirmation.updatedCards).toHaveLength(1);
+    expect(confirmation.updatedCards[0]).toMatchObject({
+      previousCardId: originalBaseline!.cardId,
+      slug:           'squirtle',
+      cardIdChanged:  true,
+    });
+    const confirmedCardId = confirmation.updatedCards[0]!.cardId;
+    expect(confirmedCardId).not.toBe(originalBaseline!.cardId);
+    const [confirmedBaseline] = await database!.select().from(CardIdentityBaseline);
+    expect(confirmedBaseline).toMatchObject({ cardId: confirmedCardId });
+    expect(confirmedBaseline!.hashInput).not.toBe(originalBaseline!.hashInput);
+
+    const resolved = await runProjectionTask({ dryRun: false });
+    expect(resolved.error).toBeNull();
+    expect(resolved.result?.drift).toEqual({ blocking: false, total: 0, groups: [] });
+    expect(resolved.result?.cards).toMatchObject({ inserted: 1, updated: 0, deleted: 1 });
+    const cardsAfter = await database!.select().from(Card);
+    expect(cardsAfter.find(card => card.cardId === confirmedCardId)).toMatchObject({
+      hp:        80,
+      deletedAt: null,
+    });
+    expect(cardsAfter.find(card => card.cardId === originalBaseline!.cardId)?.deletedAt).not.toBeNull();
+    const mappings = await database!.select().from(CardSourceMapping);
+    expect(mappings).toHaveLength(1);
+    expect(mappings[0]).toMatchObject({ cardId: confirmedCardId, active: true });
+
+    const repeat = await runProjectionTask({ dryRun: false });
+    expect(repeat.error).toBeNull();
+    expect(repeat.result?.drift).toEqual({ blocking: false, total: 0, groups: [] });
+    expect(repeat.result?.cards).toEqual({ inserted: 0, updated: 0, deleted: 0, unchanged: 1 });
+  });
+
+  test('does not add a desktop editing page for manual content corrections', () => {
+    const pagesRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../../../src/pages/pokemon');
+    expect(existsSync(pagesRoot)).toBe(true);
+    expect(existsSync(join(pagesRoot, 'content-corrections'))).toBe(false);
+    expect(existsSync(join(pagesRoot, 'content-corrections/index.vue'))).toBe(false);
   });
 });

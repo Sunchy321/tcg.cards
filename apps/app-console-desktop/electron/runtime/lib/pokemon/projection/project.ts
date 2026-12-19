@@ -1,3 +1,4 @@
+import type { PokemonContentCorrectionField } from '@tcg-cards/model/pokemon/content-correction';
 import type { Ability, Attack, Card, CardLocalization, CardKind, Modifier, MoveLocalization, RuleText } from '@tcg-cards/model/pokemon/schema/card';
 import type { MainLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import type { Print, PrintedText, PrintReference, PrintSpecies } from '@tcg-cards/model/pokemon/schema/print';
@@ -127,6 +128,16 @@ export interface ProjectionExistingIdentity {
   representativeSetId:  string;
   representativeCardId: string;
   sourceKeys:           ProjectionSourceKey[];
+}
+
+/** One persisted manual content correction loaded from pokemon_data. */
+export interface ProjectionSourceCorrection {
+  id:           string;
+  sourceSetId:  string;
+  sourceCardId: string;
+  field:        PokemonContentCorrectionField;
+  value:        unknown;
+  enabled:      boolean;
 }
 
 /** One persisted manual identity decision loaded from pokemon_data. */
@@ -1574,6 +1585,161 @@ function compareIdentityDecisions(left: ProjectionSourceDecision, right: Project
   return compareCodePoints(decisionOrderKey(left), decisionOrderKey(right));
 }
 
+/** Returns a cloned source card with one corrected card-level field applied. */
+function applyCardCorrection(
+  card:  ProjectionSourceCard,
+  field: PokemonContentCorrectionField,
+  value: unknown,
+): ProjectionSourceCard {
+  const data: Record<string, unknown> = { ...card.data };
+  const next: ProjectionSourceCard = { ...card, data };
+  switch (field) {
+  case 'card.name':
+    next.name = value as string;
+    data.name = value;
+    return next;
+  case 'card.englishName':
+    next.englishName = value as string | null;
+    data.englishName = value;
+    return next;
+  case 'card.cardType':
+    next.cardType = value as string;
+    data.cardType = value;
+    return next;
+  case 'card.rarity':
+    data.rarity = value;
+    return next;
+  case 'card.regulationMark':
+    data.regulationMark = value;
+    return next;
+  case 'card.number.printed':
+    data.number = { ...(asRecord(data.number) ?? {}), printed: value };
+    return next;
+  case 'card.number.short':
+    data.number = { ...(asRecord(data.number) ?? {}), short: value };
+    return next;
+  case 'card.releaseDate':
+    data.released = { ...(asRecord(data.released) ?? {}), date: value };
+    return next;
+  case 'card.artists':
+    data.artists = (value as string[]).map(name => ({ $kind: 'artist', id: name, name }));
+    delete data.credit;
+    return next;
+  case 'card.illustrationId':
+    data.painting = value == null
+      ? null
+      : { ...(asRecord(data.painting) ?? {}), id: value };
+    return next;
+  case 'card.species':
+    data.species = (value as Array<{ id: number, forms?: string[] }>).map(entry => ({
+      $kind: 'species',
+      id:    entry.id,
+      name:  String(entry.id),
+      forms: (entry.forms ?? []).map(formId => ({ id: formId, name: formId })),
+    }));
+    return next;
+  default:
+    return card;
+  }
+}
+
+/** Orders enabled content corrections deterministically before overlay. */
+function compareContentCorrections(left: ProjectionSourceCorrection, right: ProjectionSourceCorrection): number {
+  return compareCodePoints(left.sourceSetId, right.sourceSetId)
+    || compareCodePoints(left.sourceCardId, right.sourceCardId)
+    || compareCodePoints(left.field, right.field)
+    || compareCodePoints(left.id, right.id);
+}
+
+/**
+ * Overlays enabled manual content corrections onto cloned source rows before
+ * projection reads them. Text-field corrections synthesize a source text row
+ * when the source has none, so manual completion works without a source image
+ * or prior printed text.
+ */
+function applySourceCorrections(
+  sourceCards: readonly ProjectionSourceCard[],
+  sourceTexts: readonly ProjectionSourceTextRow[],
+  corrections: readonly ProjectionSourceCorrection[],
+  warnings:    WarningCollector,
+): { cards: ProjectionSourceCard[], texts: ProjectionSourceTextRow[] } {
+  const active = corrections
+    .filter(correction => correction.enabled)
+    .sort(compareContentCorrections);
+  if (active.length === 0) {
+    return { cards: [...sourceCards], texts: [...sourceTexts] };
+  }
+
+  const cardByKey = new Map<string, ProjectionSourceCard>();
+  for (const card of sourceCards) {
+    cardByKey.set(sourceRowKey(card.setId, card.cardId), card);
+  }
+  const textByKey = new Map<string, ProjectionSourceTextRow>();
+  for (const text of sourceTexts) {
+    textByKey.set(sourceRowKey(text.setId, text.cardId), text);
+  }
+
+  const correctionsByCardKey = new Map<string, ProjectionSourceCorrection[]>();
+  for (const correction of active) {
+    const key = sourceRowKey(correction.sourceSetId, correction.sourceCardId);
+    if (!cardByKey.has(key)) {
+      warnings.add(
+        'missing_content_correction_target',
+        `${correction.sourceSetId}/${correction.sourceCardId}`,
+        '人工内容补录/修正引用的来源卡不存在，已忽略。',
+      );
+      continue;
+    }
+    const list = correctionsByCardKey.get(key) ?? [];
+    list.push(correction);
+    correctionsByCardKey.set(key, list);
+  }
+
+  const patchedCards = new Map<string, ProjectionSourceCard>();
+  const patchedTexts = new Map<string, ProjectionSourceTextRow>();
+  const synthesizedTextKeys = new Set<string>();
+
+  for (const [key, list] of correctionsByCardKey) {
+    let card = cardByKey.get(key)!;
+    let cardPatched = false;
+    const textFields = new Map<string, unknown>();
+    for (const correction of list) {
+      if (correction.field.startsWith('text.')) {
+        textFields.set(correction.field.slice('text.'.length), correction.value);
+        continue;
+      }
+      card = applyCardCorrection(card, correction.field, correction.value);
+      cardPatched = true;
+    }
+    if (cardPatched) patchedCards.set(key, card);
+    if (textFields.size === 0) continue;
+
+    const existing = textByKey.get(key);
+    const baseData: Record<string, unknown> = existing
+      ? { ...existing.data }
+      : { $kind: 'card', set: card.setId, id: card.cardId, name: card.name };
+    const nextText: Record<string, unknown> = existing
+      ? { ...(textBodyOf(existing) ?? {}) }
+      : {};
+    for (const [fieldName, value] of textFields) {
+      nextText[fieldName] = value;
+    }
+    patchedTexts.set(key, {
+      setId:  existing?.setId ?? card.setId,
+      cardId: existing?.cardId ?? card.cardId,
+      data:   { ...baseData, text: nextText },
+    });
+    if (!existing) synthesizedTextKeys.add(key);
+  }
+
+  const cards = sourceCards.map(card => patchedCards.get(sourceRowKey(card.setId, card.cardId)) ?? card);
+  const texts = [
+    ...sourceTexts.map(row => patchedTexts.get(sourceRowKey(row.setId, row.cardId)) ?? row),
+    ...[...synthesizedTextKeys].map(key => patchedTexts.get(key)!),
+  ];
+  return { cards, texts };
+}
+
 /** Computes the complete projection result from loaded source and state rows. */
 export function computeProjection(snapshot: {
   cards:           readonly ProjectionSourceCard[];
@@ -1589,21 +1755,30 @@ export function computeProjection(snapshot: {
   mappings:        readonly ProjectionExistingMapping[];
   identities:      readonly ProjectionExistingIdentity[];
   decisions?:      readonly ProjectionSourceDecision[];
+  corrections?:    readonly ProjectionSourceCorrection[];
 }): ProjectionComputation {
   const warnings = new WarningCollector();
   const conflicts = new ConflictCollector();
+  const corrected = applySourceCorrections(
+    snapshot.cards,
+    snapshot.texts,
+    snapshot.corrections ?? [],
+    warnings,
+  );
+  const sourceCards = corrected.cards;
+  const sourceTexts = corrected.texts;
   const cardByKey = new Map<string, ProjectionSourceCard>();
-  for (const card of snapshot.cards) {
+  for (const card of sourceCards) {
     cardByKey.set(sourceRowKey(card.setId, card.cardId), card);
   }
   const textByKey = new Map<string, ProjectionSourceTextRow>();
-  for (const text of snapshot.texts) {
+  for (const text of sourceTexts) {
     textByKey.set(sourceRowKey(text.setId, text.cardId), text);
   }
   const playById = new Map(snapshot.plays.map(play => [play.playId, play]));
 
   const components = new DisjointSet();
-  for (const card of snapshot.cards) {
+  for (const card of sourceCards) {
     components.add(sourceRowKey(card.setId, card.cardId));
   }
 
@@ -1685,7 +1860,7 @@ export function computeProjection(snapshot: {
     components.union(sourceKey, targetKey);
   }
 
-  for (const card of snapshot.cards) {
+  for (const card of sourceCards) {
     const pieces = asRecord(card.data.pieces);
     if (!pieces || !Array.isArray(pieces.cards)) continue;
     const key = sourceRowKey(card.setId, card.cardId);
@@ -1756,7 +1931,7 @@ export function computeProjection(snapshot: {
   }
 
   const automaticRootByCardKey = new Map<string, string>();
-  for (const card of snapshot.cards) {
+  for (const card of sourceCards) {
     const key = sourceRowKey(card.setId, card.cardId);
     automaticRootByCardKey.set(key, components.find(key));
   }
@@ -2003,7 +2178,7 @@ export function computeProjection(snapshot: {
   }
 
   const sourceKeysByRoot = new Map<string, string[]>();
-  for (const card of snapshot.cards) {
+  for (const card of sourceCards) {
     const key = sourceRowKey(card.setId, card.cardId);
     const root = components.find(key);
     const list = sourceKeysByRoot.get(root) ?? [];

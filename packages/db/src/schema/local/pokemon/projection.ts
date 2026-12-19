@@ -143,6 +143,40 @@ export const CardIdentityDecision = dataSchema.table('card_identity_decisions', 
   ),
 ]);
 
+/**
+ * Manual content completion and correction records applied while reading source
+ * rows before projection. Each row targets one source card field and carries a
+ * required basis note; rows survive source re-imports until a maintainer edits
+ * or disables them.
+ */
+export const CardContentCorrection = dataSchema.table('card_content_corrections', {
+  id:           uuid('id').primaryKey().defaultRandom(),
+  sourceSetId:  text('source_set_id').notNull(),
+  sourceCardId: text('source_card_id').notNull(),
+  field:        text('field').notNull(),
+  value:        jsonb('value').$type<unknown>().notNull(),
+  basis:        text('basis').notNull(),
+  enabled:      boolean('enabled').notNull().default(true),
+
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+}, table => [
+  uniqueIndex('card_content_corrections_target_field_uq').on(
+    table.sourceSetId,
+    table.sourceCardId,
+    table.field,
+  ),
+  index('card_content_corrections_enabled_idx').on(table.enabled),
+  index('card_content_corrections_source_idx').on(table.sourceSetId, table.sourceCardId),
+  check('card_content_corrections_source_set_id_nonempty_chk', sql`length(${table.sourceSetId}) > 0`),
+  check('card_content_corrections_source_card_id_nonempty_chk', sql`length(${table.sourceCardId}) > 0`),
+  check('card_content_corrections_field_nonempty_chk', sql`length(${table.field}) > 0`),
+  check('card_content_corrections_basis_nonempty_chk', sql`length(btrim(${table.basis})) > 0`),
+]);
+
 /** Kinds of high-risk identity drift recorded for review. */
 export const cardIdentityDriftType = dataSchema.enum('card_identity_drift_type', [
   'identity_input_changed',

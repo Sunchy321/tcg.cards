@@ -183,13 +183,13 @@ function resolveEventIdentity(
 
 /** One card baseline update planned by a confirmation request. */
 interface ConfirmationOperation {
-  identity:   ProjectedCardIdentity;
-  baseline:   typeof CardIdentityBaseline.$inferSelect;
-  before:     IdentityBaselineSnapshot;
-  after:      IdentityBaselineSnapshot;
-  changed:    boolean;
-  oldCardId:  string;
-  newCardId:  string;
+  identity:  ProjectedCardIdentity;
+  baseline:  typeof CardIdentityBaseline.$inferSelect;
+  before:    IdentityBaselineSnapshot;
+  after:     IdentityBaselineSnapshot;
+  changed:   boolean;
+  oldCardId: string;
+  newCardId: string;
 }
 
 /** Confirms selected drift events, updating affected card baselines and recomputing cardIds. */
@@ -219,9 +219,10 @@ export async function confirmDriftEvents(
     const state = await loadProjectionState(tx);
     const computed = computeProjection({
       ...source,
-      mappings:   state.mappings,
-      identities: state.identities,
-      decisions:  state.decisions,
+      mappings:    state.mappings,
+      identities:  state.identities,
+      decisions:   state.decisions,
+      corrections: state.corrections,
     });
     const identityByCardId = new Map(computed.cardIdentities.map(identity => [identity.cardId, identity]));
 
@@ -292,9 +293,9 @@ export async function confirmDriftEvents(
 
       const after: IdentityBaselineSnapshot = {
         ...snapshotFromIdentity(identity),
-        cardId:           allocation.cardId,
-        sourceKeys:       canonicalSourceKeys(identity.sourceKeys),
-        allocationRetry:  allocation.retry,
+        cardId:          allocation.cardId,
+        sourceKeys:      canonicalSourceKeys(identity.sourceKeys),
+        allocationRetry: allocation.retry,
       };
       return {
         ...operation,
@@ -449,8 +450,8 @@ export async function confirmDriftEvents(
       if (!operation) continue;
       await tx.update(CardIdentityDriftEvent)
         .set({
-          status:      'confirmed',
-          confirmedAt: now,
+          status:       'confirmed',
+          confirmedAt:  now,
           confirmation: {
             previousCardId: operation.oldCardId,
             cardId:         operation.newCardId,

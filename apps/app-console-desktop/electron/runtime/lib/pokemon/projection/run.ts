@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, notInArray } from 'drizzle-orm';
 
 import {
   Card,
+  CardContentCorrection,
   CardIdentityBaseline,
   CardIdentityDecision,
   CardIdentityDriftEvent,
@@ -64,6 +65,7 @@ import {
   type ProjectionExistingMapping,
   type ProjectionSourceCard,
   type ProjectionSourceCounterpart,
+  type ProjectionSourceCorrection,
   type ProjectionSourceDecision,
   type ProjectionSourceFamily,
   type ProjectionSourceMoved,
@@ -195,14 +197,15 @@ export async function loadSourceRows(executor: DbExecutor): Promise<{
   return { cards, texts, sets, species, families, plays, playMembers, paintingMembers, counterparts, moved };
 }
 
-/** Reads persisted source mappings, first-allocation identities, manual decisions and baselines. */
+/** Reads persisted source mappings, first-allocation identities, manual decisions, corrections and baselines. */
 export async function loadProjectionState(executor: DbExecutor): Promise<{
-  mappings:   ProjectionExistingMapping[];
-  identities: ProjectionExistingIdentity[];
-  decisions:  ProjectionSourceDecision[];
-  baselines:  Array<typeof CardIdentityBaseline.$inferSelect>;
+  mappings:    ProjectionExistingMapping[];
+  identities:  ProjectionExistingIdentity[];
+  decisions:   ProjectionSourceDecision[];
+  corrections: ProjectionSourceCorrection[];
+  baselines:   Array<typeof CardIdentityBaseline.$inferSelect>;
 }> {
-  const [mappings, identities, decisions, baselines] = await Promise.all([
+  const [mappings, identities, decisions, corrections, baselines] = await Promise.all([
     executor.select({
       sourceSetId:  CardSourceMapping.sourceSetId,
       sourceCardId: CardSourceMapping.sourceCardId,
@@ -227,9 +230,26 @@ export async function loadProjectionState(executor: DbExecutor): Promise<{
       enabled:    CardIdentityDecision.enabled,
       note:       CardIdentityDecision.note,
     }).from(CardIdentityDecision),
+    executor.select({
+      id:           CardContentCorrection.id,
+      sourceSetId:  CardContentCorrection.sourceSetId,
+      sourceCardId: CardContentCorrection.sourceCardId,
+      field:        CardContentCorrection.field,
+      value:        CardContentCorrection.value,
+      enabled:      CardContentCorrection.enabled,
+    }).from(CardContentCorrection),
     executor.select().from(CardIdentityBaseline),
   ]);
-  return { mappings, identities, decisions, baselines };
+  return {
+    mappings,
+    identities,
+    decisions,
+    corrections: corrections.map(row => ({
+      ...row,
+      field: row.field as ProjectionSourceCorrection['field'],
+    })),
+    baselines,
+  };
 }
 
 /** Reads all current domain rows, including soft-deleted ones needed for restoration. */
@@ -1435,9 +1455,10 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
       const state = await loadProjectionState(options.db);
       const computed = computeProjection({
         ...source,
-        mappings:   state.mappings,
-        identities: state.identities,
-        decisions:  state.decisions,
+        mappings:    state.mappings,
+        identities:  state.identities,
+        decisions:   state.decisions,
+        corrections: state.corrections,
       });
       const drift = analyzeBaselineDrift({
         identities:               computed.cardIdentities,
@@ -1470,9 +1491,10 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
       const state = await loadProjectionState(tx);
       const computed = computeProjection({
         ...source,
-        mappings:   state.mappings,
-        identities: state.identities,
-        decisions:  state.decisions,
+        mappings:    state.mappings,
+        identities:  state.identities,
+        decisions:   state.decisions,
+        corrections: state.corrections,
       });
       const drift = analyzeBaselineDrift({
         identities:               computed.cardIdentities,

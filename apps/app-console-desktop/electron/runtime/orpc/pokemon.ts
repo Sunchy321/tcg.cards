@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { cardCorpusImportHistoryTask as cardCorpusImportHistoryTaskSchema } from '@tcg-cards/model/pokemon/cardcorpus-import';
 import {
+  pokemonContentCorrection as pokemonContentCorrectionSchema,
+  pokemonContentCorrectionDraft as pokemonContentCorrectionDraftSchema,
+} from '@tcg-cards/model/pokemon/content-correction';
+import {
   pokemonIdentityDecision as pokemonIdentityDecisionSchema,
   pokemonIdentityDecisionDraft as pokemonIdentityDecisionDraftSchema,
   pokemonProjectionDriftConfirmation as pokemonProjectionDriftConfirmationSchema,
@@ -11,6 +15,12 @@ import {
 
 import { resolvePath } from '../lib/game-paths';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
+import {
+  createContentCorrection,
+  listContentCorrections,
+  setContentCorrectionEnabled,
+  updateContentCorrection,
+} from '../lib/pokemon/projection/corrections';
 import {
   createIdentityDecision,
   listIdentityDecisions,
@@ -85,6 +95,33 @@ const setIdentityDecisionEnabledProcedure = os
   .output(pokemonIdentityDecisionSchema)
   .handler(async ({ input }) => setIdentityDecisionEnabled(getLocalDb(), input.id, input.enabled));
 
+/** Lists manual content corrections for service consumers. */
+const listContentCorrectionsProcedure = os.output(z.array(pokemonContentCorrectionSchema)).handler(async () => {
+  if (!readLocalDatabaseUrl()) return [];
+  return listContentCorrections(getLocalDb());
+});
+
+/** Creates one manual content correction with its required basis note. */
+const createContentCorrectionProcedure = os
+  .input(pokemonContentCorrectionDraftSchema)
+  .output(pokemonContentCorrectionSchema)
+  .handler(async ({ input }) => createContentCorrection(getLocalDb(), input));
+
+/** Updates one manual content correction while preserving its enabled state. */
+const updateContentCorrectionProcedure = os
+  .input(z.strictObject({ id: z.uuid(), ...pokemonContentCorrectionDraftSchema.shape }))
+  .output(pokemonContentCorrectionSchema)
+  .handler(async ({ input }) => {
+    const { id, ...draft } = input;
+    return updateContentCorrection(getLocalDb(), id, draft);
+  });
+
+/** Enables or disables one manual content correction. */
+const setContentCorrectionEnabledProcedure = os
+  .input(z.strictObject({ id: z.uuid(), enabled: z.boolean() }))
+  .output(pokemonContentCorrectionSchema)
+  .handler(async ({ input }) => setContentCorrectionEnabled(getLocalDb(), input.id, input.enabled));
+
 /** Lists pending identity drift events awaiting maintainer confirmation. */
 const listDriftEventsProcedure = os.output(z.array(pokemonProjectionDriftEventSchema)).handler(async () => {
   if (!readLocalDatabaseUrl()) return [];
@@ -111,11 +148,15 @@ export const pokemonRouter = {
   getDataState,
   listImportHistory,
   listProjectionHistory,
-  listIdentityDecisions:      listIdentityDecisionsProcedure,
-  createIdentityDecision:     createIdentityDecisionProcedure,
-  updateIdentityDecision:     updateIdentityDecisionProcedure,
-  setIdentityDecisionEnabled: setIdentityDecisionEnabledProcedure,
-  listDriftEvents:            listDriftEventsProcedure,
-  confirmDriftEvents:         confirmDriftEventsProcedure,
-  listIdentityHistory:        listIdentityHistoryProcedure,
+  listIdentityDecisions:       listIdentityDecisionsProcedure,
+  createIdentityDecision:      createIdentityDecisionProcedure,
+  updateIdentityDecision:      updateIdentityDecisionProcedure,
+  setIdentityDecisionEnabled:  setIdentityDecisionEnabledProcedure,
+  listContentCorrections:      listContentCorrectionsProcedure,
+  createContentCorrection:     createContentCorrectionProcedure,
+  updateContentCorrection:     updateContentCorrectionProcedure,
+  setContentCorrectionEnabled: setContentCorrectionEnabledProcedure,
+  listDriftEvents:             listDriftEventsProcedure,
+  confirmDriftEvents:          confirmDriftEventsProcedure,
+  listIdentityHistory:         listIdentityHistoryProcedure,
 };
