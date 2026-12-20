@@ -1,0 +1,239 @@
+import { z } from 'zod';
+
+/** Local file formats accepted for Pokémon card images. */
+export const format = z.enum(['avif', 'png', 'jpeg', 'webp']);
+
+/** Provenance recorded for one local card image file. */
+export const source = z.enum(['cardcorpus', 'manual']);
+
+/** Whether a source variant owns its front picture, borrows another picture, or has none. */
+export const pictureStatus = z.enum(['own', 'borrowed', 'missing']);
+
+/** Target slot classification for an unprojected source variant or one projected print slot. */
+export const slotKind = z.enum(['source', 'default', 'finish']);
+
+/** Review kinds awaiting maintainer confirmation. */
+export const reviewKind = z.enum([
+  'source_update_conflict',
+  'source_withdrawn',
+  'association_ambiguous',
+]);
+
+/** Lifecycle of one pending or previously handled image review. */
+export const reviewStatus = z.enum(['pending', 'resolved', 'superseded']);
+
+/** Decisions a maintainer can record while resolving an image review. */
+export const reviewResolution = z.enum([
+  'keep_manual',
+  'use_source',
+  'keep_current',
+  'assign_target',
+]);
+
+/** Manual image operations recorded in the target history. */
+export const manualAction = z.enum([
+  'upload',
+  'replace',
+  'restore_source',
+  'restore_history',
+]);
+
+/** Lifecycle states recorded for one source image inside a download task. */
+export const downloadItemStatus = z.enum(['pending', 'completed', 'failed']);
+
+/** Compact descriptor of one locally stored card image file. */
+export const fileDescriptor = z.strictObject({
+  key:        z.string(),
+  format,
+  source,
+  sha256:     z.string().regex(/^[0-9a-f]{64}$/),
+  width:      z.int().positive(),
+  height:     z.int().positive(),
+  byteSize:   z.int().positive(),
+  verifiedAt: z.string().nullable(),
+});
+
+/** Materialized source variant facts, including its own front picture when present. */
+export const sourceVariant = z.strictObject({
+  sourceSetId:      z.string(),
+  sourceCardId:     z.string(),
+  variantId:        z.string(),
+  language:         z.string(),
+  finish:           z.string(),
+  isDefaultVariant: z.boolean(),
+  splitKey:         z.string(),
+  pictureStatus,
+  sourcePictureId:  z.string().nullable(),
+});
+
+/** One locatable image target, either an unprojected source variant or a projected print slot. */
+export const target = z.strictObject({
+  id:              z.uuid(),
+  sourceSetId:     z.string(),
+  sourceCardId:    z.string(),
+  sourceVariantId: z.string(),
+  slotKind,
+  finish:          z.string().nullable(),
+  printCardId:     z.string().nullable(),
+  printSet:        z.string().nullable(),
+  printNumber:     z.string().nullable(),
+  printLang:       z.string().nullable(),
+  sourcePictureId: z.string().nullable(),
+  active:          z.boolean(),
+});
+
+/** Active manual override and accepted source image for one target. */
+export const association = z.strictObject({
+  targetId:        z.uuid(),
+  manualAssetKey:  z.string().nullable(),
+  sourcePictureId: z.string().nullable(),
+});
+
+/** One manual upload, replacement, restore or source-restore history entry. */
+export const manualHistoryEntry = z.strictObject({
+  id:                      z.uuid(),
+  targetId:                z.uuid(),
+  action:                  manualAction,
+  printCardId:             z.string().nullable(),
+  printSet:                z.string().nullable(),
+  printNumber:             z.string().nullable(),
+  printLang:               z.string().nullable(),
+  sourceSetId:             z.string(),
+  sourceCardId:            z.string(),
+  sourceVariantId:         z.string(),
+  previousAssetKey:        z.string().nullable(),
+  previousManualAssetKey:  z.string().nullable(),
+  previousSourcePictureId: z.string().nullable(),
+  assetKey:                z.string().nullable(),
+  sourcePictureId:         z.string().nullable(),
+  createdAt:               z.string(),
+});
+
+/** One candidate target shown when a source image has ambiguous Print ownership. */
+export const reviewCandidate = z.strictObject({
+  targetId:    z.uuid().nullable(),
+  printCardId: z.string().nullable(),
+  printSet:    z.string().nullable(),
+  printNumber: z.string().nullable(),
+  printLang:   z.string().nullable(),
+  slotKind,
+  finish:      z.string().nullable(),
+});
+
+/** One pending or resolved image review with comparison and resolution facts. */
+export const review = z.strictObject({
+  id:                       z.uuid(),
+  targetId:                 z.uuid(),
+  kind:                     reviewKind,
+  status:                   reviewStatus,
+  currentAssetKey:          z.string().nullable(),
+  currentSourcePictureId:   z.string().nullable(),
+  candidateSourcePictureId: z.string().nullable(),
+  candidateAssetKey:        z.string().nullable(),
+  candidates:               z.array(reviewCandidate),
+  resolution:               reviewResolution.nullable(),
+  resolutionDetail:         z.record(z.string(), z.unknown()),
+  resolvedAt:               z.string().nullable(),
+  createdAt:                z.string(),
+  updatedAt:                z.string(),
+});
+
+/** Persisted concurrency, retry and disk-reserve settings for downloads. */
+export const downloadSettings = z.strictObject({
+  concurrency:  z.int().positive(),
+  reserveBytes: z.int().nonnegative(),
+  timeoutMs:    z.int().positive(),
+  maxRetries:   z.int().nonnegative(),
+});
+
+/** Per-source item outcome inside one download task. */
+export const downloadItem = z.strictObject({
+  taskRunId:       z.uuid(),
+  sourcePictureId: z.string(),
+  status:          downloadItemStatus,
+  attempts:        z.int().nonnegative(),
+  errorCode:       z.string().nullable(),
+  errorMessage:    z.string().nullable(),
+  completedAt:     z.string().nullable(),
+});
+
+/** Snapshot retained after a local file is removed by manual cleanup. */
+export const cleanupHistoryEntry = z.strictObject({
+  id:        z.uuid(),
+  assetKey:  z.string(),
+  sha256:    z.string(),
+  format,
+  byteSize:  z.int().positive(),
+  cleanedAt: z.string(),
+});
+
+/** One target row shown on the desktop card-image page. */
+export const workspaceTarget = z.strictObject({
+  targetId:        z.uuid(),
+  slotKind,
+  finish:          z.string().nullable(),
+  sourcePictureId: z.string().nullable(),
+  ready:           z.boolean(),
+  sourceReady:     z.boolean(),
+  hasManual:       z.boolean(),
+  resourceKey:     z.string().nullable(),
+  previewDataUrl:  z.string().nullable(),
+});
+
+/** One print and its available default and finish image targets. */
+export const workspacePrint = z.strictObject({
+  cardId:      z.string(),
+  cardName:    z.string().nullable(),
+  set:         z.string(),
+  number:      z.string(),
+  lang:        z.string(),
+  releaseDate: z.string().nullable(),
+  rarity:      z.string().nullable(),
+  targets:     z.array(workspaceTarget),
+});
+
+/** Card-image page workspace state returned by the desktop runtime. */
+export const workspace = z.strictObject({
+  imageRootConfigured:     z.boolean(),
+  sourceTemplateAvailable: z.boolean(),
+  prints:                  z.array(workspacePrint),
+});
+
+/** Filter accepted by the card-image workspace query. */
+export const workspaceQuery = z.strictObject({
+  lang:   z.string().trim().min(1).optional(),
+  set:    z.string().trim().min(1).optional(),
+  number: z.string().trim().min(1).optional(),
+  limit:  z.int().min(1).max(100).optional(),
+});
+
+/** Result returned after one single-target source download. */
+export const downloadTargetResult = z.strictObject({
+  targetId: z.uuid(),
+  status:   z.enum(['downloaded', 'skipped']),
+});
+
+export type Format = z.infer<typeof format>;
+export type Source = z.infer<typeof source>;
+export type PictureStatus = z.infer<typeof pictureStatus>;
+export type SlotKind = z.infer<typeof slotKind>;
+export type ReviewKind = z.infer<typeof reviewKind>;
+export type ReviewStatus = z.infer<typeof reviewStatus>;
+export type ReviewResolution = z.infer<typeof reviewResolution>;
+export type ManualAction = z.infer<typeof manualAction>;
+export type DownloadItemStatus = z.infer<typeof downloadItemStatus>;
+export type FileDescriptor = z.infer<typeof fileDescriptor>;
+export type SourceVariant = z.infer<typeof sourceVariant>;
+export type Target = z.infer<typeof target>;
+export type Association = z.infer<typeof association>;
+export type ManualHistoryEntry = z.infer<typeof manualHistoryEntry>;
+export type ReviewCandidate = z.infer<typeof reviewCandidate>;
+export type Review = z.infer<typeof review>;
+export type DownloadSettings = z.infer<typeof downloadSettings>;
+export type DownloadItem = z.infer<typeof downloadItem>;
+export type CleanupHistoryEntry = z.infer<typeof cleanupHistoryEntry>;
+export type WorkspaceTarget = z.infer<typeof workspaceTarget>;
+export type WorkspacePrint = z.infer<typeof workspacePrint>;
+export type Workspace = z.infer<typeof workspace>;
+export type WorkspaceQuery = z.infer<typeof workspaceQuery>;
+export type DownloadTargetResult = z.infer<typeof downloadTargetResult>;

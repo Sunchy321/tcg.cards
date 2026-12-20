@@ -32,6 +32,7 @@ import {
 } from '@tcg-cards/db/schema/local/pokemon';
 import type { LocalDb } from '../../hearthstone/hsdata-local-db';
 import { canonicalJson } from '../cardcorpus/canonical';
+import { syncCardImageCatalog } from '../card-image/catalog';
 import type {
   PokemonProjectionCounts,
   PokemonProjectionDriftSummary,
@@ -1317,6 +1318,13 @@ async function applyDiff(
         eq(PokemonSpeciesLocalization.locale, localization.locale),
       ));
   }
+
+  await syncCardImageCatalog(
+    executor,
+    computed.cardImageSourceVariants,
+    computed.cardImagePrintTargets,
+    now,
+  );
 }
 
 /** Builds the persisted task result for one completed or blocked run. */

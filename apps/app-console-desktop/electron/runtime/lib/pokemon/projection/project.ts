@@ -166,6 +166,32 @@ export interface DesiredPrint extends Omit<Print, 'lang'> {
   lang: MainLocale;
 }
 
+/** One projected source variant's front-picture facts materialized for card-image tracking. */
+export interface DesiredCardImageSourceVariant {
+  sourceSetId:      string;
+  sourceCardId:     string;
+  variantId:        string;
+  language:         string;
+  finish:           string;
+  isDefaultVariant: boolean;
+  splitKey:         string;
+  pictureStatus:    'own' | 'borrowed' | 'missing';
+  sourcePictureId:  string | null;
+}
+
+/** One projected print slot mapped back to the source variant that supplies its image. */
+export interface DesiredCardImagePrintTarget {
+  printCardId:     string;
+  printSet:        string;
+  printNumber:     string;
+  printLang:       MainLocale;
+  slotKind:        'default' | 'finish';
+  finish:          string | null;
+  sourceSetId:     string;
+  sourceCardId:    string;
+  sourceVariantId: string;
+}
+
 /** One persisted cross-language rule conflict awaiting review. */
 export interface DesiredRuleConflict {
   cardId:            string;
@@ -269,6 +295,8 @@ export interface ProjectionComputation {
   cards:                    DesiredCard[];
   localizations:            DesiredCardLocalization[];
   prints:                   DesiredPrint[];
+  cardImageSourceVariants:  DesiredCardImageSourceVariant[];
+  cardImagePrintTargets:    DesiredCardImagePrintTarget[];
   sets:                     DesiredSet[];
   setLocalizations:         DesiredSetLocalization[];
   species:                  DesiredSpecies[];
@@ -1337,6 +1365,13 @@ function projectPrintArtists(data: Record<string, unknown>): string[] {
   return artists;
 }
 
+/** One print slot and the source variant selected to supply its image. */
+interface CandidateImageSlot {
+  slotKind:        'default' | 'finish';
+  finish:          string | null;
+  sourceVariantId: string;
+}
+
 /** Builds one print candidate for a source card and split-axis group before number allocation. */
 interface PrintCandidate {
   card:           ProjectionSourceCard;
@@ -1344,6 +1379,7 @@ interface PrintCandidate {
   baseNumber:     string;
   splitKey:       string;
   isDefaultGroup: boolean;
+  imageSlots:     CandidateImageSlot[];
   print:          DesiredPrint;
 }
 
@@ -1403,6 +1439,27 @@ function projectPrintCandidates(options: {
           finishImages[finish] = ownImage;
         }
       }
+      const imageSlots: CandidateImageSlot[] = [{
+        slotKind:        'default',
+        finish:          null,
+        sourceVariantId: defaultInGroup.id,
+      }];
+      const defaultFinish = variantFinish(defaultInGroup);
+      for (const finish of finishes) {
+        // The default variant's finish is represented by the default slot; every
+        // other finish keeps a slot even when its variant only borrows a picture.
+        if (finish === defaultFinish) continue;
+        const finishVariants = groupVariants.filter(variant => variantFinish(variant) === finish);
+        const chosen = finishVariants.find(variant => variantOwnImage(data, card, variant) != null)
+          ?? finishVariants[0];
+        if (chosen) {
+          imageSlots.push({
+            slotKind:        'finish',
+            finish,
+            sourceVariantId: chosen.id,
+          });
+        }
+      }
       const species = projectPrintSpecies(data.species);
       candidates.push({
         card,
@@ -1410,6 +1467,7 @@ function projectPrintCandidates(options: {
         baseNumber:     sourceCardNumber(card),
         splitKey,
         isDefaultGroup: splitKey === defaultGroupKey,
+        imageSlots,
         print:          {
           cardId,
           set:            card.setId,
@@ -1453,7 +1511,7 @@ function comparePrintCandidates(left: PrintCandidate, right: PrintCandidate): nu
 function finalizePrintCandidates(
   candidates:     PrintCandidate[],
   counterparts:   readonly ProjectionSourceCounterpart[],
-): DesiredPrint[] {
+): { prints: DesiredPrint[], cardImagePrintTargets: DesiredCardImagePrintTarget[] } {
   const buckets = new Map<string, PrintCandidate[]>();
   for (const candidate of candidates) {
     const key = [
@@ -1523,14 +1581,80 @@ function finalizePrintCandidates(
     ));
   }
 
-  return candidates
-    .map(candidate => candidate.print)
-    .sort((left, right) => (
-      compareCodePoints(left.cardId, right.cardId)
-      || compareCodePoints(left.set, right.set)
-      || compareCodePoints(left.lang, right.lang)
-      || compareCodePoints(left.number, right.number)
-    ));
+  const ordered = [...candidates].sort((left, right) => (
+    compareCodePoints(left.print.cardId, right.print.cardId)
+    || compareCodePoints(left.print.set, right.print.set)
+    || compareCodePoints(left.print.lang, right.print.lang)
+    || compareCodePoints(left.print.number, right.print.number)
+  ));
+
+  const cardImagePrintTargets: DesiredCardImagePrintTarget[] = [];
+  for (const candidate of ordered) {
+    for (const slot of candidate.imageSlots) {
+      cardImagePrintTargets.push({
+        printCardId:     candidate.print.cardId,
+        printSet:        candidate.print.set,
+        printNumber:     candidate.print.number,
+        printLang:       candidate.print.lang,
+        slotKind:        slot.slotKind,
+        finish:          slot.finish,
+        sourceSetId:     candidate.card.setId,
+        sourceCardId:    candidate.card.cardId,
+        sourceVariantId: slot.sourceVariantId,
+      });
+    }
+  }
+
+  return {
+    prints: ordered.map(candidate => candidate.print),
+    cardImagePrintTargets,
+  };
+}
+
+/** Derives the complete source variant picture inventory, including unprojected cards. */
+export function deriveCardImageSourceVariants(
+  cards: readonly ProjectionSourceCard[],
+): DesiredCardImageSourceVariant[] {
+  const byLocator = new Map<string, DesiredCardImageSourceVariant>();
+
+  for (const card of cards) {
+    const data = asRecord(card.data) ?? {};
+    const variants = sourceCardVariants(card);
+    const defaultVariantId = asString(data.defaultVariant);
+    const defaultVariant = variants.find(variant => variant.id === defaultVariantId) ?? variants[0]!;
+    const cardFront = asRecord(asRecord(data.picture)?.front);
+
+    for (const variant of variants) {
+      const locator = `${card.setId}\u0000${card.cardId}\u0000${variant.id}`;
+      const ownImage = variantOwnImage(data, card, variant);
+      const variantFront = asRecord(asRecord(variant.picture)?.front);
+      const hasPictureReference = Boolean(asString(variantFront?.image) ?? asString(cardFront?.image));
+      const entry: DesiredCardImageSourceVariant = {
+        sourceSetId:      card.setId,
+        sourceCardId:     card.cardId,
+        variantId:        variant.id,
+        language:         card.language,
+        finish:           variantFinish(variant),
+        isDefaultVariant: variant.id === defaultVariant.id,
+        splitKey:         variantSplitKey(variant),
+        pictureStatus:    ownImage
+          ? 'own'
+          : hasPictureReference
+            ? 'borrowed'
+            : 'missing',
+        sourcePictureId: ownImage,
+      };
+      if (!byLocator.has(locator)) {
+        byLocator.set(locator, entry);
+      }
+    }
+  }
+
+  return [...byLocator.values()].sort((left, right) => (
+    compareCodePoints(left.sourceSetId, right.sourceSetId)
+    || compareCodePoints(left.sourceCardId, right.sourceCardId)
+    || compareCodePoints(left.variantId, right.variantId)
+  ));
 }
 
 /** Resolves the representative source key for one candidate group. */
@@ -2197,7 +2321,7 @@ export function computeProjection(snapshot: {
       .map(playId => playById.get(playId)?.name)
       .filter((name): name is string => typeof name === 'string' && name.length > 0));
     return {
-      key:      sortedPlayIds.length > 0
+      key: sortedPlayIds.length > 0
         ? `play:${sortedPlayIds.join('+')}`
         : `${sortedSourceKeys[0]!.setId}/${sortedSourceKeys[0]!.cardId}`,
       root,
@@ -2453,7 +2577,8 @@ export function computeProjection(snapshot: {
     }
   }
 
-  const prints = finalizePrintCandidates(printCandidates, snapshot.counterparts);
+  const { prints, cardImagePrintTargets } = finalizePrintCandidates(printCandidates, snapshot.counterparts);
+  const cardImageSourceVariants = deriveCardImageSourceVariants(snapshot.cards);
   const ruleConflicts = conflicts.list();
   const conflictGroups = conflicts.groupsList();
 
@@ -2494,6 +2619,8 @@ export function computeProjection(snapshot: {
     cards,
     localizations,
     prints,
+    cardImageSourceVariants,
+    cardImagePrintTargets,
     sets,
     setLocalizations,
     species,
