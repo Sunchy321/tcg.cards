@@ -1,0 +1,2 @@
+ALTER TYPE "pokemon"."card_kind" ADD VALUE 'card';--> statement-breakpoint
+ALTER TABLE "pokemon_data"."card_identity_allocations" DROP CONSTRAINT "card_identity_allocations_kind_chk", ADD CONSTRAINT "card_identity_allocations_kind_chk" CHECK ("kind" in ('pokemon', 'trainer', 'energy', 'card'));

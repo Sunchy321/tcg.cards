@@ -93,6 +93,7 @@ export function pokemonCardKindLabel(kind: string | null | undefined): string {
   if (kind === 'pokemon') return '宝可梦';
   if (kind === 'trainer') return '训练家';
   if (kind === 'energy') return '能量';
+  if (kind === 'card') return '卡牌';
   return '卡牌';
 }
 

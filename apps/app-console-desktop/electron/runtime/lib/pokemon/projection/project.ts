@@ -473,7 +473,7 @@ function releaseDateOf(card: ProjectionSourceCard): string | null {
 
 /** Normalizes a source card type/text kind into one card kind, or null when unrecognized. */
 function asCardKind(value: unknown): CardKind | null {
-  if (value === 'pokemon' || value === 'trainer' || value === 'energy') return value;
+  if (value === 'pokemon' || value === 'trainer' || value === 'energy' || value === 'card') return value;
   return null;
 }
 
@@ -726,17 +726,11 @@ function resolveGroupKind(
     const kind = cardKindOf(card, textBodyOf(textByKey.get(key)));
     if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
-  if (counts.size === 0) {
-    throw new ProjectionIdentityError(
-      'missing_card_kind',
-      '来源卡牌缺少可识别的卡牌类型，无法投影。',
-      [{ type: 'missing_required_data', message: '来源卡牌缺少可识别的卡牌类型，无法投影。' }],
-    );
-  }
+  if (counts.size === 0) return 'card';
   if (counts.size > 1) {
     warnings.add('mixed_card_kind', groupId, '同一分组内存在多种卡牌类型，已按多数类型投影。');
   }
-  const priority: CardKind[] = ['pokemon', 'trainer', 'energy'];
+  const priority: CardKind[] = ['pokemon', 'trainer', 'energy', 'card'];
   return priority.reduce((best, kind) => (
     (counts.get(kind) ?? 0) > (counts.get(best) ?? 0) ? kind : best
   ), priority[0]!);
@@ -2198,22 +2192,16 @@ export function computeProjection(snapshot: {
       const playId = playIdByKey.get(key);
       if (playId) playIds.add(playId);
     }
-    if (playIds.size > 1) {
-      throw new ProjectionIdentityError(
-        'existing_identity_conflict',
-        '同一卡牌分组关联多个重印分组，需要人工确认。',
-        [{
-          type:       'members_merged',
-          message:    '同一卡牌分组关联多个重印分组，需要人工确认。',
-          sourceKeys: sortedSourceKeys,
-        }],
-      );
-    }
-    const playId = playIds.size === 1 ? [...playIds][0] : undefined;
+    const sortedPlayIds = [...playIds].sort(compareCodePoints);
+    const playNames = new Set(sortedPlayIds
+      .map(playId => playById.get(playId)?.name)
+      .filter((name): name is string => typeof name === 'string' && name.length > 0));
     return {
-      key:      playId ? `play:${playId}` : `${sortedSourceKeys[0]!.setId}/${sortedSourceKeys[0]!.cardId}`,
+      key:      sortedPlayIds.length > 0
+        ? `play:${sortedPlayIds.join('+')}`
+        : `${sortedSourceKeys[0]!.setId}/${sortedSourceKeys[0]!.cardId}`,
       root,
-      playName: playId ? playById.get(playId)?.name : undefined,
+      playName: playNames.size === 1 ? [...playNames][0] : undefined,
       cards,
     };
   });
@@ -2304,6 +2292,7 @@ export function computeProjection(snapshot: {
       englishName,
       slug,
       hashInput,
+      manualLabel,
       representative,
       usableRecords,
       existingCardId,
@@ -2334,6 +2323,7 @@ export function computeProjection(snapshot: {
   }
 
   const existingIds = snapshot.identities.map(identity => identity.cardId);
+  const existingSlugs = snapshot.identities.map(identity => identity.slug);
   const newCandidates: NewCardCandidate[] = resolvedGroups
     .filter(resolved => resolved.existingCardId == null)
     .map(resolved => ({
@@ -2342,8 +2332,9 @@ export function computeProjection(snapshot: {
       kind:         resolved.kind,
       hashInput:    resolved.hashInput,
       minSourceKey: resolved.sourceKeys[0]!,
+      manualLabel:  resolved.manualLabel,
     }));
-  const allocated = allocateNewCardIds(newCandidates, existingIds);
+  const allocated = allocateNewCardIds(newCandidates, existingIds, existingSlugs);
 
   const newIdentities: NewIdentityAllocation[] = [];
   const cardIdByGroupKey = new Map<string, string>();
@@ -2374,6 +2365,7 @@ export function computeProjection(snapshot: {
     kind:         resolved.kind,
     hashInput:    resolved.hashInput,
     minSourceKey: resolved.sourceKeys[0]!,
+    manualLabel:  resolved.manualLabel,
   })));
   const cardIdentities: ProjectedCardIdentity[] = resolvedGroups.map(resolved => {
     const cardId = cardIdByGroupKey.get(resolved.group.key)!;

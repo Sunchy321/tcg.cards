@@ -210,6 +210,38 @@ describe('Pokémon projection identity helpers', () => {
     ]));
   });
 
+  test('disambiguates trainer/energy duplicates with manual labels and hash suffixes', () => {
+    const inputA = encodePokemonHashInput(buildPokemonHashInput(null, 'A'));
+    const inputB = encodePokemonHashInput(buildPokemonHashInput(null, 'B'));
+    const candidates = [
+      {
+        key:          'one',
+        slug:         'potion',
+        kind:         'trainer' as const,
+        hashInput:    inputA,
+        minSourceKey: { setId: 'english/base-set', cardId: '001' },
+        manualLabel:  'A',
+      },
+      {
+        key:          'two',
+        slug:         'potion',
+        kind:         'trainer' as const,
+        hashInput:    inputB,
+        minSourceKey: { setId: 'english/base-set', cardId: '002' },
+        manualLabel:  'B',
+      },
+    ];
+    const allocated = allocateNewCardIds(candidates, []);
+    expect(allocated.get('one')).toEqual({ cardId: `potion--${shortHash(inputA)}`, retry: 0 });
+    expect(allocated.get('two')).toEqual({ cardId: `potion--${shortHash(inputB)}`, retry: 0 });
+
+    const partiallyConfirmed = [
+      candidates[0]!,
+      { ...candidates[1]!, manualLabel: null },
+    ];
+    expect(() => allocateNewCardIds(partiallyConfirmed, [])).toThrow(ProjectionIdentityError);
+  });
+
   test('assigns golden suffixes to missing-text duplicate slug buckets in source-key order', () => {
     const emptyInput = encodePokemonHashInput(buildPokemonHashInput(null));
     expect(emptyInput).toBe('[null,[],null,null,[],0,[],[],[],[],null]');

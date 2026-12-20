@@ -50,6 +50,8 @@ describe('Physical Pokémon TCG', () => {
     expect(card.parse(trainer).hp).toBe(50);
     expect(card.parse({ ...trainer, cardId: 'tm', hp: null, attacks: rules.attacks }).attacks).toHaveLength(1);
     expect(card.parse({ ...trainer, cardId: 'water-energy', kind: 'energy', hp: null }).retreat).toBeNull();
+    expect(card.parse({ ...trainer, cardId: 'deck-exchange', kind: 'card', hp: null, attacks: [] }).kind)
+      .toBe('card');
     expect(card.safeParse({ ...pokemon, species: [25] }).success).toBeFalse();
   });
 

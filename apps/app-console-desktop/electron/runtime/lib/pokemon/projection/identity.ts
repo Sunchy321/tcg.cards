@@ -95,6 +95,7 @@ export interface NewCardCandidate {
   kind:         CardKind;
   hashInput:    string;
   minSourceKey: ProjectionSourceKey;
+  manualLabel?: string | null;
 }
 
 /** Deterministic assignment result for one new candidate. */
@@ -281,14 +282,21 @@ export function compareNewCandidates(left: NewCardCandidate, right: NewCardCandi
     || compareSourceKeys(left.minSourceKey, right.minSourceKey);
 }
 
-/** Deterministically allocates cardIds for all new candidates while preserving existing IDs. */
-export function allocateNewCardIds(
-  candidates:      readonly NewCardCandidate[],
-  existingCardIds: Iterable<string>,
+/** Allocates cardIds for one sorted candidate set while preserving occupied IDs and slugs. */
+function allocateCandidates(
+  candidates:    readonly NewCardCandidate[],
+  occupied:      Set<string>,
+  occupiedSlugs: Set<string>,
 ): Map<string, AllocatedCardId> {
-  const occupied = new Set<string>(existingCardIds);
   const result = new Map<string, AllocatedCardId>();
   const ordered = [...candidates].sort(compareNewCandidates);
+  const nonPokemonBySlug = new Map<string, NewCardCandidate[]>();
+  for (const candidate of ordered) {
+    if (candidate.kind === 'pokemon') continue;
+    const list = nonPokemonBySlug.get(candidate.slug) ?? [];
+    list.push(candidate);
+    nonPokemonBySlug.set(candidate.slug, list);
+  }
 
   for (const candidate of ordered) {
     if (!candidate.slug) {
@@ -304,7 +312,10 @@ export function allocateNewCardIds(
       result.set(candidate.key, allocated);
       continue;
     }
-    if (occupied.has(candidate.slug)) {
+    const slugBucket = nonPokemonBySlug.get(candidate.slug) ?? [candidate];
+    const slugInUse = occupied.has(candidate.slug) || occupiedSlugs.has(candidate.slug);
+    const conflicting = slugBucket.length > 1 || slugInUse;
+    if (conflicting && slugBucket.some(entry => entry.manualLabel == null)) {
       throw new ProjectionIdentityError(
         'manual_disambiguation_required',
         `卡牌名称“${candidate.slug}”对应多张不同卡牌，需要人工消歧。`,
@@ -314,23 +325,7 @@ export function allocateNewCardIds(
         }],
       );
     }
-    occupied.add(candidate.slug);
-    result.set(candidate.key, { cardId: candidate.slug, retry: 0 });
-  }
-
-  return result;
-}
-
-/** Replays deterministic first allocation across all current cards for drift comparison. */
-export function simulateCardIdAllocation(
-  candidates: readonly NewCardCandidate[],
-): Map<string, AllocatedCardId> {
-  const occupied = new Set<string>();
-  const result = new Map<string, AllocatedCardId>();
-  const ordered = [...candidates].sort(compareNewCandidates);
-
-  for (const candidate of ordered) {
-    if (candidate.kind === 'pokemon') {
+    if (conflicting || candidate.manualLabel != null) {
       const allocated = allocatePokemonCardId(candidate.slug, candidate.hashInput, occupied);
       occupied.add(allocated.cardId);
       result.set(candidate.key, allocated);
@@ -341,4 +336,20 @@ export function simulateCardIdAllocation(
   }
 
   return result;
+}
+
+/** Deterministically allocates cardIds for all new candidates while preserving existing IDs. */
+export function allocateNewCardIds(
+  candidates:      readonly NewCardCandidate[],
+  existingCardIds: Iterable<string>,
+  existingSlugs:   Iterable<string> = [],
+): Map<string, AllocatedCardId> {
+  return allocateCandidates(candidates, new Set(existingCardIds), new Set(existingSlugs));
+}
+
+/** Replays deterministic first allocation across all current cards for drift comparison. */
+export function simulateCardIdAllocation(
+  candidates: readonly NewCardCandidate[],
+): Map<string, AllocatedCardId> {
+  return allocateCandidates(candidates, new Set<string>(), new Set<string>());
 }

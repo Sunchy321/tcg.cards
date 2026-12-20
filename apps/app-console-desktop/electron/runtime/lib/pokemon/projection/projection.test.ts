@@ -655,6 +655,45 @@ describe('Pokémon projection task', () => {
     expect(await database!.select().from(Card)).toHaveLength(0);
   });
 
+  test.skipIf(!testDatabase)('disambiguates confirmed trainer duplicate slugs with manual labels and hash suffixes', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '001', name: 'Potion', englishName: 'Potion', cardType: 'trainer' }),
+        sourceCard({ cardId: '002', name: 'Potion', englishName: 'Potion', cardType: 'trainer' }),
+      ],
+    });
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [{ setId: 'english/base-set', cardId: '001' }],
+      value:      'A',
+      targetKey:  null,
+      note:       null,
+    });
+    const partial = await runProjectionTask({ dryRun: false });
+    expect(partial.error?.message).toContain('人工消歧');
+    expect(await database!.select().from(Card)).toHaveLength(0);
+
+    await createIdentityDecision(database!, {
+      kind:       'manual_label',
+      sourceKeys: [{ setId: 'english/base-set', cardId: '002' }],
+      value:      'B',
+      targetKey:  null,
+      note:       null,
+    });
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    const inputA = encodePokemonHashInput(buildPokemonHashInput(null, 'A'));
+    const inputB = encodePokemonHashInput(buildPokemonHashInput(null, 'B'));
+    const cards = await database!.select().from(Card);
+    expect(cards.map(card => card.cardId).sort()).toEqual([
+      `potion--${shortHash(inputA)}`,
+      `potion--${shortHash(inputB)}`,
+    ].sort());
+    const rerun = await runProjectionTask({ dryRun: false });
+    expect(rerun.error).toBeNull();
+    expect(rerun.result?.cards).toEqual({ inserted: 0, updated: 0, deleted: 0, unchanged: 2 });
+  });
+
   test.skipIf(!testDatabase)('soft-deletes missing cards, reactivates mappings, and restores the same identity when sources return', async () => {
     await seedSource({
       cards: [sourceCard()],
@@ -838,6 +877,49 @@ describe('Pokémon projection task', () => {
     expect([...legendCardIds][0]).not.toBe([...vUnionCardIds][0]);
   });
 
+  test.skipIf(!testDatabase)('merges LEGEND half play groups into one shared card identity', async () => {
+    const legendCards = [
+      { $kind: 'card', set: 'english/legend', id: '001' },
+      { $kind: 'card', set: 'english/legend', id: '002' },
+    ];
+    await seedSource({
+      cards: [
+        sourceCard({
+          setId:         'english/legend',
+          cardId:        '001',
+          name:          'Lugia LEGEND',
+          englishName:   'Lugia LEGEND',
+          dataOverrides: { pieces: { format: 'legend', position: 1, cards: legendCards } },
+        }),
+        sourceCard({
+          setId:         'english/legend',
+          cardId:        '002',
+          name:          'Lugia LEGEND',
+          englishName:   'Lugia LEGEND',
+          dataOverrides: { pieces: { format: 'legend', position: 2, cards: legendCards } },
+        }),
+      ],
+      plays: [
+        {
+          play:    sourcePlay('lugia-legend-top', 'Lugia LEGEND'),
+          members: [{ setId: 'english/legend', cardId: '001' }],
+        },
+        {
+          play:    sourcePlay('lugia-legend-bottom', 'Lugia LEGEND'),
+          members: [{ setId: 'english/legend', cardId: '002' }],
+        },
+      ],
+    });
+
+    const run = await runProjectionTask({ dryRun: true });
+    expect(run.error).toBeNull();
+    expect(run.result).toMatchObject({
+      sourceCards: 2,
+      cards:       { inserted: 1, updated: 0, deleted: 0, unchanged: 0 },
+      identities:  { total: 1, allocated: 1, retained: 0 },
+    });
+  });
+
   test.skipIf(!testDatabase)('auto-continues existing identities for card-level moved declarations', async () => {
     await seedSource({
       cards: [sourceCard({ cardId: '007' })],
@@ -1001,6 +1083,16 @@ describe('Pokémon projection task', () => {
     expect(card).toMatchObject({ cardId: 'potion', kind: 'trainer' });
     const [identity] = await database!.select().from(CardIdentityAllocation);
     expect(identity?.hashInput).toBe('[null,[],null,null,[],0,[],[],[],[],null]');
+  });
+
+  test.skipIf(!testDatabase)('projects source cards without a card kind as generic cards', async () => {
+    await seedSource({
+      cards: [sourceCard({ cardId: '001', name: 'Deck Exchange', englishName: 'Deck Exchange', cardType: null })],
+    });
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    const [card] = await database!.select().from(Card);
+    expect(card).toMatchObject({ cardId: 'deck-exchange', kind: 'card' });
   });
 
   test.skipIf(!testDatabase)('projects prints, finishes, images, counterparts and Q18 conflicts without rewriting printed text', async () => {

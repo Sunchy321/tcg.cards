@@ -45,7 +45,7 @@ const modifierValue = z.strictObject({
 const fieldValueSchemas = {
   'card.name':           nonEmptyText,
   'card.englishName':    nonEmptyText,
-  'card.cardType':       z.enum(['pokemon', 'trainer', 'energy']),
+  'card.cardType':       z.enum(['pokemon', 'trainer', 'energy', 'card']),
   'card.rarity':         z.string().nullable(),
   'card.regulationMark': nonEmptyText,
   'card.number.printed': nonEmptyText,
@@ -55,7 +55,7 @@ const fieldValueSchemas = {
   'card.illustrationId': nonEmptyText.nullable(),
   'card.species':        z.array(sourceSpeciesValue),
   'text.name':           z.string(),
-  'text.kind':           z.enum(['pokemon', 'trainer', 'energy']),
+  'text.kind':           z.enum(['pokemon', 'trainer', 'energy', 'card']),
   'text.subtype':        z.string().nullable(),
   'text.markers':        z.array(z.string()),
   'text.stage':          z.string().nullable(),

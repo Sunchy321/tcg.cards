@@ -77,7 +77,7 @@ export const CardIdentityAllocation = dataSchema.table('card_identity_allocation
   index('card_identity_allocations_slug_idx').on(table.slug),
   check(
     'card_identity_allocations_kind_chk',
-    sql`${table.kind} in ('pokemon', 'trainer', 'energy')`,
+    sql`${table.kind} in ('pokemon', 'trainer', 'energy', 'card')`,
   ),
   check('card_identity_allocations_card_id_nonempty_chk', sql`length(${table.cardId}) > 0`),
   check('card_identity_allocations_slug_nonempty_chk', sql`length(${table.slug}) > 0`),

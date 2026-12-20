@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ambit } from '../../ambit';
 import { locale } from './basic';
 
-export const kind = z.enum(['pokemon', 'trainer', 'energy']).describe('cardKind');
+export const kind = z.enum(['pokemon', 'trainer', 'energy', 'card']).describe('cardKind');
 
 export const ability = z.strictObject({
   label: z.string().nullable(),
