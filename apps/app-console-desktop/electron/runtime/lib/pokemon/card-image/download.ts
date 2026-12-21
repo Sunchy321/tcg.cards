@@ -45,6 +45,8 @@ import {
   isDownloadSpaceSufficient,
   resolveDownloadSettings,
 } from './settings';
+import { bindDownloadedSource } from './source-changes';
+import { createSourceChangeRepository } from './source-changes-repository';
 import { printSlotKey, readCardCorpusPictureTemplate } from './workspace';
 
 /** Chunk size keeping bulk parameter lists and insert batches bounded. */
@@ -498,58 +500,12 @@ export function createDownloadItemPersistence(
     async bindTargets(sourceId: string, targetIds: readonly string[], now: Date): Promise<number> {
       if (targetIds.length === 0) return 0;
 
-      return await executor.transaction(async tx => {
-        let updated = 0;
-        for (const chunk of chunks(targetIds, insertChunkSize)) {
-          const currentTargets = await tx.select({ id: CardImageTarget.id })
-            .from(CardImageTarget)
-            .where(and(
-              inArray(CardImageTarget.id, chunk),
-              eq(CardImageTarget.active, true),
-              eq(CardImageTarget.sourcePictureId, sourceId),
-            ));
-          if (currentTargets.length === 0) continue;
-
-          const currentIds = currentTargets.map(target => target.id);
-          const associations = await tx.select({
-            targetId:        CardImageAssociation.targetId,
-            manualAssetKey:  CardImageAssociation.manualAssetKey,
-            sourcePictureId: CardImageAssociation.sourcePictureId,
-          }).from(CardImageAssociation)
-            .where(inArray(CardImageAssociation.targetId, currentIds));
-          const associationByTarget = new Map(associations.map(row => [row.targetId, row]));
-
-          const toUpdate: string[] = [];
-          const toInsert: { targetId: string, sourcePictureId: string, createdAt: Date, updatedAt: Date }[] = [];
-          for (const targetId of currentIds) {
-            const association = associationByTarget.get(targetId);
-            if (association?.manualAssetKey) continue;
-            if (!association) {
-              toInsert.push({ targetId, sourcePictureId: sourceId, createdAt: now, updatedAt: now });
-            } else if (association.sourcePictureId !== sourceId) {
-              toUpdate.push(targetId);
-            }
-          }
-
-          if (toUpdate.length > 0) {
-            const updatedRows = await tx.update(CardImageAssociation)
-              .set({ sourcePictureId: sourceId, updatedAt: now })
-              .where(and(
-                inArray(CardImageAssociation.targetId, toUpdate),
-                isNull(CardImageAssociation.manualAssetKey),
-              ))
-              .returning({ targetId: CardImageAssociation.targetId });
-            updated += updatedRows.length;
-          }
-          if (toInsert.length > 0) {
-            const insertedRows = await tx.insert(CardImageAssociation).values(toInsert)
-              .onConflictDoNothing()
-              .returning({ targetId: CardImageAssociation.targetId });
-            updated += insertedRows.length;
-          }
-        }
-        return updated;
-      });
+      return await executor.transaction(async tx => (
+        bindDownloadedSource({
+          repository: createSourceChangeRepository(tx),
+          imageRoot:  resolvePokemonCardImageRoot(),
+        }, sourceId, targetIds, now)
+      ));
     },
   };
 }

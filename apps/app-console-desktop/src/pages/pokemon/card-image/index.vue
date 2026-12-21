@@ -13,6 +13,13 @@
           to="/pokemon/card-image/download"
         />
         <UButton
+          label="待确认"
+          icon="i-lucide-clipboard-check"
+          color="neutral"
+          variant="ghost"
+          to="/pokemon/card-image/review"
+        />
+        <UButton
           label="图片设置"
           icon="i-lucide-settings"
           color="neutral"

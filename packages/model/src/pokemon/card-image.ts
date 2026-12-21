@@ -171,6 +171,37 @@ export const review = z.strictObject({
   updatedAt:                z.string(),
 });
 
+/** Decisions a maintainer can record from the pending confirmation page. */
+export const reviewDecision = z.enum(['keep_manual', 'use_source', 'keep_current']);
+
+/** One pending review enriched with target details and local preview images. */
+export const reviewItem = z.strictObject({
+  ...review.shape,
+  cardName:                z.string().nullable(),
+  slotKind,
+  finish:                  z.string().nullable(),
+  printCardId:             z.string().nullable(),
+  printSet:                z.string().nullable(),
+  printNumber:             z.string().nullable(),
+  printLang:               z.string().nullable(),
+  currentReady:            z.boolean(),
+  candidateReady:          z.boolean(),
+  currentPreviewDataUrl:   z.string().nullable(),
+  candidatePreviewDataUrl: z.string().nullable(),
+});
+
+/** Pending review payload returned by the desktop confirmation page query. */
+export const reviewWorkspace = z.strictObject({
+  imageRootConfigured: z.boolean(),
+  reviews:             z.array(reviewItem),
+});
+
+/** Request resolving one pending card-image review with a maintainer decision. */
+export const reviewResolutionInput = z.strictObject({
+  reviewId:   z.uuid(),
+  resolution: reviewDecision,
+});
+
 /** Persisted concurrency, retry and disk-reserve settings for downloads. */
 export const downloadSettings = z.strictObject({
   concurrency:  z.int().positive(),
@@ -366,6 +397,10 @@ export type ManualHistoryQuery = z.infer<typeof manualHistoryQuery>;
 export type ManualHistoryRestoreInput = z.infer<typeof manualHistoryRestoreInput>;
 export type ReviewCandidate = z.infer<typeof reviewCandidate>;
 export type Review = z.infer<typeof review>;
+export type ReviewDecision = z.infer<typeof reviewDecision>;
+export type ReviewItem = z.infer<typeof reviewItem>;
+export type ReviewWorkspace = z.infer<typeof reviewWorkspace>;
+export type ReviewResolutionInput = z.infer<typeof reviewResolutionInput>;
 export type DownloadSettings = z.infer<typeof downloadSettings>;
 export type DownloadSettingsUpdate = z.infer<typeof downloadSettingsUpdate>;
 export type DownloadDiskStatus = z.infer<typeof downloadDiskStatus>;

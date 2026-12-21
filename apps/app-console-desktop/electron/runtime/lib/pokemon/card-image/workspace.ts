@@ -28,6 +28,8 @@ import {
 } from './paths';
 import { downloadSourceImage } from './pipeline';
 import { createCardImageRepository } from './repository';
+import { bindDownloadedSource } from './source-changes';
+import { createSourceChangeRepository } from './source-changes-repository';
 import {
   CardImageSourceError,
   readCardImageDataUrl,
@@ -390,34 +392,12 @@ export async function downloadCardImageForTarget(
   }, target.sourcePictureId);
 
   const now = (options.now ?? (() => new Date()))();
+  const sourcePictureId = target.sourcePictureId;
   await options.db.transaction(async tx => {
-    const [current] = await tx.select({
-      active:          CardImageTarget.active,
-      sourcePictureId: CardImageTarget.sourcePictureId,
-    }).from(CardImageTarget)
-      .where(eq(CardImageTarget.id, options.targetId))
-      .limit(1);
-    if (!current || !current.active || current.sourcePictureId !== target.sourcePictureId) {
-      return;
-    }
-    const [association] = await tx.select().from(CardImageAssociation)
-      .where(eq(CardImageAssociation.targetId, options.targetId))
-      .limit(1);
-    if (association?.manualAssetKey) return;
-    if (association) {
-      if (association.sourcePictureId !== target.sourcePictureId) {
-        await tx.update(CardImageAssociation)
-          .set({ sourcePictureId: target.sourcePictureId, updatedAt: now })
-          .where(eq(CardImageAssociation.targetId, options.targetId));
-      }
-      return;
-    }
-    await tx.insert(CardImageAssociation).values({
-      targetId:        options.targetId,
-      sourcePictureId: target.sourcePictureId,
-      createdAt:       now,
-      updatedAt:       now,
-    });
+    await bindDownloadedSource({
+      repository: createSourceChangeRepository(tx),
+      imageRoot:  imageRoot,
+    }, sourcePictureId, [options.targetId], now);
   });
 
   return { targetId: options.targetId, status: result.status };

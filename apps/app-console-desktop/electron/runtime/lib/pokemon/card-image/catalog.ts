@@ -9,6 +9,12 @@ import type {
   DesiredCardImageSourceVariant,
 } from '../projection/project';
 import type { LocalDb } from '../../local-db';
+import { resolvePokemonCardImageRoot } from './paths';
+import {
+  reconcileSourceTransitions,
+  type SourceTransition,
+} from './source-changes';
+import { createSourceChangeRepository } from './source-changes-repository';
 
 type TransactionDb = Parameters<Parameters<LocalDb['transaction']>[0]>[0];
 type DbExecutor = LocalDb | TransactionDb;
@@ -100,18 +106,26 @@ function samePrintSlot(existing: typeof CardImageTarget.$inferSelect, desired: D
     && existing.finish === desired.finish;
 }
 
+/** Optional overrides letting tests control local source-file readiness checks. */
+export interface SyncCardImageCatalogOptions {
+  imageRoot?:   string | null;
+  isFileReady?: (assetKey: string, byteSize: number) => Promise<boolean>;
+}
+
 /**
  * Rebuilds the projected card-image source inventory and Print target locators
  * inside the formal projection transaction. Target ids stay stable when a
  * source variant keeps its source locator, so renumbering does not detach
  * manual images or history; print slots are released before reassignment to
- * avoid transient unique-index collisions.
+ * avoid transient unique-index collisions. Latest source changes are
+ * reconciled into associations and pending reviews without downloading files.
  */
 export async function syncCardImageCatalog(
   executor: DbExecutor,
   variants: readonly DesiredCardImageSourceVariant[],
   printTargets: readonly DesiredCardImagePrintTarget[],
   now: Date,
+  options: SyncCardImageCatalogOptions = {},
 ): Promise<void> {
   const existingVariants = await executor.select().from(CardImageSourceVariant);
   const existingVariantByKey = new Map(
@@ -171,6 +185,7 @@ export async function syncCardImageCatalog(
     existingTargets.map(row => [sourceLocatorKey(row.sourceSetId, row.sourceCardId, row.sourceVariantId), row]),
   );
   const clearedTargetIds = new Set<string>();
+  const transitions: SourceTransition[] = [];
 
   for (const existing of existingTargets) {
     const key = sourceLocatorKey(existing.sourceSetId, existing.sourceCardId, existing.sourceVariantId);
@@ -198,6 +213,13 @@ export async function syncCardImageCatalog(
         await executor.update(CardImageTarget)
           .set({ active: false, sourcePictureId: null, updatedAt: now })
           .where(eq(CardImageTarget.id, existing.id));
+        if (existing.sourcePictureId != null) {
+          transitions.push({
+            targetId:                existing.id,
+            previousSourcePictureId: existing.sourcePictureId,
+            nextSourcePictureId:     null,
+          });
+        }
       }
     }
   }
@@ -213,8 +235,45 @@ export async function syncCardImageCatalog(
     await executor.update(CardImageTarget)
       .set({ ...desired, updatedAt: now })
       .where(eq(CardImageTarget.id, existing.id));
+    if (existing.sourcePictureId !== desired.sourcePictureId) {
+      transitions.push({
+        targetId:                existing.id,
+        previousSourcePictureId: existing.sourcePictureId,
+        nextSourcePictureId:     desired.sourcePictureId,
+      });
+    }
   }
   for (const batch of batches(targetsToInsert)) {
-    await executor.insert(CardImageTarget).values(batch.map(row => ({ ...row, updatedAt: now })));
+    const inserted = await executor.insert(CardImageTarget)
+      .values(batch.map(row => ({ ...row, updatedAt: now })))
+      .returning({
+        id:              CardImageTarget.id,
+        sourceSetId:     CardImageTarget.sourceSetId,
+        sourceCardId:    CardImageTarget.sourceCardId,
+        sourceVariantId: CardImageTarget.sourceVariantId,
+      });
+    for (const row of inserted) {
+      const desired = desiredTargets.get(
+        sourceLocatorKey(row.sourceSetId, row.sourceCardId, row.sourceVariantId),
+      );
+      if (desired?.sourcePictureId != null) {
+        transitions.push({
+          targetId:                row.id,
+          previousSourcePictureId: null,
+          nextSourcePictureId:     desired.sourcePictureId,
+        });
+      }
+    }
+  }
+
+  if (transitions.length > 0) {
+    const imageRoot = options.imageRoot !== undefined
+      ? options.imageRoot
+      : resolvePokemonCardImageRoot();
+    await reconcileSourceTransitions({
+      repository:  createSourceChangeRepository(executor),
+      imageRoot,
+      isFileReady: options.isFileReady,
+    }, transitions, now);
   }
 }

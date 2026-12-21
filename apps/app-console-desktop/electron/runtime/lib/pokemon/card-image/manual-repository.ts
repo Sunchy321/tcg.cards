@@ -5,6 +5,7 @@ import {
   AssetImage,
   CardImageAssociation,
   CardImageManualHistory,
+  CardImageReview,
   CardImageSourceFile,
   CardImageTarget,
 } from '@tcg-cards/db/schema/local/pokemon';
@@ -160,6 +161,17 @@ export function createManualCardImageRepository(executor: LocalDb): ManualReposi
         });
 
         await tx.insert(CardImageManualHistory).values(toHistoryValues(input.history));
+
+        // Pending comparisons should preview the manual image that is displayed now.
+        await tx.update(CardImageReview)
+          .set({
+            currentAssetKey: input.asset.key,
+            updatedAt:       input.history.createdAt,
+          })
+          .where(and(
+            eq(CardImageReview.targetId, input.targetId),
+            eq(CardImageReview.status, 'pending'),
+          ));
       });
     },
 
@@ -180,6 +192,14 @@ export function createManualCardImageRepository(executor: LocalDb): ManualReposi
         });
 
         await tx.insert(CardImageManualHistory).values(toHistoryValues(input.history));
+
+        // Restoring a source image resolves any manual comparison waiting for a decision.
+        await tx.update(CardImageReview)
+          .set({ status: 'superseded', updatedAt: input.history.createdAt })
+          .where(and(
+            eq(CardImageReview.targetId, input.targetId),
+            eq(CardImageReview.status, 'pending'),
+          ));
       });
     },
 
@@ -199,6 +219,17 @@ export function createManualCardImageRepository(executor: LocalDb): ManualReposi
         });
 
         await tx.insert(CardImageManualHistory).values(toHistoryValues(input.history));
+
+        // Historical manual restores should also be compared as the current image.
+        await tx.update(CardImageReview)
+          .set({
+            currentAssetKey: input.manualAssetKey,
+            updatedAt:       input.history.createdAt,
+          })
+          .where(and(
+            eq(CardImageReview.targetId, input.targetId),
+            eq(CardImageReview.status, 'pending'),
+          ));
       });
     },
   };

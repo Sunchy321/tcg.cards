@@ -235,12 +235,14 @@ async function findReadySourcePictureId(
   target: ManualTargetState,
 ): Promise<string | null> {
   const imageRoot = requireImageRoot(context);
+  // Prefer the latest projected source so a source update that already has a
+  // ready file is not bypassed in favor of the older accepted source.
   const candidates: string[] = [];
-  if (target.associationSourcePictureId) {
-    candidates.push(target.associationSourcePictureId);
-  }
-  if (target.sourcePictureId && !candidates.includes(target.sourcePictureId)) {
+  if (target.sourcePictureId) {
     candidates.push(target.sourcePictureId);
+  }
+  if (target.associationSourcePictureId && !candidates.includes(target.associationSourcePictureId)) {
+    candidates.push(target.associationSourcePictureId);
   }
   for (const sourcePictureId of candidates) {
     const sourceFile = await context.repository.getSourceFileAsset(sourcePictureId);

@@ -13,6 +13,9 @@ import {
   manualHistoryRestoreInput as manualHistoryRestoreInputSchema,
   manualImageResult as manualImageResultSchema,
   manualImageUploadInput as manualImageUploadInputSchema,
+  review as cardImageReviewSchema,
+  reviewResolutionInput as cardImageReviewResolutionInputSchema,
+  reviewWorkspace as cardImageReviewWorkspaceSchema,
   workspace as cardImageWorkspaceSchema,
   workspaceQuery as cardImageWorkspaceQuerySchema,
 } from '@tcg-cards/model/pokemon/card-image';
@@ -48,6 +51,14 @@ import {
 import { createManualCardImageRepository } from '../lib/pokemon/card-image/manual-repository';
 import { prepareCardImageRoot, resolvePokemonCardImageRoot, requirePokemonCardImageRoot } from '../lib/pokemon/card-image/paths';
 import { CardImageSourceError } from '../lib/pokemon/card-image/source';
+import {
+  CardImageReviewError,
+  resolveReview,
+} from '../lib/pokemon/card-image/source-changes';
+import {
+  createSourceChangeRepository,
+  readCardImageReviews,
+} from '../lib/pokemon/card-image/source-changes-repository';
 import { downloadCardImageForTarget, readCardImageWorkspace } from '../lib/pokemon/card-image/workspace';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
 import {
@@ -286,6 +297,32 @@ const restoreCardImageHistory = os
     }
   });
 
+/** Lists pending card-image reviews with comparison previews for maintainer confirmation. */
+const getCardImageReviews = os
+  .output(cardImageReviewWorkspaceSchema)
+  .handler(async () => readCardImageReviews(getLocalDb()));
+
+/** Applies one maintainer decision to a pending card-image review. */
+const resolveCardImageReview = os
+  .input(cardImageReviewResolutionInputSchema)
+  .output(cardImageReviewSchema)
+  .handler(async ({ input }) => {
+    try {
+      return await getLocalDb().transaction(async tx => resolveReview({
+        repository: createSourceChangeRepository(tx),
+        imageRoot:  resolvePokemonCardImageRoot(),
+      }, input));
+    } catch (error) {
+      if (error instanceof ORPCError) {
+        throw error;
+      }
+      if (error instanceof CardImageReviewError || error instanceof CardImageSourceError) {
+        throw new ORPCError('BAD_REQUEST', { message: error.message });
+      }
+      throw new ORPCError('INTERNAL_SERVER_ERROR', { message: '处理待确认事项失败，请稍后重试。' });
+    }
+  });
+
 /** Reads filter choices and configured download prerequisites for batch card downloads. */
 const getCardImageDownloadOptions = os
   .output(downloadOptionsSchema)
@@ -324,6 +361,8 @@ export const pokemonRouter = {
   restoreCardImageSource,
   listCardImageManualHistory:      listCardImageManualHistoryProcedure,
   restoreCardImageHistory,
+  getCardImageReviews,
+  resolveCardImageReview,
   getCardImageDownloadOptions,
   getCardImageDownloadSettings,
   updateCardImageDownloadSettings: updateCardImageDownloadSettingsProcedure,
