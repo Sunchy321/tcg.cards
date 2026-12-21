@@ -140,10 +140,21 @@ export default {
       description:            'Description',
       cardJson:               'Card JSON',
       printJson:              'Print JSON',
-      defaultImage:           'Default image',
-      finishImageMissing:     'No dedicated image for this finish',
-      zoomImage:              'Enlarge card image',
-      links:                  {
+      pieces:                 {
+        full:      'Full card',
+        positions: {
+          legendTop:         'Top half',
+          legendBottom:      'Bottom half',
+          vUnionTopLeft:     'Top left',
+          vUnionTopRight:    'Top right',
+          vUnionBottomLeft:  'Bottom left',
+          vUnionBottomRight: 'Bottom right',
+        },
+      },
+      defaultImage:       'Default image',
+      finishImageMissing: 'No dedicated image for this finish',
+      zoomImage:          'Enlarge card image',
+      links:              {
         'title':         'External links',
         'pokemontcg-io': 'PokémonTCG.io',
         'tcgdex':        'TCGdex',

@@ -889,6 +889,29 @@ describe('Pokémon projection task', () => {
     expect(legendCardIds.size).toBe(1);
     expect(vUnionCardIds.size).toBe(1);
     expect([...legendCardIds][0]).not.toBe([...vUnionCardIds][0]);
+
+    const prints = await database!.select().from(PokemonPrint);
+    const legendPrints = prints
+      .filter(print => print.set === 'english/legend')
+      .sort((left, right) => (left.piecePosition ?? 0) - (right.piecePosition ?? 0));
+    expect(legendPrints.map(print => [print.pieceFormat, print.piecePosition])).toEqual([
+      ['legend', 1],
+      ['legend', 2],
+    ]);
+    expect(legendPrints[0]!.pieceGroupId).not.toBeNull();
+    expect(legendPrints.every(print => print.pieceGroupId === legendPrints[0]!.pieceGroupId)).toBe(true);
+
+    const vUnionPrints = prints
+      .filter(print => print.set === 'english/vunion')
+      .sort((left, right) => (left.piecePosition ?? 0) - (right.piecePosition ?? 0));
+    expect(vUnionPrints.map(print => [print.pieceFormat, print.piecePosition])).toEqual([
+      ['v_union', 1],
+      ['v_union', 2],
+      ['v_union', 3],
+      ['v_union', 4],
+    ]);
+    expect(vUnionPrints[0]!.pieceGroupId).not.toBeNull();
+    expect(vUnionPrints.every(print => print.pieceGroupId === vUnionPrints[0]!.pieceGroupId)).toBe(true);
   });
 
   test.skipIf(!testDatabase)('merges LEGEND half play groups into one shared card identity', async () => {

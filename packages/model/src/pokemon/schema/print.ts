@@ -22,6 +22,8 @@ export const printSpecies = z.strictObject({
 
 export const finish = z.string().min(1);
 
+export const pieceFormat = z.enum(['legend', 'v_union']);
+
 // Counterparts stay within one Card but can cross sets and collector numbers.
 // The number includes the disambiguating dagger for same-number variants.
 export const printReference = z.strictObject({
@@ -55,6 +57,10 @@ export const print = printReference.extend({
   // A finish can share the default picture or supply its own.
   image:        z.string().nullable(),
   finishImages: z.record(finish, z.string()),
+
+  pieceGroupId:  z.string().min(1).nullable(),
+  pieceFormat:   pieceFormat.nullable(),
+  piecePosition: z.int().min(1).nullable(),
 });
 
 /** The actual text and values on one printing, including pre-errata wording. */
@@ -63,6 +69,8 @@ export type PrintedText = z.infer<typeof printedText>;
 export type PrintSpecies = z.infer<typeof printSpecies>;
 /** A surface treatment available on a print. */
 export type Finish = z.infer<typeof finish>;
+/** Format of a card printed in pieces. */
+export type PieceFormat = z.infer<typeof pieceFormat>;
 /** A print locator within a card. */
 export type PrintReference = z.infer<typeof printReference>;
 /** One language printing with its own artwork, text and available finishes. */

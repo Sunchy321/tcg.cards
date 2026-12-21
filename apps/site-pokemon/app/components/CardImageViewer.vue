@@ -18,13 +18,15 @@
         @pointercancel="onPointerUp"
         @click.stop
       >
-        <CardImage
+        <CardImageDisplay
           :resources="resources"
           :finish="finish"
           :alt="alt"
+          :pieces="pieces"
+          :mode="mode"
+          :selected-piece="selectedPiece"
           loading="eager"
-          class="max-h-[92vh] max-w-[94vw] w-auto h-auto object-contain"
-          draggable="false"
+          :style="{ width: frameWidth }"
         />
       </div>
     </div>
@@ -32,7 +34,13 @@
 </template>
 
 <script setup lang="ts">
+import type { CardPiece } from '@tcg-cards/model/pokemon/detail';
 import type { CardImageResources } from '~/utils/card-image';
+import {
+  cardImageAspectRatio,
+  pieceAssemblyAspectRatio,
+  type CardPieceViewMode,
+} from '~/utils/card-piece';
 
 /** Fullscreen viewer scale limits. */
 const minScale = 1;
@@ -40,17 +48,26 @@ const maxScale = 6;
 
 const props = withDefaults(defineProps<{
   /** Whether the viewer overlay is shown. */
-  open:       boolean;
+  open:           boolean;
   /** Locally ready keys for the print's default and finish images. */
-  resources?: CardImageResources | null;
+  resources?:     CardImageResources | null;
   /** Selected finish code; omitted displays the print's default image. */
-  finish?:    string | null;
+  finish?:        string | null;
   /** Alternative text describing the viewed image. */
-  alt?:       string;
+  alt?:           string;
+  /** Current multi-card piece group when present. */
+  pieces?:        CardPiece[] | null;
+  /** Whether the viewer shows the complete assembled card or one piece. */
+  mode?:          CardPieceViewMode;
+  /** Print selected in the page URL. */
+  selectedPiece?: CardPiece | null;
 }>(), {
-  resources: null,
-  finish:    null,
-  alt:       '',
+  resources:     null,
+  finish:        null,
+  alt:           '',
+  pieces:        null,
+  mode:          'full',
+  selectedPiece: null,
 });
 
 const emit = defineEmits<{
@@ -88,6 +105,17 @@ const offsetY = ref(0);
 const pointers = new Map<number, PointerPosition>();
 let dragStart: DragStart | null = null;
 let pinchStart: PinchStart | null = null;
+
+const assembled = computed(() => (
+  props.pieces != null && props.pieces.length > 1 && props.mode === 'full'
+));
+
+const frameWidth = computed(() => {
+  const aspect = assembled.value
+    ? pieceAssemblyAspectRatio(props.pieces ?? [])
+    : cardImageAspectRatio;
+  return `min(94vw, ${(92 * aspect).toFixed(2)}vh)`;
+});
 
 const imageStyle = computed(() => ({
   transform: `translate3d(${offsetX.value}px, ${offsetY.value}px, 0) scale(${scale.value})`,

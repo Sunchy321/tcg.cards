@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { locale } from './schema/basic';
 import { card, cardLocalization } from './schema/card';
 import { externalLinkPlatform } from './schema/external-link';
-import { print } from './schema/print';
+import { pieceFormat, print } from './schema/print';
 import { set } from './schema/set';
 import { species, speciesLocalization } from './schema/species';
 
@@ -52,13 +52,23 @@ export const cardLocaleAvailability = z.strictObject({
   print: z.boolean(),
 });
 
-/** One multi-card piece position; completed when piece grouping is projected. */
-export const cardPiece = z.strictObject({
-  position: z.string().min(1),
+/** One piece in a multi-card print group with its local resource keys. */
+export const cardPieceBase = z.strictObject({
+  format:   pieceFormat,
+  position: z.int().min(1),
   set:      z.string().min(1),
   number:   z.string().min(1),
   lang:     locale,
-  images:   cardImageResources,
+});
+
+/** One piece returned by the aggregate query using self-hosted resource keys. */
+export const cardPiece = cardPieceBase.extend({
+  images: cardImageResources,
+});
+
+/** One piece returned by the standalone print JSON using complete CDN URLs. */
+export const printPiece = cardPieceBase.extend({
+  images: fullCardImageResources,
 });
 
 /** Aggregate detail query input. */
@@ -107,7 +117,7 @@ export const printDetailInput = z.strictObject({
 export const printDetail = z.strictObject({
   print,
   images: fullCardImageResources,
-  pieces: cardPiece.array(),
+  pieces: printPiece.array(),
 });
 
 export type CardImageResources = z.infer<typeof cardImageResources>;
@@ -117,6 +127,7 @@ export type SpeciesDetail = z.infer<typeof speciesDetail>;
 export type PrintVersionSummary = z.infer<typeof printVersionSummary>;
 export type CardLocaleAvailability = z.infer<typeof cardLocaleAvailability>;
 export type CardPiece = z.infer<typeof cardPiece>;
+export type PrintPiece = z.infer<typeof printPiece>;
 export type CardFuzzyInput = z.infer<typeof cardFuzzyInput>;
 export type CardFuzzyResult = z.infer<typeof cardFuzzyResult>;
 export type CardDetailInput = z.infer<typeof cardDetailInput>;

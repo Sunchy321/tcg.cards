@@ -20,10 +20,13 @@
                 :aria-label="$t('pokemon.detail.zoomImage')"
                 @click="viewerOpen = true"
               >
-                <CardImage
+                <CardImageDisplay
                   :resources="data.images"
                   :finish="selectedFinish"
                   :alt="displayName"
+                  :pieces="data.pieces"
+                  :mode="pieceViewMode"
+                  :selected-piece="currentPiece"
                   loading="eager"
                   @finish-fallback="finishLoadFallback = $event"
                 />
@@ -32,6 +35,29 @@
               <p v-if="finishImageMissing" class="mt-2 text-center text-xs text-muted">
                 {{ $t('pokemon.detail.finishImageMissing') }}
               </p>
+
+              <div
+                v-if="showPieceSelector"
+                class="mt-3 flex flex-wrap justify-center gap-1"
+                data-piece-selector
+              >
+                <UButton
+                  size="xs"
+                  :variant="pieceViewMode === 'full' ? 'solid' : 'outline'"
+                  @click="selectFullView"
+                >
+                  {{ $t('pokemon.detail.pieces.full') }}
+                </UButton>
+                <UButton
+                  v-for="piece in orderedPieces"
+                  :key="`${piece.set}:${piece.number}:${piece.lang}:${piece.position}`"
+                  size="xs"
+                  :variant="pieceViewMode === 'piece' && isCurrentPiece(piece) ? 'solid' : 'outline'"
+                  @click="selectPiece(piece)"
+                >
+                  {{ piecePositionLabel(piece) }}
+                </UButton>
+              </div>
 
               <div v-if="finishes.length > 0" class="mt-3 flex flex-wrap justify-center gap-1">
                 <UButton
@@ -506,6 +532,9 @@
       :resources="data.images"
       :finish="selectedFinish"
       :alt="displayName"
+      :pieces="data.pieces"
+      :mode="pieceViewMode"
+      :selected-piece="currentPiece"
     />
   </div>
 </template>
@@ -513,7 +542,7 @@
 <script setup lang="ts">
 import type { LocationQueryRaw } from 'vue-router';
 import { locale as localeSchema, type Locale } from '#model/pokemon/schema/basic';
-import type { CardLink, PrintVersionSummary } from '@tcg-cards/model/pokemon/detail';
+import type { CardLink, CardPiece, PrintVersionSummary } from '@tcg-cards/model/pokemon/detail';
 import { comparePrintNumber, selectPrintForLocale } from '@tcg-cards/shared/pokemon/print-selection';
 import {
   buildCardTextView,
@@ -528,6 +557,13 @@ import {
   keepFinishForPrint,
   resolveRequestedFinish,
 } from '~/utils/card-finish';
+import {
+  findCurrentPiece,
+  pieceGroupKey,
+  piecePositionI18nKey,
+  sortPieces,
+  type CardPieceViewMode,
+} from '~/utils/card-piece';
 
 /** One set group of print versions shown in the right column. */
 interface VersionGroup {
@@ -593,6 +629,62 @@ const { data } = await useAsyncData(
 
 const finishes = computed(() => data.value?.print.finishes ?? []);
 const selectedFinish = computed(() => resolveRequestedFinish(route.query.finish, finishes.value));
+
+const pieceViewMode = ref<CardPieceViewMode>('full');
+const orderedPieces = computed(() => sortPieces(data.value?.pieces ?? []));
+const showPieceSelector = computed(() => orderedPieces.value.length > 1);
+const currentPiece = computed<CardPiece | null>(() => {
+  if (!data.value) return null;
+  return findCurrentPiece(orderedPieces.value, data.value.print);
+});
+const currentPieceGroupKey = computed(() => pieceGroupKey(orderedPieces.value));
+
+/** Whether one piece in the toggle matches the print selected in the page URL. */
+function isCurrentPiece(piece: CardPiece): boolean {
+  return currentPiece.value != null
+    && currentPiece.value.set === piece.set
+    && currentPiece.value.number === piece.number
+    && currentPiece.value.lang === piece.lang;
+}
+
+/** Translation label for one piece position, keeping the position number when unknown. */
+function piecePositionLabel(piece: CardPiece): string {
+  const key = piecePositionI18nKey(piece.format, piece.position);
+  return key != null && te(key) ? t(key) : `#${piece.position}`;
+}
+
+/** Shows the complete assembled card without changing the selected print. */
+function selectFullView() {
+  pieceViewMode.value = 'full';
+}
+
+/** Selects one piece print and shows it alone while keeping its supported finish. */
+async function selectPiece(piece: CardPiece) {
+  pieceViewMode.value = 'piece';
+  const current = data.value;
+  if (!current) return;
+  if (
+    current.print.set === piece.set
+    && current.print.number === piece.number
+    && current.print.lang === piece.lang
+  ) {
+    return;
+  }
+  const version = current.versions.find(item =>
+    item.set === piece.set && item.number === piece.number && item.lang === piece.lang);
+  await router.replace({
+    query: printQuery({
+      set:    piece.set,
+      number: piece.number,
+    }, version?.finishes ?? []),
+  });
+}
+
+watch(currentPieceGroupKey, (next, previous) => {
+  if (next !== previous) {
+    pieceViewMode.value = 'full';
+  }
+});
 const finishLoadFallback = ref(false);
 const finishImageMissing = computed(() =>
   data.value != null

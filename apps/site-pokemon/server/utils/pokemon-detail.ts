@@ -20,7 +20,9 @@ import type {
   CardFuzzyResult,
   CardImageResources,
   CardLocaleAvailability,
+  CardPiece,
   PrintDetail,
+  PrintPiece,
   PrintVersionSummary,
   SpeciesDetail,
 } from '@tcg-cards/model/pokemon/detail';
@@ -114,6 +116,9 @@ function toPrintModel(row: PrintRow): PokemonPrintModel {
     finishes:       row.finishes,
     image:          row.image,
     finishImages:   row.finishImages,
+    pieceGroupId:   row.pieceGroupId,
+    pieceFormat:    row.pieceFormat,
+    piecePosition:  row.piecePosition,
   };
 }
 
@@ -235,6 +240,62 @@ async function readPrintImageResources(
     finishKeys[finish] = key;
   }
   return { defaultKey, finishKeys };
+}
+
+/** Locates the other pieces of a print's explicit piece group in reading order. */
+async function readPrintPieceGroup(
+  database: Database,
+  print: Pick<PrintRow, 'cardId' | 'pieceGroupId' | 'pieceFormat' | 'piecePosition'>,
+): Promise<Array<{ row: PrintRow, images: CardImageResources }>> {
+  if (print.pieceGroupId == null || print.pieceFormat == null || print.piecePosition == null) {
+    return [];
+  }
+  const rows = await database.select().from(Print).where(and(
+    eq(Print.cardId, print.cardId),
+    eq(Print.pieceGroupId, print.pieceGroupId),
+    isNull(Print.deletedAt),
+  ));
+  const matched = rows
+    .filter(row => row.pieceFormat === print.pieceFormat
+      && row.piecePosition != null
+      && row.pieceGroupId === print.pieceGroupId)
+    .sort((left, right) =>
+      (left.piecePosition ?? 0) - (right.piecePosition ?? 0)
+      || comparePrintNumber(left.number, right.number)
+      || left.lang.localeCompare(right.lang),
+    );
+  if (matched.length < 2) return [];
+  return Promise.all(matched.map(async row => ({
+    row,
+    images: await readPrintImageResources(database, row),
+  })));
+}
+
+/** Maps a piece group into aggregate resources for the page. */
+function toCardPieces(entries: ReadonlyArray<{ row: PrintRow, images: CardImageResources }>): CardPiece[] {
+  return entries.map(({ row, images }) => ({
+    format:   row.pieceFormat!,
+    position: row.piecePosition!,
+    set:      row.set,
+    number:   row.number,
+    lang:     row.lang,
+    images,
+  }));
+}
+
+/** Maps a piece group into complete image URLs for the standalone print JSON. */
+function toPrintPieces(
+  assetBaseUrl: string,
+  entries: ReadonlyArray<{ row: PrintRow, images: CardImageResources }>,
+): PrintPiece[] {
+  return entries.map(({ row, images }) => ({
+    format:   row.pieceFormat!,
+    position: row.piecePosition!,
+    set:      row.set,
+    number:   row.number,
+    lang:     row.lang,
+    images:   toFullImageResources(assetBaseUrl, images),
+  }));
 }
 
 /** Resolves one key to a complete self-hosted URL, treating malformed keys as missing. */
@@ -430,11 +491,14 @@ export async function readPokemonPrintDetail(
     isNull(Print.deletedAt),
   )).limit(1);
   if (!printRow) throw new PokemonDetailNotFoundError('print');
-  const resources = await readPrintImageResources(database, printRow);
+  const [resources, pieceGroup] = await Promise.all([
+    readPrintImageResources(database, printRow),
+    readPrintPieceGroup(database, printRow),
+  ]);
   return {
     print:  toPrintModel(printRow),
     images: toFullImageResources(options.assetBaseUrl, resources),
-    pieces: [],
+    pieces: toPrintPieces(options.assetBaseUrl, pieceGroup),
   };
 }
 
@@ -456,7 +520,7 @@ export async function readPokemonCardFuzzy(
   const printRow = selectPrint(printRows, input);
   if (!printRow) throw new PokemonDetailNotFoundError('print');
 
-  const [localizationRows, setRow, imageResources, species, versions] = await Promise.all([
+  const [localizationRows, setRow, imageResources, pieceGroup, species, versions] = await Promise.all([
     database.select().from(CardLocalization).where(and(
       eq(CardLocalization.cardId, input.cardId),
       isNull(CardLocalization.deletedAt),
@@ -466,6 +530,7 @@ export async function readPokemonCardFuzzy(
       isNull(PokemonSet.deletedAt),
     )).then(rows => rows[0] ?? null),
     readPrintImageResources(database, printRow),
+    readPrintPieceGroup(database, printRow),
     readSpeciesDetails(database, printRow.species),
     readVersionSummaries(database, input.cardId, input.locale),
   ]);
@@ -501,7 +566,7 @@ export async function readPokemonCardFuzzy(
     print:        toPrintModel(printRow),
     set,
     images:       imageResources,
-    pieces:       [],
+    pieces:       toCardPieces(pieceGroup),
     species,
     versions,
     locales,

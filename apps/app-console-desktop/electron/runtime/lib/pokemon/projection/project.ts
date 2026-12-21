@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
+
 import type { PokemonContentCorrectionField } from '@tcg-cards/model/pokemon/content-correction';
 import type { Ability, Attack, Card, CardLocalization, CardKind, Modifier, MoveLocalization, RuleText } from '@tcg-cards/model/pokemon/schema/card';
 import type { MainLocale } from '@tcg-cards/model/pokemon/schema/basic';
-import type { Print, PrintedText, PrintReference, PrintSpecies } from '@tcg-cards/model/pokemon/schema/print';
+import type { PieceFormat, Print, PrintedText, PrintReference, PrintSpecies } from '@tcg-cards/model/pokemon/schema/print';
 import type { Set as PokemonSetModel } from '@tcg-cards/model/pokemon/schema/set';
 import type { Species as PokemonSpeciesModel } from '@tcg-cards/model/pokemon/schema/species';
 
@@ -1339,6 +1341,75 @@ function projectPrintSpecies(value: unknown): PrintSpecies[] {
   return result;
 }
 
+/** Source piece relationship and this card's position, taken verbatim from the card record. */
+interface SourcePiece {
+  format:   PieceFormat;
+  position: number;
+  pointers: ProjectionSourceKey[];
+}
+
+/** Parses one source card's explicit piece relationship, rejecting malformed self references. */
+function parseSourcePiece(card: ProjectionSourceCard): SourcePiece | null {
+  const pieces = asRecord(asRecord(card.data)?.pieces);
+  if (!pieces) return null;
+  const format = pieces.format === 'legend' || pieces.format === 'v_union'
+    ? pieces.format
+    : null;
+  const position = asInteger(pieces.position);
+  if (!format || position == null || position < 1 || !Array.isArray(pieces.cards)) return null;
+  const pointers: ProjectionSourceKey[] = [];
+  for (const entry of pieces.cards) {
+    const pointer = asRecord(entry);
+    if (!pointer || pointer.$kind !== 'card') continue;
+    const setId = nonEmpty(asString(pointer.set));
+    const cardId = nonEmpty(asString(pointer.id));
+    if (!setId || !cardId) continue;
+    pointers.push({ setId, cardId });
+  }
+  if (!pointers.some(pointer => pointer.setId === card.setId && pointer.cardId === card.cardId)) {
+    return null;
+  }
+  return { format, position, pointers };
+}
+
+/** Axes that keep corresponding piece runs together while ignoring per-piece stamps and finishes. */
+const pieceRunAxes = [
+  'edition',
+  'editionMark',
+  'printRun',
+  'material',
+] as const;
+
+/** Builds the run key shared by every piece in one physical printing of an assembled card. */
+function pieceRunKey(variant: SourceVariant): string {
+  return JSON.stringify(pieceRunAxes.map(axis => nonEmpty(asString(variant[axis]))));
+}
+
+/** Builds a stable group identifier from the explicit source relationship and its print run. */
+function pieceGroupIdFor(
+  format: PieceFormat,
+  pointers: readonly ProjectionSourceKey[],
+  runKey: string,
+): string {
+  const unique = new Map<string, ProjectionSourceKey>();
+  for (const pointer of pointers) {
+    unique.set(sourceRowKey(pointer.setId, pointer.cardId), pointer);
+  }
+  const canonical = JSON.stringify({
+    format,
+    cards: [...unique.values()]
+      .sort(compareSourceKeys)
+      .map(pointer => [pointer.setId, pointer.cardId]),
+    run: runKey,
+  });
+  return createHash('sha256').update(canonical, 'utf8').digest('hex').slice(0, 16);
+}
+
+/** Whether a variant is an oversized jumbo card rather than an ordinary piece. */
+function isOversizedVariant(variant: SourceVariant): boolean {
+  return asString(variant.role) === 'oversized' || asString(variant.material) === 'jumbo';
+}
+
 /** Builds the documented print number base from the source card number fields. */
 function sourceCardNumber(card: ProjectionSourceCard): string {
   const data = asRecord(card.data) ?? {};
@@ -1402,6 +1473,7 @@ function projectPrintCandidates(options: {
     const defaultVariant = variants.find(variant => variant.id === defaultVariantId) ?? variants[0]!;
     const defaultGroupKey = variantSplitKey(defaultVariant);
     const sourceKey = sourceRowKey(card.setId, card.cardId);
+    const sourcePiece = parseSourcePiece(card);
 
     const groups = new Map<string, SourceVariant[]>();
     for (const variant of variants) {
@@ -1461,6 +1533,13 @@ function projectPrintCandidates(options: {
         }
       }
       const species = projectPrintSpecies(data.species);
+      const piece = sourcePiece && !groupVariants.some(isOversizedVariant)
+        ? {
+          groupId:  pieceGroupIdFor(sourcePiece.format, sourcePiece.pointers, pieceRunKey(first)),
+          format:   sourcePiece.format,
+          position: sourcePiece.position,
+        }
+        : null;
       candidates.push({
         card,
         sourceKey,
@@ -1492,6 +1571,9 @@ function projectPrintCandidates(options: {
           finishes,
           image,
           finishImages,
+          pieceGroupId:   piece?.groupId ?? null,
+          pieceFormat:    piece?.format ?? null,
+          piecePosition:  piece?.position ?? null,
         },
       });
     }

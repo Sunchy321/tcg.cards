@@ -369,6 +369,9 @@ function existingPrintContent(row: typeof PokemonPrint.$inferSelect): DesiredPri
     finishes:       row.finishes,
     image:          row.image,
     finishImages:   row.finishImages,
+    pieceGroupId:   row.pieceGroupId,
+    pieceFormat:    row.pieceFormat,
+    piecePosition:  row.piecePosition,
   };
 }
 

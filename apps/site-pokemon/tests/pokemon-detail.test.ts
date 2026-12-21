@@ -629,6 +629,228 @@ describe('Pokémon detail queries', () => {
     expect(englishPrintFallback.print.lang).toBe('en');
   });
 
+  test.skipIf(!database)('returns piece positions, numbers and resources in aggregate and full URLs in print JSON', async () => {
+    const db = database!;
+    const pieceCardId = 'piece-card';
+    await db.insert(Card).values({
+      cardId:     pieceCardId,
+      kind:       'pokemon',
+      subtype:    null,
+      markers:    [],
+      stage:      null,
+      level:      null,
+      hp:         100,
+      types:      ['Water'],
+      abilities:  [],
+      attacks:    [],
+      weakness:   [],
+      resistance: [],
+      retreat:    null,
+    });
+    await db.insert(CardLocalization).values([
+      {
+        cardId:      pieceCardId,
+        locale:      'en',
+        name:        'Test LEGEND',
+        rubyName:    null,
+        evolvesFrom: null,
+        abilities:   [],
+        attacks:     [],
+        effect:      ['Whole card standard text.'],
+        rules:       [],
+      },
+      {
+        cardId:      pieceCardId,
+        locale:      'ja',
+        name:        'テスト LEGEND',
+        rubyName:    null,
+        evolvesFrom: null,
+        abilities:   [],
+        attacks:     [],
+        effect:      ['Whole card Japanese text.'],
+        rules:       [],
+      },
+    ]);
+    const basePiecePrint = {
+      cardId:         pieceCardId,
+      set:            'english/test-set',
+      lang:           'en' as const,
+      releaseDate:    '2024-01-01',
+      rarity:         'LEGEND',
+      regulationMark: null,
+      stamp:          null,
+      edition:        null,
+      editionMark:    null,
+      material:       null,
+      errorState:     null,
+      serialCode:     null,
+      printRun:       null,
+      eReaderStrip:   null,
+      artists:        ['Test Artist'],
+      illustrationId: 'illus-piece',
+      species:        [],
+      printedText:    null,
+      counterparts:   [],
+      finishes:       ['holo'],
+      image:          null,
+      finishImages:   {},
+    };
+    await db.insert(Print).values([
+      {
+        ...basePiecePrint,
+        number:        '102/200',
+        pieceGroupId:  'piece-group-test',
+        pieceFormat:   'legend',
+        piecePosition: 2,
+      },
+      {
+        ...basePiecePrint,
+        number:        '101/200',
+        pieceGroupId:  'piece-group-test',
+        pieceFormat:   'legend',
+        piecePosition: 1,
+      },
+      {
+        ...basePiecePrint,
+        number:   '101/200†',
+        material: 'jumbo',
+      },
+    ]);
+    const pieceTargetIds = {
+      101:  '00000000-0000-4000-8000-000000000011',
+      102:  '00000000-0000-4000-8000-000000000012',
+      1011: '00000000-0000-4000-8000-000000000013',
+    };
+    await db.insert(CardImageTarget).values([
+      {
+        id:              pieceTargetIds[101],
+        sourceSetId:     'english/test-set',
+        sourceCardId:    '101',
+        sourceVariantId: 'holo',
+        slotKind:        'default',
+        finish:          null,
+        printCardId:     pieceCardId,
+        printSet:        'english/test-set',
+        printNumber:     '101/200',
+        printLang:       'en',
+        sourcePictureId: defaultSourcePictureId,
+        active:          true,
+      },
+      {
+        id:              pieceTargetIds[102],
+        sourceSetId:     'english/test-set',
+        sourceCardId:    '102',
+        sourceVariantId: 'holo',
+        slotKind:        'default',
+        finish:          null,
+        printCardId:     pieceCardId,
+        printSet:        'english/test-set',
+        printNumber:     '102/200',
+        printLang:       'en',
+        sourcePictureId: finishSourcePictureId,
+        active:          true,
+      },
+      {
+        id:              pieceTargetIds[1011],
+        sourceSetId:     'english/test-set',
+        sourceCardId:    '101',
+        sourceVariantId: 'jumbo',
+        slotKind:        'default',
+        finish:          null,
+        printCardId:     pieceCardId,
+        printSet:        'english/test-set',
+        printNumber:     '101/200†',
+        printLang:       'en',
+        sourcePictureId: defaultSourcePictureId,
+        active:          true,
+      },
+    ]);
+    await db.insert(CardImageAssociation).values([
+      { targetId: pieceTargetIds[101], manualAssetKey: null, sourcePictureId: defaultSourcePictureId },
+      { targetId: pieceTargetIds[102], manualAssetKey: null, sourcePictureId: finishSourcePictureId },
+      { targetId: pieceTargetIds[1011], manualAssetKey: null, sourcePictureId: defaultSourcePictureId },
+    ]);
+
+    const aggregate = await readPokemonCardFuzzy(db, {
+      cardId: pieceCardId,
+      locale: 'en',
+      set:    'english/test-set',
+      number: '101/200',
+    });
+    const parsed = cardFuzzyResult.parse(aggregate);
+    expect(parsed.print.pieceGroupId).toBe('piece-group-test');
+    expect(parsed.print.pieceFormat).toBe('legend');
+    expect(parsed.print.piecePosition).toBe(1);
+    expect(parsed.pieces).toEqual([
+      {
+        format:   'legend',
+        position: 1,
+        set:      'english/test-set',
+        number:   '101/200',
+        lang:     'en',
+        images:   { defaultKey, finishKeys: { holo: null } },
+      },
+      {
+        format:   'legend',
+        position: 2,
+        set:      'english/test-set',
+        number:   '102/200',
+        lang:     'en',
+        images:   { defaultKey: finishKey, finishKeys: { holo: null } },
+      },
+    ]);
+    expect(parsed.localization?.effect).toEqual(['Whole card standard text.']);
+
+    const exact = await readPokemonPrintDetail(db, {
+      cardId: pieceCardId,
+      set:    'english/test-set',
+      number: '101/200',
+      lang:   'en',
+    }, { assetBaseUrl });
+    const parsedExact = printDetail.parse(exact);
+    expect(parsedExact.print.number).toBe('101/200');
+    expect(parsedExact.pieces).toEqual([
+      {
+        format:   'legend',
+        position: 1,
+        set:      'english/test-set',
+        number:   '101/200',
+        lang:     'en',
+        images:   {
+          default:  `${assetBaseUrl}/pokemon/card/${defaultKey}`,
+          finishes: { holo: null },
+        },
+      },
+      {
+        format:   'legend',
+        position: 2,
+        set:      'english/test-set',
+        number:   '102/200',
+        lang:     'en',
+        images:   {
+          default:  `${assetBaseUrl}/pokemon/card/${finishKey}`,
+          finishes: { holo: null },
+        },
+      },
+    ]);
+
+    const jumbo = await readPokemonCardFuzzy(db, {
+      cardId: pieceCardId,
+      locale: 'en',
+      set:    'english/test-set',
+      number: '101/200†',
+    });
+    expect(jumbo.print.material).toBe('jumbo');
+    expect(jumbo.pieces).toEqual([]);
+    const exactJumbo = await readPokemonPrintDetail(db, {
+      cardId: pieceCardId,
+      set:    'english/test-set',
+      number: '101/200†',
+      lang:   'en',
+    }, { assetBaseUrl });
+    expect(exactJumbo.pieces).toEqual([]);
+  });
+
   test.skipIf(!database)('reloads exact set, number and same-number dagger links', async () => {
     const db = database!;
     await db.insert(Print).values({

@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   check,
   index,
+  integer,
   jsonb,
   primaryKey,
   text,
@@ -12,6 +13,8 @@ import type { PrintedText, PrintReference, PrintSpecies } from '#model/pokemon/s
 
 import { Card, locale } from './card';
 import { schema } from './schema';
+
+export const pieceFormat = schema.enum('piece_format', ['legend', 'v_union']);
 
 /** One language printing of a card, including its printed wording and available finishes. */
 export const Print = schema.table('prints', {
@@ -45,6 +48,10 @@ export const Print = schema.table('prints', {
   image:        text('image'),
   finishImages: jsonb('finish_images').$type<Record<string, string>>().notNull().default({}),
 
+  pieceGroupId:  text('piece_group_id'),
+  pieceFormat:   pieceFormat('piece_format'),
+  piecePosition: integer('piece_position'),
+
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true })
     .defaultNow()
@@ -56,5 +63,17 @@ export const Print = schema.table('prints', {
   index('prints_card_id_idx').on(table.cardId),
   index('prints_set_idx').on(table.set),
   index('prints_deleted_at_idx').on(table.deletedAt),
+  index('prints_piece_group_idx').on(table.pieceGroupId),
   check('prints_number_nonempty_chk', sql`length(${table.number}) > 0`),
+  check(
+    'prints_piece_shape_chk',
+    sql`(
+      (${table.pieceGroupId} is null and ${table.pieceFormat} is null and ${table.piecePosition} is null)
+      or (${table.pieceGroupId} is not null
+        and length(${table.pieceGroupId}) > 0
+        and ${table.pieceFormat} is not null
+        and ${table.piecePosition} is not null
+        and ${table.piecePosition} >= 1)
+    )`,
+  ),
 ]);

@@ -140,10 +140,21 @@ export default {
       description:            '描述',
       cardJson:               '卡牌 JSON',
       printJson:              '印刷 JSON',
-      defaultImage:           '默认图',
-      finishImageMissing:     '暂无该工艺的独立卡图',
-      zoomImage:              '放大卡图',
-      links:                  {
+      pieces:                 {
+        full:      '完整',
+        positions: {
+          legendTop:         '上半',
+          legendBottom:      '下半',
+          vUnionTopLeft:     '左上',
+          vUnionTopRight:    '右上',
+          vUnionBottomLeft:  '左下',
+          vUnionBottomRight: '右下',
+        },
+      },
+      defaultImage:       '默认图',
+      finishImageMissing: '暂无该工艺的独立卡图',
+      zoomImage:          '放大卡图',
+      links:              {
         'title':         '外部链接',
         'pokemontcg-io': 'PokémonTCG.io',
         'tcgdex':        'TCGdex',
