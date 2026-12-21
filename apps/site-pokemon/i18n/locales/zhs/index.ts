@@ -9,6 +9,7 @@ export default {
       notFoundTitle:   '找不到卡牌',
       notFoundMessage: '无法找到这张卡牌。',
       noText:          '暂无卡文',
+      showingLanguage: '当前显示{language}卡文',
       set:             '系列',
       number:          '编号',
       rarity:          '稀有度',

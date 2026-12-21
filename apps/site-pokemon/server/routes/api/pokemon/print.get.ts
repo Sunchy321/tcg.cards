@@ -11,8 +11,14 @@ export default defineEventHandler(async event => {
     );
   } catch (error) {
     if (error instanceof PokemonHttpError) {
-      throw createError({ statusCode: error.statusCode, statusMessage: error.statusMessage });
+      setResponseStatus(event, error.statusCode, error.statusMessage);
+      return {
+        statusCode:    error.statusCode,
+        statusMessage: error.statusMessage,
+      };
     }
-    throw error;
+    console.error('[pokemon/print] error:', error);
+    setResponseStatus(event, 500, 'Internal server error');
+    return { statusCode: 500, statusMessage: 'Internal server error' };
   }
 });

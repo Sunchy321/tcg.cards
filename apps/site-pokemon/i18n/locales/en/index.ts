@@ -9,6 +9,7 @@ export default {
       notFoundTitle:   'Card not found',
       notFoundMessage: 'This card could not be found.',
       noText:          'No card text available.',
+      showingLanguage: 'Showing {language} card text',
       set:             'Set',
       number:          'Number',
       rarity:          'Rarity',

@@ -79,6 +79,9 @@
           >
             {{ displayName }}
           </h1>
+          <p v-if="fallbackLanguageLabel" class="mt-2 text-sm text-muted">
+            {{ $t('pokemon.detail.showingLanguage', { language: fallbackLanguageLabel }) }}
+          </p>
 
           <div v-if="data.localization" class="mt-6 space-y-6">
             <section v-if="abilities.length > 0" class="space-y-4">
@@ -292,6 +295,13 @@ const setName = computed(() => {
     ?? set.name;
 });
 
+const fallbackLanguageLabel = computed(() => {
+  const actual = data.value?.localization?.locale;
+  if (!actual || actual === query.value.locale) return null;
+  const key = `locale.${actual}`;
+  return te(key) ? t(key) : actual;
+});
+
 const printLanguageLabel = computed(() => {
   const lang = data.value?.print.lang;
   if (!lang) return '—';
@@ -305,10 +315,11 @@ const linkLabel = (link: CardLink) => {
 };
 
 const jsonCardLink = computed(() => {
-  if (!data.value) return null;
+  const localization = data.value?.localization;
+  if (!data.value || !localization) return null;
   const params = new URLSearchParams({
     cardId: data.value.card.cardId,
-    locale: data.value.localization?.locale ?? query.value.locale,
+    locale: localization.locale,
   });
   return `/api/pokemon/card?${params.toString()}`;
 });

@@ -143,6 +143,33 @@ function localizedSetName(
     ?? null;
 }
 
+/** Whether a standard localization actually carries printed text beyond the name. */
+function hasLocalizationText(row: CardLocalizationRow): boolean {
+  return row.abilities.length > 0
+    || row.attacks.length > 0
+    || row.effect.length > 0
+    || row.rules.length > 0;
+}
+
+/** Picks usable standard text, falling back to Japanese, English and then other available languages. */
+function selectCardLocalization(
+  rows: readonly CardLocalizationRow[],
+  requestedLocale: string,
+): CardLocalizationRow | null {
+  const direct = rows.find(row => row.locale === requestedLocale) ?? null;
+  const ordered: CardLocalizationRow[] = [];
+  const add = (row: CardLocalizationRow | null | undefined) => {
+    if (row && !ordered.includes(row)) ordered.push(row);
+  };
+  add(direct);
+  add(rows.find(row => row.locale === 'ja'));
+  add(rows.find(row => row.locale === 'en'));
+  for (const row of [...rows].sort((left, right) => localeSortIndex(left.locale) - localeSortIndex(right.locale))) {
+    add(row);
+  }
+  return ordered.find(hasLocalizationText) ?? direct ?? ordered[0] ?? null;
+}
+
 /** Orders main locale codes in declared model order. */
 function localeSortIndex(locale: string): number {
   const index = mainLocale.options.indexOf(locale as MainLocale);
@@ -425,11 +452,11 @@ export async function readPokemonCardDetail(
     isNull(Card.deletedAt),
   )).limit(1);
   if (!cardRow) throw new PokemonDetailNotFoundError('card');
-  const [localizationRow] = await database.select().from(CardLocalization).where(and(
+  const localizationRows = await database.select().from(CardLocalization).where(and(
     eq(CardLocalization.cardId, input.cardId),
-    eq(CardLocalization.locale, input.locale as MainLocale),
     isNull(CardLocalization.deletedAt),
-  )).limit(1);
+  ));
+  const localizationRow = selectCardLocalization(localizationRows, input.locale);
   if (!localizationRow) throw new PokemonDetailNotFoundError('card-localization');
   return {
     card:         toCardModel(cardRow),
@@ -477,12 +504,11 @@ export async function readPokemonCardFuzzy(
   const printRow = selectPrint(printRows, input);
   if (!printRow) throw new PokemonDetailNotFoundError('print');
 
-  const [localizationRow, setRow, imageResources, species, versions, textLocaleRows] = await Promise.all([
+  const [localizationRows, setRow, imageResources, species, versions] = await Promise.all([
     database.select().from(CardLocalization).where(and(
       eq(CardLocalization.cardId, input.cardId),
-      eq(CardLocalization.locale, input.locale),
       isNull(CardLocalization.deletedAt),
-    )).then(rows => rows[0] ?? null),
+    )),
     database.select().from(PokemonSet).where(and(
       eq(PokemonSet.setId, printRow.set),
       isNull(PokemonSet.deletedAt),
@@ -490,11 +516,8 @@ export async function readPokemonCardFuzzy(
     readPrintImageResources(database, printRow),
     readSpeciesDetails(database, printRow.species),
     readVersionSummaries(database, input.cardId, input.locale),
-    database.selectDistinct({ locale: CardLocalization.locale }).from(CardLocalization).where(and(
-      eq(CardLocalization.cardId, input.cardId),
-      isNull(CardLocalization.deletedAt),
-    )),
   ]);
+  const localizationRow = selectCardLocalization(localizationRows, input.locale);
 
   const setLocalizationRows = setRow == null
     ? []
@@ -517,7 +540,7 @@ export async function readPokemonCardFuzzy(
     : toSetModel(setRow, setLocalizationRows);
 
   const printLocales = [...new Set(printRows.map(print => print.lang))];
-  const textLocales = textLocaleRows.map(row => row.locale);
+  const textLocales = localizationRows.map(row => row.locale);
   const locales = buildLocaleAvailability(textLocales, printLocales);
 
   return {

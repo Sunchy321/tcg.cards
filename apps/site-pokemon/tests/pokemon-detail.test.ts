@@ -347,6 +347,25 @@ describe('Pokémon detail queries', () => {
     ]);
   });
 
+  test.skipIf(!database)('falls back to Japanese then English when standard text is missing', async () => {
+    const result = await readPokemonCardFuzzy(database!, { cardId, locale: 'zhs' });
+    expect(result.localization).toMatchObject({ locale: 'ja', name: 'テストねずみ' });
+    expect(result.locales).toEqual([
+      { locale: 'en', text: true, print: true },
+      { locale: 'ja', text: true, print: true },
+    ]);
+
+    await database!.$client.unsafe(
+      'UPDATE pokemon.card_localizations SET abilities = \'[]\'::jsonb, attacks = \'[]\'::jsonb, effect = \'{}\'::text[] WHERE locale = \'ja\'',
+    );
+    const textFallback = await readPokemonCardFuzzy(database!, { cardId, locale: 'zhs' });
+    expect(textFallback.localization).toMatchObject({ locale: 'en', name: 'Test Mouse' });
+
+    await database!.$client.unsafe('UPDATE pokemon.card_localizations SET deleted_at = now() WHERE locale = \'ja\'');
+    const englishFallback = await readPokemonCardFuzzy(database!, { cardId, locale: 'zhs' });
+    expect(englishFallback.localization).toMatchObject({ locale: 'en', name: 'Test Mouse' });
+  });
+
   test.skipIf(!database)('selects an explicitly requested set and number and rejects finish input', async () => {
     const result = await readPokemonCardFuzzy(database!, {
       cardId,
@@ -392,8 +411,6 @@ describe('Pokémon detail queries', () => {
     });
     expect(parsed.pieces).toEqual([]);
 
-    await expect(readPokemonCardDetail(database!, { cardId, locale: 'fr' }))
-      .rejects.toBeInstanceOf(PokemonDetailNotFoundError);
     await expect(readPokemonPrintDetail(database!, {
       cardId,
       set:    'english/test-set',
@@ -417,8 +434,8 @@ describe('Pokémon detail queries', () => {
     }
     await expect(handleCardDetailQuery(database!, { cardId: 'missing-card', locale: 'en' }))
       .rejects.toMatchObject({ statusCode: 404 });
-    await expect(handleCardDetailQuery(database!, { cardId, locale: 'fr' }))
-      .rejects.toMatchObject({ statusCode: 404 });
+    const fallbackCard = await handleCardDetailQuery(database!, { cardId, locale: 'zhs' });
+    expect(fallbackCard.localization.locale).toBe('ja');
 
     const print = await handlePrintDetailQuery(database!, {
       cardId,
