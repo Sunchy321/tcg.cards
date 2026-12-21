@@ -177,7 +177,7 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
         icon:     'i-lucide-image',
         children: [
           { label: '下载', icon: 'i-lucide-download', to: `/${game}/card-image/download` },
-          { label: '单图管理', icon: 'i-lucide-image', to: `/${game}/card-image`, exact: true },
+          { label: '浏览', icon: 'i-lucide-image', to: `/${game}/card-image`, exact: true },
         ],
       },
       {

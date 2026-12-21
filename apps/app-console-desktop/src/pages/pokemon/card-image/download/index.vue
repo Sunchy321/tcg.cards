@@ -6,7 +6,7 @@
         <h1 class="text-xl font-semibold">卡图下载</h1>
         <UButton
           class="ml-auto"
-          label="单图管理"
+          label="浏览"
           icon="i-lucide-image"
           color="neutral"
           variant="ghost"
@@ -206,6 +206,25 @@
               同来源图只请求并占用一次空间。
             </p>
           </div>
+
+          <div v-if="coverage" class="space-y-3">
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span class="text-sm font-medium">图片覆盖率</span>
+              <span class="text-xs text-muted">
+                默认图、独立工艺图和含回退展示按卡图位置统计，来源图按去重后的来源统计。
+              </span>
+            </div>
+            <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div
+                v-for="item in coverageStats"
+                :key="item.label"
+                class="rounded-lg border border-default p-3"
+              >
+                <dt class="text-xs text-muted">{{ item.label }}</dt>
+                <dd class="mt-1 text-xl font-semibold tabular-nums">{{ item.value }}</dd>
+              </div>
+            </dl>
+          </div>
         </div>
       </template>
     </TaskController>
@@ -240,6 +259,8 @@
 
 <script setup lang="ts">
 import type {
+  CoverageRatio,
+  DownloadCoverage,
   DownloadDiskStatus,
   DownloadOptions,
   DownloadPreflight,
@@ -265,6 +286,7 @@ const tasks = useTasks();
 const options = ref<DownloadOptions | null>(null);
 const optionsError = ref('');
 const preview = ref<DownloadPreview | null>(null);
+const coverage = ref<DownloadCoverage | null>(null);
 const space = ref<{ disk: DownloadDiskStatus, sufficient: boolean | null } | null>(null);
 const previewScopeKey = ref('');
 const previewing = ref(false);
@@ -334,6 +356,19 @@ const previewStats = computed(() => {
     { label: '已存在', value: value.existingSourceCount },
     { label: '预计下载', value: value.downloadSourceCount },
     { label: '预计新增占用', value: formatBytes(value.estimatedBytes) },
+  ];
+});
+
+const coverageStats = computed(() => {
+  const value = coverage.value;
+  if (!value) {
+    return [];
+  }
+  return [
+    { label: '默认图覆盖率', value: formatRatio(value.defaultImages) },
+    { label: '独立工艺图覆盖率', value: formatRatio(value.finishImages) },
+    { label: '含回退可展示覆盖率', value: formatRatio(value.displayableImages) },
+    { label: '来源图下载完成率', value: formatRatio(value.uniqueSources) },
   ];
 });
 
@@ -415,6 +450,12 @@ function currentScope(): DownloadScope {
   };
 }
 
+/** Formats one covered-over-total coverage ratio with a rounded percentage. */
+function formatRatio(ratio: CoverageRatio): string {
+  const percent = ratio.total > 0 ? `（${Math.round((ratio.covered / ratio.total) * 100)}%）` : '';
+  return `${ratio.covered}/${ratio.total}${percent}`;
+}
+
 /** Formats a byte count in binary units. */
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -442,6 +483,7 @@ async function loadPreview(): Promise<void> {
   try {
     const preflight = await orpc.pokemon.previewCardImageDownload(scope) as DownloadPreflight;
     preview.value = preflight.preview;
+    coverage.value = preflight.coverage;
     space.value = { disk: preflight.disk, sufficient: preflight.sufficient };
     previewScopeKey.value = JSON.stringify(scope);
   } catch {

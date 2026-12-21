@@ -6,6 +6,7 @@ import {
   defaultAverageCardImageBytes,
   estimateDownloadBytes,
   normalizeDownloadScope,
+  summarizeDownloadCoverage,
   type DownloadTargetRecord,
 } from './download-plan';
 
@@ -26,9 +27,12 @@ function target(
     language:                   'en',
     setId:                      'english/base-set',
     releaseDate:                '2023-09-22',
+    printKey:                   'print-1',
     sourcePictureId:            picture('a'),
     associationSourcePictureId: picture('a'),
     sourceReady:                true,
+    displayReady:               true,
+    displayAssetKey:            'asset-1',
     downloadFailed:             false,
     ...overrides,
   };
@@ -286,5 +290,171 @@ describe('Pokémon card image download scope planning', () => {
     expect(estimateDownloadBytes(0, 100_000)).toBe(0);
     expect(estimateDownloadBytes(3, 0)).toBe(3 * defaultAverageCardImageBytes);
     expect(estimateDownloadBytes(2, 1001)).toBe(2002);
+  });
+});
+
+describe('Pokémon card image coverage', () => {
+  test('reports default, finish, displayable and source ratios for fallback finishes', () => {
+    const targets = [
+      target('default', {
+        sourcePictureId:            picture('1'),
+        associationSourcePictureId: picture('1'),
+        sourceReady:                true,
+        displayReady:               true,
+      }),
+      target('reverse-holo', {
+        slotKind:                   'finish',
+        finish:                     'reverse_holo',
+        sourcePictureId:            null,
+        associationSourcePictureId: null,
+        sourceReady:                false,
+        displayReady:               false,
+        displayAssetKey:            null,
+      }),
+      target('master-ball', {
+        slotKind:                   'finish',
+        finish:                     'master_ball',
+        sourcePictureId:            null,
+        associationSourcePictureId: null,
+        sourceReady:                false,
+        displayReady:               false,
+        displayAssetKey:            null,
+      }),
+    ];
+
+    expect(summarizeDownloadCoverage(targets)).toEqual({
+      defaultImages:     { covered: 1, total: 1 },
+      finishImages:      { covered: 0, total: 2 },
+      displayableImages: { covered: 3, total: 3 },
+      uniqueSources:     { covered: 1, total: 1 },
+    });
+  });
+
+  test('deduplicates shared source pictures and excludes a shared default from finish coverage', () => {
+    const targets = [
+      target('shared-default', {
+        sourcePictureId:            picture('1'),
+        associationSourcePictureId: picture('1'),
+        sourceReady:                true,
+        displayReady:               true,
+        displayAssetKey:            'asset-1',
+      }),
+      target('shared-finish', {
+        slotKind:                   'finish',
+        finish:                     'reverse_holo',
+        sourcePictureId:            picture('1'),
+        associationSourcePictureId: picture('1'),
+        sourceReady:                true,
+        displayReady:               true,
+        displayAssetKey:            'asset-1',
+      }),
+    ];
+
+    expect(summarizeDownloadCoverage(targets)).toEqual({
+      defaultImages:     { covered: 1, total: 1 },
+      finishImages:      { covered: 0, total: 1 },
+      displayableImages: { covered: 2, total: 2 },
+      uniqueSources:     { covered: 1, total: 1 },
+    });
+  });
+
+  test('counts an independent finish image without treating the default as its coverage', () => {
+    const targets = [
+      target('default', {
+        sourcePictureId:            picture('1'),
+        associationSourcePictureId: picture('1'),
+        sourceReady:                true,
+        displayReady:               true,
+      }),
+      target('master-ball', {
+        slotKind:                   'finish',
+        finish:                     'master_ball',
+        sourcePictureId:            picture('2'),
+        associationSourcePictureId: picture('2'),
+        sourceReady:                true,
+        displayReady:               true,
+        displayAssetKey:            'asset-2',
+      }),
+    ];
+
+    expect(summarizeDownloadCoverage(targets)).toEqual({
+      defaultImages:     { covered: 1, total: 1 },
+      finishImages:      { covered: 1, total: 1 },
+      displayableImages: { covered: 2, total: 2 },
+      uniqueSources:     { covered: 2, total: 2 },
+    });
+  });
+
+  test('handles a print with only a finish image and no default slot', () => {
+    const targets = [
+      target('only-finish', {
+        slotKind:                   'finish',
+        finish:                     'poke_ball',
+        sourcePictureId:            picture('1'),
+        associationSourcePictureId: picture('1'),
+        sourceReady:                true,
+        displayReady:               true,
+        displayAssetKey:            'asset-1',
+      }),
+    ];
+
+    expect(summarizeDownloadCoverage(targets)).toEqual({
+      defaultImages:     { covered: 0, total: 0 },
+      finishImages:      { covered: 1, total: 1 },
+      displayableImages: { covered: 1, total: 1 },
+      uniqueSources:     { covered: 1, total: 1 },
+    });
+  });
+
+  test('keeps targets without a source in coverage denominators and excludes them from source ratios', () => {
+    const targets = [
+      target('no-source', {
+        sourcePictureId:            null,
+        associationSourcePictureId: null,
+        sourceReady:                false,
+        displayReady:               false,
+        displayAssetKey:            null,
+      }),
+    ];
+
+    expect(summarizeDownloadCoverage(targets)).toEqual({
+      defaultImages:     { covered: 0, total: 1 },
+      finishImages:      { covered: 0, total: 0 },
+      displayableImages: { covered: 0, total: 1 },
+      uniqueSources:     { covered: 0, total: 0 },
+    });
+  });
+
+  test('returns zeroed ratios for an empty scope and ignores status and slot filters', () => {
+    expect(summarizeDownloadCoverage([])).toEqual({
+      defaultImages:     { covered: 0, total: 0 },
+      finishImages:      { covered: 0, total: 0 },
+      displayableImages: { covered: 0, total: 0 },
+      uniqueSources:     { covered: 0, total: 0 },
+    });
+
+    const plan = buildDownloadPlan([
+      target('ready-default'),
+      target('missing-finish', {
+        slotKind:                   'finish',
+        finish:                     'reverse_holo',
+        sourcePictureId:            picture('2'),
+        associationSourcePictureId: null,
+        sourceReady:                false,
+        displayReady:               false,
+        displayAssetKey:            null,
+      }),
+    ], normalizeDownloadScope({
+      slotScope: 'default',
+      statuses:  ['missing'],
+    }), 1024);
+
+    expect(plan.preview.targetCount).toBe(0);
+    expect(plan.coverage).toEqual({
+      defaultImages:     { covered: 1, total: 1 },
+      finishImages:      { covered: 0, total: 1 },
+      displayableImages: { covered: 2, total: 2 },
+      uniqueSources:     { covered: 1, total: 2 },
+    });
   });
 });

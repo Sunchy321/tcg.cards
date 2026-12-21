@@ -142,9 +142,12 @@ function missingTarget(targetId: string, sourcePictureId: string): DownloadTarge
     language:                   'en',
     setId:                      'english/base-set',
     releaseDate:                '2023-09-22',
+    printKey:                   'print-1',
     sourcePictureId,
     associationSourcePictureId: null,
     sourceReady:                false,
+    displayReady:               false,
+    displayAssetKey:            null,
     downloadFailed:             false,
   };
 }

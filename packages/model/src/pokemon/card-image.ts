@@ -191,6 +191,8 @@ export const workspaceTarget = z.strictObject({
   ready:           z.boolean(),
   sourceReady:     z.boolean(),
   hasManual:       z.boolean(),
+  /** True when a finish slot without its own image displays the print's default image. */
+  fallback:        z.boolean(),
   resourceKey:     z.string().nullable(),
   previewDataUrl:  z.string().nullable(),
 });
@@ -211,15 +213,18 @@ export const workspacePrint = z.strictObject({
 export const workspace = z.strictObject({
   imageRootConfigured:     z.boolean(),
   sourceTemplateAvailable: z.boolean(),
+  availableFinishes:       z.array(z.string()),
   prints:                  z.array(workspacePrint),
 });
 
-/** Filter accepted by the card-image workspace query. */
+/** Filter accepted by the card-image workspace query; finish accepts `default` or a finish code. */
 export const workspaceQuery = z.strictObject({
-  lang:   z.string().trim().min(1).optional(),
-  set:    z.string().trim().min(1).optional(),
-  number: z.string().trim().min(1).optional(),
-  limit:  z.int().min(1).max(100).optional(),
+  lang:        z.string().trim().min(1).optional(),
+  set:         z.string().trim().min(1).optional(),
+  number:      z.string().trim().min(1).optional(),
+  finish:      z.string().trim().min(1).optional(),
+  missingOnly: z.boolean().optional(),
+  limit:       z.int().min(1).max(100).optional(),
 });
 
 /** Result returned after one single-target source download. */
@@ -257,9 +262,28 @@ export const downloadPreview = z.strictObject({
   estimatedBytes:           z.int().nonnegative(),
 });
 
-/** Preflight target counts plus target-volume space sufficiency. */
+/** Covered-over-total ratio used by the download coverage summary. */
+export const coverageRatio = z.strictObject({
+  covered: z.int().nonnegative(),
+  total:   z.int().nonnegative(),
+});
+
+/**
+ * Coverage facts for one download scope. Default, finish and displayable
+ * ratios count target associations; unique sources count deduplicated source
+ * picture ids.
+ */
+export const downloadCoverage = z.strictObject({
+  defaultImages:     coverageRatio,
+  finishImages:      coverageRatio,
+  displayableImages: coverageRatio,
+  uniqueSources:     coverageRatio,
+});
+
+/** Preflight target counts, coverage ratios and target-volume space sufficiency. */
 export const downloadPreflight = z.strictObject({
   preview:    downloadPreview,
+  coverage:   downloadCoverage,
   disk:       downloadDiskStatus,
   sufficient: z.boolean().nullable(),
 });
@@ -309,6 +333,8 @@ export type Review = z.infer<typeof review>;
 export type DownloadSettings = z.infer<typeof downloadSettings>;
 export type DownloadSettingsUpdate = z.infer<typeof downloadSettingsUpdate>;
 export type DownloadDiskStatus = z.infer<typeof downloadDiskStatus>;
+export type CoverageRatio = z.infer<typeof coverageRatio>;
+export type DownloadCoverage = z.infer<typeof downloadCoverage>;
 export type DownloadPreflight = z.infer<typeof downloadPreflight>;
 export type DownloadItem = z.infer<typeof downloadItem>;
 export type CleanupHistoryEntry = z.infer<typeof cleanupHistoryEntry>;

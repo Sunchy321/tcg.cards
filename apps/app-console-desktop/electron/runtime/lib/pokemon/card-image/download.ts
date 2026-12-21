@@ -26,6 +26,7 @@ import {
 import type { LocalDb } from '../../local-db';
 import {
   buildDownloadPlan,
+  matchesCoverageFilters,
   matchesDownloadScopeFilters,
   normalizeDownloadScope,
   type DownloadPlan,
@@ -44,7 +45,7 @@ import {
   isDownloadSpaceSufficient,
   resolveDownloadSettings,
 } from './settings';
-import { readCardCorpusPictureTemplate } from './workspace';
+import { printSlotKey, readCardCorpusPictureTemplate } from './workspace';
 
 /** Chunk size keeping bulk parameter lists and insert batches bounded. */
 const queryChunkSize = 4000;
@@ -59,6 +60,7 @@ interface RawDownloadTarget {
   language:                   string | null;
   setId:                      string;
   releaseDate:                string | null;
+  printKey:                   string | null;
   sourcePictureId:            string | null;
   associationSourcePictureId: string | null;
 }
@@ -110,6 +112,10 @@ async function loadProjectedTargets(executor: LocalDb): Promise<RawDownloadTarge
     targetId:                   CardImageTarget.id,
     slotKind:                   CardImageTarget.slotKind,
     finish:                     CardImageTarget.finish,
+    printCardId:                CardImageTarget.printCardId,
+    printSet:                   CardImageTarget.printSet,
+    printNumber:                CardImageTarget.printNumber,
+    printLang:                  CardImageTarget.printLang,
     language:                   PokemonPrint.lang,
     setId:                      PokemonPrint.set,
     releaseDate:                PokemonPrint.releaseDate,
@@ -129,12 +135,18 @@ async function loadProjectedTargets(executor: LocalDb): Promise<RawDownloadTarge
     ));
 
   return rows.map(row => ({
-    targetId:                   row.targetId,
-    slotKind:                   row.slotKind,
-    finish:                     row.finish,
-    language:                   row.language,
-    setId:                      row.setId,
-    releaseDate:                normalizeReleaseDate(row.releaseDate),
+    targetId:    row.targetId,
+    slotKind:    row.slotKind,
+    finish:      row.finish,
+    language:    row.language,
+    setId:       row.setId,
+    releaseDate: normalizeReleaseDate(row.releaseDate),
+    printKey:    printSlotKey(
+      row.printCardId,
+      row.printSet,
+      row.printNumber,
+      row.printLang,
+    ),
     sourcePictureId:            row.sourcePictureId,
     associationSourcePictureId: row.associationSourcePictureId,
   }));
@@ -174,6 +186,7 @@ async function loadUnprojectedTargets(executor: LocalDb): Promise<RawDownloadTar
     language:                   sourceLanguageLocale(row.sourceLanguage),
     setId:                      row.setId,
     releaseDate:                normalizeReleaseDate(row.releaseDate),
+    printKey:                   null,
     sourcePictureId:            row.sourcePictureId,
     associationSourcePictureId: row.associationSourcePictureId,
   }));
@@ -258,7 +271,7 @@ async function readAverageAssetBytes(executor: LocalDb): Promise<number> {
   return row.average;
 }
 
-/** Builds the preview and unique-source plan for one normalized download scope. */
+/** Builds the preview, coverage and unique-source plan for one normalized download scope. */
 export async function readCardImageDownloadPlan(
   executor: LocalDb,
   scope: NormalizedDownloadScope,
@@ -270,35 +283,64 @@ export async function readCardImageDownloadPlan(
   ]);
   const rawTargets = [...projected, ...unprojected];
 
-  const candidateSourceIds = [...new Set(rawTargets
-    .filter(target => matchesDownloadScopeFilters({
-      ...target,
-      sourceReady:    false,
-      downloadFailed: false,
-    }, scope))
-    .map(target => target.sourcePictureId)
-    .filter((sourceId): sourceId is string => sourceId != null))];
-
-  if (candidateSourceIds.length === 0) {
-    const targets: DownloadTargetRecord[] = rawTargets.map(target => ({
-      ...target,
-      sourceReady:    false,
-      downloadFailed: false,
-    }));
-    return buildDownloadPlan(targets, scope, 0);
+  // Coverage ignores slot and status filters, so readiness is resolved for
+  // every target in the language/set/date scope instead of only selected items.
+  const coverageTargets = rawTargets.filter(target => matchesCoverageFilters(target, scope));
+  const coverageSourceIds = new Set<string>();
+  for (const target of coverageTargets) {
+    if (target.sourcePictureId != null) {
+      coverageSourceIds.add(target.sourcePictureId);
+    }
+    if (target.associationSourcePictureId != null) {
+      coverageSourceIds.add(target.associationSourcePictureId);
+    }
   }
 
-  const [mappings, failedSourceIds, averageBytes] = await Promise.all([
-    loadSourceMappings(executor, candidateSourceIds),
-    loadFailedSourceIds(executor, candidateSourceIds),
-    readAverageAssetBytes(executor),
+  const sourceIds = [...coverageSourceIds];
+  const [mappings, averageBytes] = await Promise.all([
+    loadSourceMappings(executor, sourceIds),
+    coverageTargets.length > 0 ? readAverageAssetBytes(executor) : Promise.resolve(0),
   ]);
   const readySourceIds = await collectReadySourceIds(imageRoot, mappings);
 
-  const targets: DownloadTargetRecord[] = rawTargets.map(target => ({
+  const sourceReadiness = (sourceId: string | null): boolean => (
+    sourceId != null && readySourceIds.has(sourceId)
+  );
+  const sourceAssetKey = (sourceId: string | null): string | null => (
+    sourceId == null ? null : mappings.get(sourceId)?.assetKey ?? null
+  );
+
+  const targetsWithReadiness = rawTargets.map(target => ({
     ...target,
-    sourceReady:    target.sourcePictureId != null && readySourceIds.has(target.sourcePictureId),
-    downloadFailed: target.sourcePictureId != null && failedSourceIds.has(target.sourcePictureId),
+    sourceReady:     sourceReadiness(target.sourcePictureId),
+    displayReady:    sourceReadiness(target.associationSourcePictureId),
+    displayAssetKey: sourceAssetKey(target.associationSourcePictureId),
+    downloadFailed:  false,
+  }));
+  const failedCandidateIds = [...new Set(targetsWithReadiness
+    .filter(target => (
+      !target.sourceReady
+      && target.sourcePictureId != null
+      && matchesDownloadScopeFilters(target, scope)
+    ))
+    .map(target => target.sourcePictureId)
+    .filter((sourceId): sourceId is string => sourceId != null))];
+  const failedSourceIds = await loadFailedSourceIds(executor, failedCandidateIds);
+
+  const targets: DownloadTargetRecord[] = targetsWithReadiness.map(target => ({
+    targetId:                   target.targetId,
+    slotKind:                   target.slotKind,
+    finish:                     target.finish,
+    language:                   target.language,
+    setId:                      target.setId,
+    releaseDate:                target.releaseDate,
+    printKey:                   target.printKey,
+    sourcePictureId:            target.sourcePictureId,
+    associationSourcePictureId: target.associationSourcePictureId,
+    sourceReady:                target.sourceReady,
+    displayReady:               target.displayReady,
+    displayAssetKey:            target.displayAssetKey,
+    downloadFailed:             target.sourcePictureId != null && failedSourceIds.has(target.sourcePictureId),
   }));
   return buildDownloadPlan(targets, scope, averageBytes);
 }
@@ -362,6 +404,7 @@ export async function previewCardImageDownload(
   const availableBytes = imageRoot ? await readAvailableBytes(imageRoot) : null;
   return {
     preview:    plan.preview,
+    coverage:   plan.coverage,
     disk:       buildDownloadDiskStatus(availableBytes, settings.reserveBytes),
     sufficient: isDownloadSpaceSufficient(availableBytes, settings.reserveBytes, plan.preview.estimatedBytes),
   };

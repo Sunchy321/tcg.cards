@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 
 import type {
   DownloadTargetResult,
@@ -54,8 +54,8 @@ export async function readCardCorpusPictureTemplate(executor: LocalDb): Promise<
   return template;
 }
 
-/** Builds the comparison key for one projected Print slot. */
-function printSlotKey(
+/** Builds the stable locator key for one projected Print slot. */
+export function printSlotKey(
   cardId: string | null,
   set: string | null,
   number: string | null,
@@ -81,22 +81,35 @@ function compareWorkspaceTargets(left: WorkspaceTarget, right: WorkspaceTarget):
   return (left.finish ?? '').localeCompare(right.finish ?? '');
 }
 
-/** Loads prints with their default and finish image targets for the desktop card-image page. */
-export async function readCardImageWorkspace(
-  executor: LocalDb,
-  query: WorkspaceQuery = {},
-): Promise<Workspace> {
-  const imageRoot = resolvePokemonCardImageRoot();
-  const template = await readCardCorpusPictureTemplate(executor).catch(() => null);
+/** One ordered Print row selected for the workspace page. */
+interface PrintRow {
+  cardId:      string;
+  set:         string;
+  number:      string;
+  lang:        string;
+  releaseDate: string | null;
+  rarity:      string | null;
+}
 
-  const conditions = [isNull(PokemonPrint.deletedAt)];
-  if (query.lang) conditions.push(eq(PokemonPrint.lang, query.lang as typeof PokemonPrint.$inferSelect.lang));
-  if (query.set) conditions.push(eq(PokemonPrint.set, query.set));
-  if (query.number) {
-    conditions.push(sql`${PokemonPrint.number} ilike ${`%${query.number}%`}`);
+/** Reports whether one target matches the selected default or finish slot filter. */
+function matchesFinishFilter(target: { slotKind: string, finish: string | null }, finish: string | undefined): boolean {
+  if (finish == null) {
+    return true;
   }
+  if (finish === 'default') {
+    return target.slotKind === 'default';
+  }
+  return target.slotKind === 'finish' && target.finish === finish;
+}
 
-  const prints = await executor.select({
+/** Loads one ordered page of Print rows matching the workspace filters. */
+async function loadPrintPage(
+  executor: LocalDb,
+  conditions: readonly SQL[],
+  limit: number,
+  offset: number,
+): Promise<PrintRow[]> {
+  return executor.select({
     cardId:      PokemonPrint.cardId,
     set:         PokemonPrint.set,
     number:      PokemonPrint.number,
@@ -106,14 +119,19 @@ export async function readCardImageWorkspace(
   }).from(PokemonPrint)
     .where(and(...conditions))
     .orderBy(PokemonPrint.set, PokemonPrint.number, PokemonPrint.lang, PokemonPrint.cardId)
-    .limit(query.limit ?? 20);
+    .limit(limit)
+    .offset(offset);
+}
 
+/** Builds print views with target metadata, filtering and local preview data URLs. */
+async function buildWorkspacePrints(
+  executor: LocalDb,
+  prints: readonly PrintRow[],
+  query: WorkspaceQuery,
+  imageRoot: string | null,
+): Promise<WorkspacePrint[]> {
   if (prints.length === 0) {
-    return {
-      imageRootConfigured:     imageRoot != null,
-      sourceTemplateAvailable: template != null,
-      prints:                  [],
-    };
+    return [];
   }
 
   const cardIds = [...new Set(prints.map(row => row.cardId))];
@@ -155,10 +173,14 @@ export async function readCardImageWorkspace(
 
   const displayKeys = new Set<string>();
   for (const association of associations) {
-    if (association.manualAssetKey) displayKeys.add(association.manualAssetKey);
+    if (association.manualAssetKey) {
+      displayKeys.add(association.manualAssetKey);
+    }
     if (association.sourcePictureId) {
       const key = sourceFileByPicture.get(association.sourcePictureId);
-      if (key) displayKeys.add(key);
+      if (key) {
+        displayKeys.add(key);
+      }
     }
   }
   const assets = displayKeys.size === 0
@@ -171,6 +193,7 @@ export async function readCardImageWorkspace(
       .where(inArray(AssetImage.key, [...displayKeys]));
   const assetByKey = new Map(assets.map(row => [row.key, row]));
 
+  const filtersActive = query.finish != null || query.missingOnly === true;
   const targetsByPrint = new Map<string, WorkspaceTarget[]>();
   for (const target of targets) {
     const association = associationByTarget.get(target.id);
@@ -179,13 +202,13 @@ export async function readCardImageWorkspace(
         ? sourceFileByPicture.get(association.sourcePictureId) ?? null
         : null);
     const asset = displayKey ? assetByKey.get(displayKey) : undefined;
-    const ready = Boolean(
+    const fileReady = Boolean(
       imageRoot
       && displayKey
       && asset
       && existsSync(cardImageFilePath(imageRoot, displayKey)),
     );
-    const previewDataUrl = ready && imageRoot && displayKey && asset
+    const previewDataUrl = fileReady && imageRoot && displayKey && asset
       ? await readCardImageDataUrl(imageRoot, displayKey, asset.format as Format)
       : null;
     const sourceAssetKey = target.sourcePictureId
@@ -201,8 +224,9 @@ export async function readCardImageWorkspace(
       slotKind:        target.slotKind,
       finish:          target.finish,
       sourcePictureId: target.sourcePictureId,
-      ready:           ready && previewDataUrl != null,
+      ready:           fileReady && previewDataUrl != null,
       hasManual:       Boolean(association?.manualAssetKey),
+      fallback:        false,
       resourceKey:     displayKey ?? null,
       previewDataUrl:  previewDataUrl ?? null,
       sourceReady,
@@ -213,10 +237,28 @@ export async function readCardImageWorkspace(
     targetsByPrint.set(key, list);
   }
 
-  const views: WorkspacePrint[] = prints.map(print => {
+  const views: WorkspacePrint[] = [];
+  for (const print of prints) {
     const key = printSlotKey(print.cardId, print.set, print.number, print.lang);
-    const printTargets = (targetsByPrint.get(key) ?? []).sort(compareWorkspaceTargets);
-    return {
+    const allTargets = (targetsByPrint.get(key) ?? []).sort(compareWorkspaceTargets);
+    const defaultTarget = allTargets.find(target => target.slotKind === 'default' && target.ready);
+    for (const target of allTargets) {
+      if (target.slotKind !== 'finish' || target.ready || target.hasManual) {
+        continue;
+      }
+      if (defaultTarget?.previewDataUrl) {
+        target.fallback = true;
+        target.previewDataUrl = defaultTarget.previewDataUrl;
+      }
+    }
+    const printTargets = allTargets.filter(target => (
+      matchesFinishFilter(target, query.finish)
+      && (query.missingOnly !== true || !target.ready)
+    ));
+    if (filtersActive && printTargets.length === 0) {
+      continue;
+    }
+    views.push({
       cardId:      print.cardId,
       cardName:    localizedName(names, print.cardId, print.lang),
       set:         print.set,
@@ -225,12 +267,69 @@ export async function readCardImageWorkspace(
       releaseDate: print.releaseDate,
       rarity:      print.rarity,
       targets:     printTargets,
-    };
-  });
+    });
+  }
+  return views;
+}
+
+/** Loads prints with default and finish targets for the desktop card-image browsing page. */
+export async function readCardImageWorkspace(
+  executor: LocalDb,
+  query: WorkspaceQuery = {},
+): Promise<Workspace> {
+  const imageRoot = resolvePokemonCardImageRoot();
+  const template = await readCardCorpusPictureTemplate(executor).catch(() => null);
+
+  const conditions = [isNull(PokemonPrint.deletedAt)];
+  if (query.lang) {
+    conditions.push(eq(PokemonPrint.lang, query.lang as typeof PokemonPrint.$inferSelect.lang));
+  }
+  if (query.set) {
+    conditions.push(eq(PokemonPrint.set, query.set));
+  }
+  if (query.number) {
+    conditions.push(sql`${PokemonPrint.number} ilike ${`%${query.number}%`}`);
+  }
+
+  const availableFinishesPromise = executor.selectDistinct({ finish: CardImageTarget.finish })
+    .from(CardImageTarget)
+    .where(and(
+      eq(CardImageTarget.active, true),
+      eq(CardImageTarget.slotKind, 'finish'),
+    ));
+  const filtersActive = query.finish != null || query.missingOnly === true;
+  const limit = query.limit ?? 20;
+  const pageSize = filtersActive ? Math.max(limit, 40) : limit;
+  const views: WorkspacePrint[] = [];
+  let offset = 0;
+  while (views.length < limit) {
+    const prints = await loadPrintPage(executor, conditions, pageSize, offset);
+    if (prints.length === 0) {
+      break;
+    }
+    offset += prints.length;
+    const batchViews = await buildWorkspacePrints(executor, prints, query, imageRoot);
+    for (const view of batchViews) {
+      if (views.length >= limit) {
+        break;
+      }
+      views.push(view);
+    }
+    if (prints.length < pageSize) {
+      break;
+    }
+  }
+
+  const finishRows = await availableFinishesPromise;
+  const availableFinishes = finishRows
+    .map(row => row.finish)
+    .filter((finish): finish is string => finish != null && finish.length > 0)
+    .sort((left, right) => left.localeCompare(right));
 
   return {
     imageRootConfigured:     imageRoot != null,
     sourceTemplateAvailable: template != null,
+    availableFinishes,
     prints:                  views,
   };
 }

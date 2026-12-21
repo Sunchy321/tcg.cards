@@ -1,4 +1,5 @@
 import type {
+  DownloadCoverage,
   DownloadPreview,
   DownloadScope,
   DownloadSlotScope,
@@ -28,18 +29,31 @@ export interface DownloadTargetRecord {
   language:                   string | null;
   setId:                      string;
   releaseDate:                string | null;
+  /** Stable Print locator shared by the default and finish slots of one print. */
+  printKey:                   string | null;
   sourcePictureId:            string | null;
   associationSourcePictureId: string | null;
   sourceReady:                boolean;
+  /** Whether the currently associated file is locally present. */
+  displayReady:               boolean;
+  /** Content-addressed key of the currently displayed file, used to detect shared defaults. */
+  displayAssetKey:            string | null;
   downloadFailed:             boolean;
 }
+
+/** Fields needed to apply language, set, date, slot and projection filters. */
+export type DownloadScopeTarget = Pick<
+  DownloadTargetRecord,
+  'slotKind' | 'language' | 'setId' | 'releaseDate'
+>;
 
 /** Derived per-target state used by the download status filter. */
 export type DownloadTargetStatus = 'no_source' | 'missing' | 'update' | 'failed' | 'ready';
 
-/** Selected download scope with unique sources and their target bindings. */
+/** Selected download scope with unique sources, target bindings and coverage facts. */
 export interface DownloadPlan {
   preview:           DownloadPreview;
+  coverage:          DownloadCoverage;
   sourceIds:         string[];
   targetIdsBySource: Map<string, string[]>;
 }
@@ -74,7 +88,7 @@ export function classifyDownloadTarget(target: DownloadTargetRecord): DownloadTa
 
 /** Reports whether one target passes language, set, date, slot and projection filters. */
 export function matchesDownloadScopeFilters(
-  target: DownloadTargetRecord,
+  target: DownloadScopeTarget,
   scope: NormalizedDownloadScope,
 ): boolean {
   if (!scope.includeUnprojected && target.slotKind === 'source') return false;
@@ -94,6 +108,14 @@ export function matchesDownloadScopeFilters(
   }
 
   return true;
+}
+
+/** Reports whether one target belongs to the coverage scope, which ignores slot and status filters. */
+export function matchesCoverageFilters(
+  target: DownloadScopeTarget,
+  scope: NormalizedDownloadScope,
+): boolean {
+  return matchesDownloadScopeFilters(target, { ...scope, slotScope: 'all' });
 }
 
 /** Selects scope-matching targets, keeping no-source targets visible for preflight counts. */
@@ -152,7 +174,85 @@ export function summarizeDownloadTargets(
   };
 }
 
-/** Builds the preview and unique-source execution plan for one download scope. */
+/**
+ * Summarizes default, finish, displayable and deduplicated source coverage.
+ * Default and finish ratios count ready target associations; a finish slot
+ * sharing or falling back to its print's default file is displayable but not
+ * an independent finish image.
+ */
+export function summarizeDownloadCoverage(
+  targets: readonly DownloadTargetRecord[],
+): DownloadCoverage {
+  const defaultReadyByPrint = new Map<string, boolean>();
+  const defaultAssetByPrint = new Map<string, string | null>();
+  for (const target of targets) {
+    if (target.slotKind !== 'default') {
+      continue;
+    }
+    const key = target.printKey ?? target.targetId;
+    defaultReadyByPrint.set(key, target.displayReady);
+    defaultAssetByPrint.set(key, target.displayReady ? target.displayAssetKey : null);
+  }
+
+  let defaultCovered = 0;
+  let defaultTotal = 0;
+  let finishCovered = 0;
+  let finishTotal = 0;
+  let displayableCovered = 0;
+  let displayableTotal = 0;
+
+  for (const target of targets) {
+    if (target.slotKind === 'default') {
+      defaultTotal++;
+      if (target.displayReady) {
+        defaultCovered++;
+      }
+    } else if (target.slotKind === 'finish') {
+      finishTotal++;
+      const defaultAssetKey = defaultAssetByPrint.get(target.printKey ?? '') ?? null;
+      const sharesDefaultFile = defaultAssetKey != null
+        && target.displayAssetKey === defaultAssetKey;
+      if (target.displayReady && target.displayAssetKey != null && !sharesDefaultFile) {
+        finishCovered++;
+      }
+    } else {
+      continue;
+    }
+
+    displayableTotal++;
+    const fallsBackToDefault = target.slotKind === 'finish'
+      && (defaultReadyByPrint.get(target.printKey ?? '') ?? false);
+    if (target.displayReady || fallsBackToDefault) {
+      displayableCovered++;
+    }
+  }
+
+  const sourceReady = new Map<string, boolean>();
+  for (const target of targets) {
+    if (target.sourcePictureId == null) {
+      continue;
+    }
+    sourceReady.set(
+      target.sourcePictureId,
+      target.sourceReady || (sourceReady.get(target.sourcePictureId) ?? false),
+    );
+  }
+  let sourceCovered = 0;
+  for (const ready of sourceReady.values()) {
+    if (ready) {
+      sourceCovered++;
+    }
+  }
+
+  return {
+    defaultImages:     { covered: defaultCovered, total: defaultTotal },
+    finishImages:      { covered: finishCovered, total: finishTotal },
+    displayableImages: { covered: displayableCovered, total: displayableTotal },
+    uniqueSources:     { covered: sourceCovered, total: sourceReady.size },
+  };
+}
+
+/** Builds the preview, coverage and unique-source execution plan for one download scope. */
 export function buildDownloadPlan(
   targets: readonly DownloadTargetRecord[],
   scope: NormalizedDownloadScope,
@@ -160,6 +260,8 @@ export function buildDownloadPlan(
 ): DownloadPlan {
   const selected = selectDownloadTargets(targets, scope);
   const preview = summarizeDownloadTargets(selected, averageBytes);
+  const coverageTargets = targets.filter(target => matchesCoverageFilters(target, scope));
+  const coverage = summarizeDownloadCoverage(coverageTargets);
   const targetIdsBySource = new Map<string, string[]>();
 
   for (const target of selected) {
@@ -171,6 +273,7 @@ export function buildDownloadPlan(
 
   return {
     preview,
+    coverage,
     sourceIds: [...targetIdsBySource.keys()].sort(),
     targetIdsBySource,
   };
