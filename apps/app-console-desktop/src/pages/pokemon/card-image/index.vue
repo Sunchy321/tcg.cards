@@ -306,21 +306,22 @@ const downloadingTargetId = ref<string | null>(null);
 const viewMode = ref<BrowseView>('grid');
 const previewOpen = ref(false);
 const previewImage = ref<{ title: string, src: string } | null>(null);
+const allFilterValue = 'all';
 const form = reactive({
-  lang:        '',
+  lang:        allFilterValue,
   set:         '',
   number:      '',
-  finish:      '',
+  finish:      allFilterValue,
   missingOnly: false,
 });
 
 const langItems = [
-  { label: '全部语言', value: '' },
+  { label: '全部语言', value: allFilterValue },
   ...mainLocale.options.map(code => ({ label: code.toUpperCase(), value: code })),
 ];
 
 const finishItems = computed(() => [
-  { label: '全部卡图位置', value: '' },
+  { label: '全部卡图位置', value: allFilterValue },
   { label: '默认卡图', value: 'default' },
   ...(workspace.value?.availableFinishes ?? []).map(code => ({
     label: `工艺卡图：${finishLabel(code)}`,
@@ -411,11 +412,12 @@ function openPreview(print: WorkspacePrint, target: WorkspaceTarget): void {
 async function load(): Promise<void> {
   loading.value = true;
   error.value = '';
-  const finish = form.finish.length > 0 ? form.finish : undefined;
+  const finish = form.finish !== allFilterValue ? form.finish : undefined;
+  const lang = form.lang !== allFilterValue ? form.lang : undefined;
   const missingOnly = form.missingOnly ? true : undefined;
   try {
     workspace.value = await orpc.pokemon.getCardImageWorkspace({
-      lang:   form.lang || undefined,
+      lang,
       set:    form.set.trim() || undefined,
       number: form.number.trim() || undefined,
       finish,
