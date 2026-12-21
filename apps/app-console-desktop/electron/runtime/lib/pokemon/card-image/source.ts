@@ -172,17 +172,21 @@ export async function fetchCardCorpusImage(options: {
 
 /** Writes one validated image at its content-addressed path without duplicating identical bytes. */
 export async function writeCardImageFile(options: {
-  root:   string;
-  sha256: string;
-  format: Format;
-  bytes:  Uint8Array;
+  root:       string;
+  sha256:     string;
+  format:     Format;
+  bytes:      Uint8Array;
+  /** Rewrites an existing same-size file, used when replacing a corrupted copy. */
+  overwrite?: boolean;
 }): Promise<{ key: string, written: boolean }> {
   const key = cardImageKey(options.sha256, options.format);
   const path = cardImageFilePath(options.root, key);
   await mkdir(dirname(path), { recursive: true });
 
   const existing = await stat(path).catch(() => null);
-  if (existing?.isFile() && existing.size === options.bytes.byteLength) {
+  if (!options.overwrite
+    && existing?.isFile()
+    && existing.size === options.bytes.byteLength) {
     return { key, written: false };
   }
 

@@ -20,6 +20,13 @@
           to="/pokemon/card-image/review"
         />
         <UButton
+          label="文件管理"
+          icon="i-lucide-hard-drive"
+          color="neutral"
+          variant="ghost"
+          to="/pokemon/card-image/files"
+        />
+        <UButton
           label="图片设置"
           icon="i-lucide-settings"
           color="neutral"

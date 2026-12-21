@@ -67,6 +67,8 @@ export interface DownloadOptions {
   fetcher?:   ImageFetcher;
   timeoutMs?: number;
   now?:       () => Date;
+  /** Bypasses the skip check and overwrites the stored file, used for repairs. */
+  force?:     boolean;
 }
 
 /**
@@ -86,7 +88,9 @@ export async function downloadSourceImage(
   }
 
   const existing = await options.repository.findSourceFile(sourcePictureId);
-  if (existing && await isCardImageFileReady(options.imageRoot, existing.assetKey, existing.byteSize)) {
+  if (!options.force
+    && existing
+    && await isCardImageFileReady(options.imageRoot, existing.assetKey, existing.byteSize)) {
     return {
       status:    'skipped',
       sourcePictureId,
@@ -108,10 +112,11 @@ export async function downloadSourceImage(
   let written: { key: string, written: boolean };
   try {
     written = await writeCardImageFile({
-      root:   options.imageRoot,
-      sha256: validated.sha256,
-      format: validated.format,
-      bytes:  fetched.bytes,
+      root:      options.imageRoot,
+      sha256:    validated.sha256,
+      format:    validated.format,
+      bytes:     fetched.bytes,
+      overwrite: options.force === true,
     });
   } catch {
     throw new CardImageSourceError('WRITE_FAILED', '无法保存图片文件。');

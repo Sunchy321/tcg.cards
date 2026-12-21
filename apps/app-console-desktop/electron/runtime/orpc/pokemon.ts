@@ -1,6 +1,9 @@
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import {
+  cleanupInput as cleanupInputSchema,
+  cleanupResult as cleanupResultSchema,
+  cleanupScan as cleanupScanSchema,
   downloadDiskStatus as downloadDiskStatusSchema,
   downloadOptions as downloadOptionsSchema,
   downloadPreflight as downloadPreflightSchema,
@@ -8,6 +11,7 @@ import {
   downloadSettings as downloadSettingsSchema,
   downloadSettingsUpdate as downloadSettingsUpdateSchema,
   downloadTargetResult as downloadTargetResultSchema,
+  fileWorkspace as fileWorkspaceSchema,
   manualHistoryItem as manualHistoryItemSchema,
   manualHistoryQuery as manualHistoryQuerySchema,
   manualHistoryRestoreInput as manualHistoryRestoreInputSchema,
@@ -16,6 +20,8 @@ import {
   review as cardImageReviewSchema,
   reviewResolutionInput as cardImageReviewResolutionInputSchema,
   reviewWorkspace as cardImageReviewWorkspaceSchema,
+  sourceRedownloadInput as sourceRedownloadInputSchema,
+  sourceRedownloadResult as sourceRedownloadResultSchema,
   workspace as cardImageWorkspaceSchema,
   workspaceQuery as cardImageWorkspaceQuerySchema,
 } from '@tcg-cards/model/pokemon/card-image';
@@ -41,6 +47,14 @@ import {
   readCardImageDownloadSettings,
   updateCardImageDownloadSettings,
 } from '../lib/pokemon/card-image/download';
+import {
+  cleanupCardImageFiles,
+  readCardImageFileWorkspace,
+  redownloadCardImageSource,
+  CardImageFileError,
+  runFullCardImageFileCheck,
+  scanCardImageCleanup,
+} from '../lib/pokemon/card-image/file-management';
 import {
   CardImageManualError,
   listManualHistory,
@@ -350,6 +364,77 @@ const getCardImageDownloadDiskStatus = os
   .output(downloadDiskStatusSchema)
   .handler(async () => readCardImageDownloadDiskStatus(getLocalDb()));
 
+/** Maps a card-image file-management failure onto one stable desktop RPC error. */
+function toCardImageFileError(error: unknown): unknown {
+  if (error instanceof ORPCError) {
+    return error;
+  }
+  if (error instanceof CardImageFileError || error instanceof CardImageSourceError) {
+    return new ORPCError('BAD_REQUEST', { message: error.message });
+  }
+  return new ORPCError('INTERNAL_SERVER_ERROR', { message: '操作卡图文件失败，请稍后重试。' });
+}
+
+/** Reads file usage and fast check results for the file management page. */
+const getCardImageFileWorkspace = os
+  .output(fileWorkspaceSchema)
+  .handler(async () => readCardImageFileWorkspace({
+    db:        getLocalDb(),
+    imageRoot: resolvePokemonCardImageRoot(),
+  }));
+
+/** Runs the manual full SHA-256 and decode check over local card image files. */
+const runCardImageFileCheckProcedure = os
+  .output(fileWorkspaceSchema)
+  .handler(async () => runFullCardImageFileCheck({
+    db:        getLocalDb(),
+    imageRoot: resolvePokemonCardImageRoot(),
+  }));
+
+/** Scans unreferenced local card image files eligible for manual cleanup. */
+const scanCardImageCleanupProcedure = os
+  .output(cleanupScanSchema)
+  .handler(async () => {
+    try {
+      return await scanCardImageCleanup({
+        db:        getLocalDb(),
+        imageRoot: resolvePokemonCardImageRoot(),
+      });
+    } catch (error) {
+      throw toCardImageFileError(error);
+    }
+  });
+
+/** Removes selected unreferenced local card image files after rechecking references. */
+const cleanupCardImageFilesProcedure = os
+  .input(cleanupInputSchema)
+  .output(cleanupResultSchema)
+  .handler(async ({ input }) => {
+    try {
+      return await cleanupCardImageFiles({
+        db:        getLocalDb(),
+        imageRoot: resolvePokemonCardImageRoot(),
+      }, input);
+    } catch (error) {
+      throw toCardImageFileError(error);
+    }
+  });
+
+/** Redownloads one corrupted or missing source image from CardCorpus. */
+const redownloadCardImageSourceProcedure = os
+  .input(sourceRedownloadInputSchema)
+  .output(sourceRedownloadResultSchema)
+  .handler(async ({ input }) => {
+    try {
+      return await redownloadCardImageSource({
+        db:        getLocalDb(),
+        imageRoot: resolvePokemonCardImageRoot(),
+      }, input);
+    } catch (error) {
+      throw toCardImageFileError(error);
+    }
+  });
+
 /** Desktop procedures for the Pokémon CardCorpus data source and projection. */
 export const pokemonRouter = {
   getDataState,
@@ -368,6 +453,11 @@ export const pokemonRouter = {
   updateCardImageDownloadSettings: updateCardImageDownloadSettingsProcedure,
   getCardImageDownloadDiskStatus,
   previewCardImageDownload:        previewCardImageDownloadProcedure,
+  getCardImageFileWorkspace,
+  runCardImageFileCheck:           runCardImageFileCheckProcedure,
+  scanCardImageCleanup:            scanCardImageCleanupProcedure,
+  cleanupCardImageFiles:           cleanupCardImageFilesProcedure,
+  redownloadCardImageSource:       redownloadCardImageSourceProcedure,
   listIdentityDecisions:           listIdentityDecisionsProcedure,
   createIdentityDecision:          createIdentityDecisionProcedure,
   updateIdentityDecision:          updateIdentityDecisionProcedure,

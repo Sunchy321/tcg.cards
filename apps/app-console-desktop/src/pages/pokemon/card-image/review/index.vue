@@ -19,6 +19,13 @@
           variant="ghost"
           to="/pokemon/card-image"
         />
+        <UButton
+          label="文件管理"
+          icon="i-lucide-hard-drive"
+          color="neutral"
+          variant="ghost"
+          to="/pokemon/card-image/files"
+        />
       </div>
       <p class="mt-1 text-sm text-muted">
         处理来源更新、来源撤图后保留的图片，以及需要确认归属的卡图。

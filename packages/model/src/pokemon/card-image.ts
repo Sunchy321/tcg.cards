@@ -245,6 +245,95 @@ export const cleanupHistoryEntry = z.strictObject({
   cleanedAt: z.string(),
 });
 
+/** Health outcome reported by a fast existence check or an optional full verification. */
+export const fileHealth = z.enum([
+  'ok',
+  'missing',
+  'size_mismatch',
+  'hash_mismatch',
+  'decode_failed',
+]);
+
+/** One local card image file with its ledger facts, protection state and check outcome. */
+export const fileEntry = z.strictObject({
+  key:              z.string(),
+  format,
+  source:           source.nullable(),
+  sha256:           z.string().regex(/^[0-9a-f]{64}$/),
+  byteSize:         z.int().positive(),
+  actualByteSize:   z.int().nonnegative().nullable(),
+  tracked:          z.boolean(),
+  protected:        z.boolean(),
+  health:           fileHealth,
+  verifiedAt:       z.string().nullable(),
+  sourcePictureIds: z.array(z.string()),
+});
+
+/** Aggregate local file usage and check counts for the file management page. */
+export const fileSummary = z.strictObject({
+  totalFiles:          z.int().nonnegative(),
+  totalBytes:          z.int().nonnegative(),
+  trackedFiles:        z.int().nonnegative(),
+  untrackedFiles:      z.int().nonnegative(),
+  okFiles:             z.int().nonnegative(),
+  missingFiles:        z.int().nonnegative(),
+  sizeMismatchedFiles: z.int().nonnegative(),
+  hashMismatchedFiles: z.int().nonnegative(),
+  decodeFailedFiles:   z.int().nonnegative(),
+});
+
+/** File management state returned by the desktop runtime after a fast or full check. */
+export const fileWorkspace = z.strictObject({
+  imageRootConfigured: z.boolean(),
+  checkedAt:           z.string(),
+  summary:             fileSummary,
+  issues:              z.array(fileEntry),
+  cleanupHistory:      z.array(cleanupHistoryEntry),
+});
+
+/** One local file without any protecting reference that manual cleanup can remove. */
+export const cleanupCandidate = z.strictObject({
+  key:            z.string(),
+  format,
+  source:         source.nullable(),
+  sha256:         z.string().regex(/^[0-9a-f]{64}$/),
+  byteSize:       z.int().positive(),
+  actualByteSize: z.int().nonnegative().nullable(),
+  tracked:        z.boolean(),
+});
+
+/** Result of scanning the local image root for unreferenced cleanup candidates. */
+export const cleanupScan = z.strictObject({
+  scannedAt:        z.string(),
+  candidates:       z.array(cleanupCandidate),
+  reclaimableBytes: z.int().nonnegative(),
+});
+
+/** Request to manually clean selected unreferenced local image files. */
+export const cleanupInput = z.strictObject({
+  keys: z.array(z.string().min(1)).min(1),
+});
+
+/** Outcome of one manual cleanup; protected keys are reported as skipped. */
+export const cleanupResult = z.strictObject({
+  cleanedCount: z.int().nonnegative(),
+  cleanedBytes: z.int().nonnegative(),
+  skippedCount: z.int().nonnegative(),
+  skippedKeys:  z.array(z.string()),
+});
+
+/** Request to redownload one corrupted or missing source image. */
+export const sourceRedownloadInput = z.strictObject({
+  sourcePictureId: z.string().regex(/^[0-9a-f]{32}$/),
+});
+
+/** Outcome of manually redownloading one source image. */
+export const sourceRedownloadResult = z.strictObject({
+  sourcePictureId: z.string(),
+  assetKey:        z.string(),
+  status:          z.enum(['downloaded', 'skipped']),
+});
+
 /** One target row shown on the desktop card-image page. */
 export const workspaceTarget = z.strictObject({
   targetId:        z.uuid(),
@@ -410,6 +499,16 @@ export type DownloadCoverage = z.infer<typeof downloadCoverage>;
 export type DownloadPreflight = z.infer<typeof downloadPreflight>;
 export type DownloadItem = z.infer<typeof downloadItem>;
 export type CleanupHistoryEntry = z.infer<typeof cleanupHistoryEntry>;
+export type FileHealth = z.infer<typeof fileHealth>;
+export type FileEntry = z.infer<typeof fileEntry>;
+export type FileSummary = z.infer<typeof fileSummary>;
+export type FileWorkspace = z.infer<typeof fileWorkspace>;
+export type CleanupCandidate = z.infer<typeof cleanupCandidate>;
+export type CleanupScan = z.infer<typeof cleanupScan>;
+export type CleanupInput = z.infer<typeof cleanupInput>;
+export type CleanupResult = z.infer<typeof cleanupResult>;
+export type SourceRedownloadInput = z.infer<typeof sourceRedownloadInput>;
+export type SourceRedownloadResult = z.infer<typeof sourceRedownloadResult>;
 export type WorkspaceTarget = z.infer<typeof workspaceTarget>;
 export type WorkspacePrint = z.infer<typeof workspacePrint>;
 export type Workspace = z.infer<typeof workspace>;
