@@ -70,86 +70,198 @@
         </div>
       </div>
 
-      <!-- Middle column: Card name and standard text -->
+      <!-- Middle column: Card details and wording -->
       <div class="lg:col-span-6">
-        <UCard>
-          <h1
-            class="text-3xl font-bold"
-            :lang="data.localization?.locale"
-          >
-            {{ displayName }}
-          </h1>
-          <p v-if="fallbackLanguageLabel" class="mt-2 text-sm text-muted">
-            {{ $t('pokemon.detail.showingLanguage', { language: fallbackLanguageLabel }) }}
+        <UCard v-if="cardText">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div class="min-w-0">
+              <h1
+                class="text-3xl font-bold"
+                :lang="cardText.lang ?? undefined"
+              >
+                {{ cardText.name }}
+              </h1>
+            </div>
+            <div class="flex shrink-0 items-center gap-3">
+              <span v-if="cardText.hp !== null" class="text-2xl font-bold tabular-nums">
+                HP {{ cardText.hp }}
+              </span>
+              <div v-if="cardText.types.length > 0" class="flex items-center gap-1 text-2xl">
+                <EnergySymbol
+                  v-for="(type, index) in cardText.types"
+                  :key="`${type}-${index}`"
+                  :energy="type"
+                  variant="orb"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            <div class="inline-flex">
+              <UButton
+                size="xs"
+                :variant="cardText.mode === 'standard' ? 'solid' : 'outline'"
+                class="rounded-r-none"
+                @click="textMode = 'standard'"
+              >
+                {{ $t('pokemon.detail.standardText') }}
+              </UButton>
+              <UButton
+                size="xs"
+                :variant="cardText.mode === 'printed' ? 'solid' : 'outline'"
+                class="rounded-l-none border-l-0"
+                :disabled="!printedTextAvailable"
+                :title="!printedTextAvailable ? $t('pokemon.detail.printedTextUnavailable') : undefined"
+                @click="textMode = 'printed'"
+              >
+                {{ $t('pokemon.detail.printedText') }}
+              </UButton>
+            </div>
+          </div>
+
+          <dl class="mt-4 flex flex-wrap gap-x-6 gap-y-3 rounded-md bg-elevated px-4 py-3 text-sm">
+            <div class="min-w-0">
+              <dt class="text-muted">
+                {{ $t('pokemon.detail.classification') }}
+              </dt>
+              <dd class="mt-1 flex flex-wrap items-center gap-1.5 font-semibold">
+                <span>{{ cardLabel('kind', cardText.kind) }}</span>
+                <span v-if="cardText.subtype">{{ cardLabel('subtype', cardText.subtype) }}</span>
+                <UBadge
+                  v-for="marker in cardText.markers"
+                  :key="marker"
+                  color="neutral"
+                  variant="subtle"
+                >
+                  {{ marker }}
+                </UBadge>
+              </dd>
+            </div>
+            <div v-if="cardText.stage">
+              <dt class="text-muted">
+                {{ $t('pokemon.detail.stage') }}
+              </dt>
+              <dd class="mt-1 font-semibold">
+                {{ cardLabel('stage', cardText.stage) }}
+              </dd>
+            </div>
+            <div v-if="cardText.evolvesFrom">
+              <dt class="text-muted">
+                {{ $t('pokemon.detail.evolvesFrom') }}
+              </dt>
+              <dd class="mt-1 font-semibold" :lang="cardText.lang ?? undefined">
+                {{ cardText.evolvesFrom }}
+              </dd>
+            </div>
+            <div v-if="cardText.level !== null">
+              <dt class="text-muted">
+                {{ $t('pokemon.detail.level') }}
+              </dt>
+              <dd class="mt-1 font-semibold tabular-nums">
+                {{ cardText.level }}
+              </dd>
+            </div>
+          </dl>
+
+          <p v-if="cardText.mode === 'standard' && !data.localization" class="mt-4 text-sm text-muted">
+            {{ $t('pokemon.detail.noText') }}
           </p>
 
-          <div v-if="data.localization" class="mt-6 space-y-6">
-            <section v-if="abilities.length > 0" class="space-y-4">
+          <div
+            v-if="cardText.abilities.length > 0 || cardText.effect.length > 0 || cardText.attacks.length > 0 || cardText.rules.length > 0"
+            class="mt-6 space-y-6"
+          >
+            <section v-if="cardText.abilities.length > 0" class="space-y-3">
+              <h2 class="text-sm font-semibold uppercase tracking-wide text-muted">
+                {{ $t('pokemon.detail.abilities') }}
+              </h2>
               <div
-                v-for="(ability, index) in abilities"
+                v-for="(ability, index) in cardText.abilities"
                 :key="`ability-${index}`"
                 class="rounded-lg bg-elevated p-4"
               >
                 <p v-if="ability.label" class="text-xs font-semibold uppercase tracking-wide text-muted">
-                  {{ ability.label }}
+                  {{ cardLabel('move', ability.label) }}
                 </p>
-                <h2
+                <h3
                   class="font-semibold"
-                  :lang="data.localization.locale"
+                  :lang="cardText.lang ?? undefined"
                 >
                   {{ ability.name }}
-                </h2>
+                </h3>
                 <p
                   v-if="ability.text"
-                  class="mt-1 whitespace-pre-line leading-relaxed"
-                  :lang="data.localization.locale"
+                  class="mt-1 leading-relaxed"
+                  :lang="cardText.lang ?? undefined"
                 >
-                  {{ ability.text }}
+                  <CardText :text="ability.text" />
                 </p>
               </div>
             </section>
 
-            <section v-if="attacks.length > 0" class="space-y-4">
-              <div
-                v-for="(attack, index) in attacks"
-                :key="`attack-${index}`"
-                class="rounded-lg border-l-2 border-primary bg-elevated p-4"
-              >
-                <div class="flex items-baseline justify-between gap-3">
-                  <h2
-                    class="font-semibold"
-                    :lang="data.localization.locale"
-                  >
-                    {{ attack.name }}
-                  </h2>
-                  <span v-if="attack.damage" class="shrink-0 font-semibold tabular-nums">
-                    {{ attack.damage }}
-                  </span>
-                </div>
-                <p
-                  v-if="attack.text"
-                  class="mt-1 whitespace-pre-line leading-relaxed"
-                  :lang="data.localization.locale"
-                >
-                  {{ attack.text }}
-                </p>
-              </div>
-            </section>
-
-            <section v-if="data.localization.effect.length > 0" class="space-y-2">
+            <section v-if="cardText.effect.length > 0" class="space-y-3">
+              <h2 class="text-sm font-semibold uppercase tracking-wide text-muted">
+                {{ $t('pokemon.detail.effect') }}
+              </h2>
               <p
-                v-for="(line, index) in data.localization.effect"
+                v-for="(line, index) in cardText.effect"
                 :key="`effect-${index}`"
-                class="whitespace-pre-line rounded-lg bg-elevated p-4 leading-relaxed"
-                :lang="data.localization.locale"
+                class="rounded-lg bg-elevated p-4 leading-relaxed"
+                :lang="cardText.lang ?? undefined"
               >
-                {{ line }}
+                <CardText :text="line" />
               </p>
             </section>
 
-            <section v-if="data.localization.rules.length > 0" class="space-y-2">
+            <section v-if="cardText.attacks.length > 0" class="space-y-3">
+              <h2 class="text-sm font-semibold uppercase tracking-wide text-muted">
+                {{ $t('pokemon.detail.attacks') }}
+              </h2>
               <div
-                v-for="(rule, index) in data.localization.rules"
+                v-for="(attack, index) in cardText.attacks"
+                :key="`attack-${index}`"
+                class="rounded-lg border-l-2 border-primary bg-elevated p-4"
+              >
+                <p v-if="attack.label" class="text-xs font-semibold uppercase tracking-wide text-muted">
+                  {{ cardLabel('move', attack.label) }}
+                </p>
+                <div class="flex items-start justify-between gap-3">
+                  <h3
+                    class="min-w-0 font-semibold"
+                    :lang="cardText.lang ?? undefined"
+                  >
+                    {{ attack.name }}
+                  </h3>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <div v-if="attack.cost.length > 0" class="flex items-center gap-0.5">
+                      <CostSymbol
+                        v-for="(energy, costIndex) in attack.cost"
+                        :key="`${energy}-${costIndex}`"
+                        :token="energy"
+                      />
+                    </div>
+                    <span v-if="attack.damage" class="font-semibold tabular-nums">
+                      {{ attack.damage }}
+                    </span>
+                  </div>
+                </div>
+                <p
+                  v-if="attack.text"
+                  class="mt-1 leading-relaxed"
+                  :lang="cardText.lang ?? undefined"
+                >
+                  <CardText :text="attack.text" />
+                </p>
+              </div>
+            </section>
+
+            <section v-if="cardText.rules.length > 0" class="space-y-3">
+              <h2 class="text-sm font-semibold uppercase tracking-wide text-muted">
+                {{ $t('pokemon.detail.rules') }}
+              </h2>
+              <div
+                v-for="(rule, index) in cardText.rules"
                 :key="`rule-${index}`"
                 class="rounded-lg bg-elevated p-4"
               >
@@ -157,18 +269,106 @@
                   {{ rule.label }}
                 </p>
                 <p
-                  class="whitespace-pre-line leading-relaxed"
-                  :lang="data.localization.locale"
+                  class="leading-relaxed"
+                  :lang="cardText.lang ?? undefined"
                 >
-                  {{ rule.text }}
+                  <CardText :text="rule.text" />
                 </p>
               </div>
             </section>
           </div>
 
-          <p v-else class="mt-4 text-sm text-muted">
-            {{ $t('pokemon.detail.noText') }}
-          </p>
+          <dl
+            v-if="cardText.weakness.length > 0 || cardText.resistance.length > 0 || cardText.retreat !== null"
+            class="mt-6 flex flex-wrap gap-x-6 gap-y-3 rounded-md bg-elevated px-4 py-3 text-base"
+          >
+            <div v-if="cardText.weakness.length > 0">
+              <dt class="text-muted">
+                {{ $t('pokemon.detail.weakness') }}
+              </dt>
+              <dd class="mt-1 flex min-h-6 flex-wrap items-center gap-2 font-semibold">
+                <span
+                  v-for="(modifier, index) in cardText.weakness"
+                  :key="`weakness-${index}`"
+                  class="inline-flex items-center gap-1"
+                >
+                  <EnergySymbol :energy="modifier.type" variant="orb" />
+                  <span>{{ modifier.value }}</span>
+                </span>
+              </dd>
+            </div>
+            <div v-if="cardText.resistance.length > 0">
+              <dt class="text-muted">
+                {{ $t('pokemon.detail.resistance') }}
+              </dt>
+              <dd class="mt-1 flex min-h-6 flex-wrap items-center gap-2 font-semibold">
+                <span
+                  v-for="(modifier, index) in cardText.resistance"
+                  :key="`resistance-${index}`"
+                  class="inline-flex items-center gap-1"
+                >
+                  <EnergySymbol :energy="modifier.type" variant="orb" />
+                  <span>{{ modifier.value }}</span>
+                </span>
+              </dd>
+            </div>
+            <div v-if="cardText.retreat !== null">
+              <dt class="text-muted">
+                {{ $t('pokemon.detail.retreat') }}
+              </dt>
+              <dd
+                v-if="cardText.retreat > 0"
+                class="mt-1 flex min-h-6 items-center gap-0.5"
+                :title="String(cardText.retreat)"
+              >
+                <EnergySymbol
+                  v-for="step in cardText.retreat"
+                  :key="step"
+                  energy="Colorless"
+                  variant="orb"
+                />
+              </dd>
+              <dd v-else class="mt-1 min-h-6 font-semibold tabular-nums">
+                0
+              </dd>
+            </div>
+          </dl>
+
+          <section v-if="pokedexEntries.length > 0" class="mt-6 space-y-3">
+            <h2 class="text-sm font-semibold uppercase tracking-wide text-muted">
+              {{ $t('pokemon.detail.pokedex') }}
+            </h2>
+            <div class="space-y-2">
+              <div
+                v-for="entry in pokedexEntries"
+                :key="entry.dex"
+                class="rounded-lg bg-elevated px-4 py-3 text-sm"
+              >
+                <p class="font-semibold">
+                  <span class="font-mono text-muted">#{{ entry.dex }}</span>
+                  <span class="ml-2" :lang="cardText.lang ?? undefined">{{ entry.name }}</span>
+                  <span v-if="entry.formNames.length > 0" class="ml-2 font-normal text-muted">
+                    {{ entry.formNames.join(', ') }}
+                  </span>
+                </p>
+                <p class="mt-1 text-muted">
+                  {{ entry.category }}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <section v-if="cardText.flavor" class="mt-6 space-y-3">
+            <h2 class="text-sm font-semibold uppercase tracking-wide text-muted">
+              {{ $t('pokemon.detail.description') }}
+            </h2>
+            <p
+              class="rounded-lg border-l-2 border-gray-300 bg-elevated p-4 italic leading-relaxed text-muted dark:border-gray-600"
+              :lang="data.print.lang"
+            >
+              <CardText :text="cardText.flavor" />
+            </p>
+          </section>
         </UCard>
       </div>
 
@@ -274,6 +474,13 @@
 import { locale as localeSchema, type Locale } from '#model/pokemon/schema/basic';
 import type { CardLink, PrintVersionSummary } from '@tcg-cards/model/pokemon/detail';
 import { comparePrintNumber, selectPrintForLocale } from '@tcg-cards/shared/pokemon/print-selection';
+import {
+  buildCardTextView,
+  buildPokedexEntries,
+  hasPrintedText,
+  type CardTextMode,
+} from '~/utils/card-text';
+import { cardLabelKey, type CardLabelCategory } from '~/utils/card-label';
 
 /** One set group of print versions shown in the right column. */
 interface VersionGroup {
@@ -346,24 +553,24 @@ const displayName = computed(() => (
 
 useTitle(() => data.value?.localization?.name ?? (route.params.id as string));
 
-const abilities = computed(() => {
-  const localization = data.value?.localization;
-  if (!localization) return [];
-  return localization.abilities.map((entry, index) => ({
-    label: data.value?.card.abilities[index]?.label ?? null,
-    name:  entry.name,
-    text:  entry.text,
-  })).filter(entry => entry.name.length > 0 || (entry.text?.length ?? 0) > 0);
+const textMode = ref<CardTextMode>('standard');
+const printedTextAvailable = computed(() => data.value != null && hasPrintedText(data.value));
+const activeTextMode = computed<CardTextMode>(() =>
+  textMode.value === 'printed' && printedTextAvailable.value ? 'printed' : 'standard');
+const cardText = computed(() =>
+  data.value ? buildCardTextView(data.value, activeTextMode.value) : null);
+
+watch(printedTextAvailable, available => {
+  if (!available && textMode.value === 'printed') {
+    textMode.value = 'standard';
+  }
 });
 
-const attacks = computed(() => {
-  const localization = data.value?.localization;
-  if (!localization) return [];
-  return localization.attacks.map((entry, index) => ({
-    name:   entry.name,
-    text:   entry.text,
-    damage: data.value?.card.attacks[index]?.damage ?? null,
-  })).filter(entry => entry.name.length > 0 || (entry.text?.length ?? 0) > 0);
+const pokedexEntries = computed(() => {
+  if (!data.value || !cardText.value) return [];
+  const preferredLocales = [cardText.value.lang, query.value.locale, 'en']
+    .filter((locale): locale is string => locale != null);
+  return buildPokedexEntries(data.value.species, data.value.print.species, preferredLocales);
 });
 
 const setName = computed(() => {
@@ -375,6 +582,12 @@ const setName = computed(() => {
     ?? set.name;
 });
 
+/** Translates known classification and move labels, keeping unknown source values. */
+function cardLabel(category: CardLabelCategory, value: string): string {
+  const key = cardLabelKey(category, value);
+  return key != null && te(key) ? t(key) : value;
+}
+
 /** Resolves a display name for one card language. */
 function localeLabel(code: string): string {
   const localeKey = `locale.${code}`;
@@ -382,12 +595,6 @@ function localeLabel(code: string): string {
   const langKey = `lang.${code}`;
   return te(langKey) ? t(langKey) : code;
 }
-
-const fallbackLanguageLabel = computed(() => {
-  const actual = data.value?.localization?.locale;
-  if (!actual || actual === query.value.locale) return null;
-  return localeLabel(actual);
-});
 
 const printLanguageLabel = computed(() => {
   const lang = data.value?.print.lang;

@@ -38,3 +38,57 @@
 header .i-i\:pokemon-logo {
   filter: brightness(0) invert(1);
 }
+
+/* ── Sigilora Pokémon symbols ────────────────────────────────────────────── */
+
+@font-face {
+  font-family: 'Sigilora Pokemon';
+  src: url('/Sigilora-Pokemon-1.0.0-v0.woff2') format('woff2');
+  font-weight: normal;
+  font-style: normal;
+}
+
+@supports font-tech(color-COLRv1) {
+  @font-face {
+    font-family: 'Sigilora Pokemon';
+    src: url('/Sigilora-Pokemon-1.0.0.woff2') format('woff2');
+    font-weight: normal;
+    font-style: normal;
+  }
+}
+
+.pokemon-symbol {
+  font-family: 'Sigilora Pokemon', serif;
+  display: inline-block;
+  line-height: 1;
+  font-style: normal;
+  letter-spacing: initial;
+  font-variant-ligatures: initial;
+  font-feature-settings: 'liga';
+}
+
+/* Cost, type, weakness, resistance and retreat symbols use the glossy orb style. */
+.pokemon-symbol--orb {
+  font-feature-settings: 'liga', 'ss01';
+}
+
+/* Symbols embedded in card text use the bare shape in the text color. */
+.pokemon-symbol--default {
+  font-feature-settings: 'liga';
+}
+
+/* Nudges the glyph's optical center onto the surrounding CJK text center. */
+.pokemon-symbol--inline {
+  vertical-align: 0.05em;
+}
+
+/* Centers the plus glyph's visual body on the neighboring energy icons. */
+.pokemon-cost-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2em;
+  font-weight: 700;
+  line-height: 1;
+  transform: translateY(-0.085em);
+}
