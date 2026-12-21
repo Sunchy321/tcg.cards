@@ -1,4 +1,10 @@
+import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
+import {
+  downloadTargetResult as downloadTargetResultSchema,
+  workspace as cardImageWorkspaceSchema,
+  workspaceQuery as cardImageWorkspaceQuerySchema,
+} from '@tcg-cards/model/pokemon/card-image';
 import { cardCorpusImportHistoryTask as cardCorpusImportHistoryTaskSchema } from '@tcg-cards/model/pokemon/cardcorpus-import';
 import {
   pokemonContentCorrection as pokemonContentCorrectionSchema,
@@ -14,6 +20,8 @@ import {
 } from '@tcg-cards/model/pokemon/projection';
 
 import { resolvePath } from '../lib/game-paths';
+import { CardImageSourceError } from '../lib/pokemon/card-image/source';
+import { downloadCardImageForTarget, readCardImageWorkspace } from '../lib/pokemon/card-image/workspace';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
 import {
   createContentCorrection,
@@ -143,11 +151,34 @@ const listIdentityHistoryProcedure = os
     return listIdentityHistory(getLocalDb(), input.limit);
   });
 
+/** Reads the desktop card-image workspace for the selected print filter. */
+const getCardImageWorkspace = os
+  .input(cardImageWorkspaceQuerySchema.optional())
+  .output(cardImageWorkspaceSchema)
+  .handler(async ({ input }) => readCardImageWorkspace(getLocalDb(), input ?? {}));
+
+/** Downloads one target's current source image and binds it when no manual override exists. */
+const downloadCardImageTarget = os
+  .input(z.strictObject({ targetId: z.uuid() }))
+  .output(downloadTargetResultSchema)
+  .handler(async ({ input }) => {
+    try {
+      return await downloadCardImageForTarget({ db: getLocalDb(), targetId: input.targetId });
+    } catch (error) {
+      if (error instanceof CardImageSourceError) {
+        throw new ORPCError('BAD_REQUEST', { message: error.message });
+      }
+      throw new ORPCError('INTERNAL_SERVER_ERROR', { message: '下载卡图失败，请稍后重试。' });
+    }
+  });
+
 /** Desktop procedures for the Pokémon CardCorpus data source and projection. */
 export const pokemonRouter = {
   getDataState,
   listImportHistory,
   listProjectionHistory,
+  getCardImageWorkspace,
+  downloadCardImageTarget,
   listIdentityDecisions:       listIdentityDecisionsProcedure,
   createIdentityDecision:      createIdentityDecisionProcedure,
   updateIdentityDecision:      updateIdentityDecisionProcedure,

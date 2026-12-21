@@ -21,7 +21,7 @@ export const pathGroups = {
   },
   hearthstone: { label: '炉石传说', data: { hsdata: '炉石数据仓库' }, image: { card: '卡牌图片' } },
   yugioh:      { label: '游戏王', data: {}, image: {} },
-  pokemon:     { label: '宝可梦', data: {}, image: {} },
+  pokemon:     { label: '宝可梦', data: {}, image: { card: '卡牌图片' } },
 } as const;
 
 export const pathKeys = [

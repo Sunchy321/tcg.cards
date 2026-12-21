@@ -173,6 +173,11 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
   } else if (game === 'pokemon') {
     items.push(
       {
+        label: '卡图',
+        icon:  'i-lucide-image',
+        to:    `/${game}/card-image`,
+      },
+      {
         label:    '数据源',
         icon:     'i-lucide-database',
         children: [

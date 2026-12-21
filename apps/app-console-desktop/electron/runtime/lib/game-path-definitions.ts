@@ -26,3 +26,8 @@ registerGamePaths('hearthstone', {
     { name: 'card', label: '卡图' },
   ],
 });
+
+registerGamePaths('pokemon', {
+  data:  [],
+  image: [{ name: 'card', label: '卡牌图片' }],
+});
