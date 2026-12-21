@@ -4,6 +4,25 @@ export default {
     advanced: 'Advanced search',
     sets:     'Expansions',
     news:     'News',
+
+    detail: {
+      notFoundTitle:   'Card not found',
+      notFoundMessage: 'This card could not be found.',
+      noText:          'No card text available.',
+      set:             'Set',
+      number:          'Number',
+      rarity:          'Rarity',
+      printLanguage:   'Print language',
+      cardJson:        'Card JSON',
+      printJson:       'Print JSON',
+      links:           {
+        'title':         'External links',
+        'pokemontcg-io': 'PokémonTCG.io',
+        'tcgdex':        'TCGdex',
+        'tcgplayer':     'TCGplayer',
+        'cardmarket':    'Cardmarket',
+      },
+    },
   },
 
   lang: {

@@ -18,7 +18,16 @@
 </template>
 
 <script setup lang="ts">
-definePageMeta({ layout: 'entry' });
+const { setActions } = useActions();
+const actionMeta = getPokemonActionMeta();
+const actions = usePokemonActions();
+
+definePageMeta({
+  layout:  'entry',
+  actions: [actionMeta.random],
+});
+
+setActions([actions.random]);
 
 const { t } = useI18n();
 useTitle(() => t('pokemon.$self'));

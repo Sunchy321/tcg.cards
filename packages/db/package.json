@@ -27,6 +27,8 @@
     "./schema/remote/magic/*": "./src/schema/remote/magic/*.ts",
     "./schema/remote/yugioh": "./src/schema/remote/yugioh/index.ts",
     "./schema/remote/yugioh/*": "./src/schema/remote/yugioh/*.ts",
+    "./schema/remote/pokemon": "./src/schema/remote/pokemon/index.ts",
+    "./schema/remote/pokemon/*": "./src/schema/remote/pokemon/*.ts",
     "./schema/shared/hearthstone": "./src/schema/shared/hearthstone/index.ts",
     "./schema/shared/hearthstone/*": "./src/schema/shared/hearthstone/*.ts",
     "./schema/shared/magic": "./src/schema/shared/magic/index.ts",

@@ -4,6 +4,25 @@ export default {
     advanced: '高级搜索',
     sets:     '扩充包',
     news:     '公告',
+
+    detail: {
+      notFoundTitle:   '找不到卡牌',
+      notFoundMessage: '无法找到这张卡牌。',
+      noText:          '暂无卡文',
+      set:             '系列',
+      number:          '编号',
+      rarity:          '稀有度',
+      printLanguage:   '印刷语言',
+      cardJson:        '卡牌 JSON',
+      printJson:       '印刷 JSON',
+      links:           {
+        'title':         '外部链接',
+        'pokemontcg-io': 'PokémonTCG.io',
+        'tcgdex':        'TCGdex',
+        'tcgplayer':     'TCGplayer',
+        'cardmarket':    'Cardmarket',
+      },
+    },
   },
 
   lang: {
