@@ -31,8 +31,11 @@ import type { Set as PokemonSetModel } from '@tcg-cards/model/pokemon/schema/set
 import type { SpeciesForm as PokemonSpeciesFormModel } from '@tcg-cards/model/pokemon/schema/species';
 import { cardImageUrl } from '@tcg-cards/shared/pokemon/card-image';
 import { cardLookupLinks } from '@tcg-cards/shared/pokemon/external-link';
+import { comparePrintNumber, selectPrint } from '@tcg-cards/shared/pokemon/print-selection';
 
 type Database = ReturnType<typeof createDb>;
+
+export { selectPrint };
 
 /** Error raised when an exact detail query cannot find its requested records. */
 export class PokemonDetailNotFoundError extends Error {
@@ -176,71 +179,20 @@ function localeSortIndex(locale: string): number {
   return index === -1 ? mainLocale.options.length : index;
 }
 
-/** Orders print numbers by their leading natural number and then raw text. */
-function compareNaturalNumber(left: string, right: string): number {
-  const leftMatch = left.match(/^(\d+)(.*)$/);
-  const rightMatch = right.match(/^(\d+)(.*)$/);
-  if (leftMatch && rightMatch) {
-    const numeric = Number(leftMatch[1]) - Number(rightMatch[1]);
-    if (numeric !== 0) return numeric;
-    return leftMatch[2]!.localeCompare(rightMatch[2]!);
+/** Orders versions by set release date descending, then set ID, natural number and language. */
+function compareVersionSummary(
+  left: PrintVersionSummary,
+  right: PrintVersionSummary,
+): number {
+  if (left.setReleaseDate !== right.setReleaseDate) {
+    if (left.setReleaseDate == null) return 1;
+    if (right.setReleaseDate == null) return -1;
+    return right.setReleaseDate < left.setReleaseDate ? -1 : 1;
   }
-  return left.localeCompare(right);
-}
-
-/** Orders prints for default selection: newer first, then ordinary edition before stamped. */
-function compareDefaultPrint(left: PrintRow, right: PrintRow): number {
-  if (left.releaseDate !== right.releaseDate) {
-    if (left.releaseDate == null) return 1;
-    if (right.releaseDate == null) return -1;
-    return right.releaseDate.localeCompare(left.releaseDate);
-  }
-  const leftStamped = left.stamp != null && left.stamp.length > 0;
-  const rightStamped = right.stamp != null && right.stamp.length > 0;
-  if (leftStamped !== rightStamped) return leftStamped ? 1 : -1;
-  const leftCommon = left.rarity?.toLowerCase() === 'common';
-  const rightCommon = right.rarity?.toLowerCase() === 'common';
-  if (leftCommon !== rightCommon) return leftCommon ? -1 : 1;
-  const number = compareNaturalNumber(left.number, right.number);
+  if (left.set !== right.set) return left.set < right.set ? -1 : 1;
+  const number = comparePrintNumber(left.number, right.number);
   if (number !== 0) return number;
-  const set = left.set.localeCompare(right.set);
-  if (set !== 0) return set;
   return localeSortIndex(left.lang) - localeSortIndex(right.lang);
-}
-
-/** Picks one print from an already ordered pool using set/number filters. */
-function findPrint(
-  prints: readonly PrintRow[],
-  locale: string,
-  set: string | undefined,
-  number: string | undefined,
-): PrintRow | undefined {
-  let pool = prints;
-  if (set != null) {
-    const setMatches = pool.filter(print => print.set === set);
-    if (setMatches.length === 0) return undefined;
-    pool = setMatches;
-  }
-  if (number != null) {
-    const numberMatches = pool.filter(print => print.number === number);
-    if (numberMatches.length === 0) return undefined;
-    pool = numberMatches;
-  }
-  return pool.find(print => print.lang === locale) ?? pool[0];
-}
-
-/** Selects the active print for an aggregate query using the basic page order. */
-export function selectPrint(
-  prints: readonly PrintRow[],
-  input: Pick<CardFuzzyInput, 'locale' | 'set' | 'number'>,
-): PrintRow | undefined {
-  if (prints.length === 0) return undefined;
-  const sorted = [...prints].sort(compareDefaultPrint);
-  const preferred = sorted.filter(print => print.lang === input.locale);
-  return findPrint(preferred, input.locale, input.set, input.number)
-    ?? findPrint(sorted, input.locale, input.set, input.number)
-    ?? preferred[0]
-    ?? sorted[0];
 }
 
 /** Resolves self-hosted resource keys for one print's default and finish images. */
@@ -423,7 +375,7 @@ async function readVersionSummaries(
       illustrationId: print.illustrationId,
       finishes:       print.finishes,
     };
-  });
+  }).sort(compareVersionSummary);
 }
 
 /** Summarizes which languages provide standard text and prints for one card. */

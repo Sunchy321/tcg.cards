@@ -14,6 +14,8 @@ export default {
       number:          'Number',
       rarity:          'Rarity',
       printLanguage:   'Print language',
+      release:         'Release:',
+      showAllSets:     'Show all ({n} sets)',
       cardJson:        'Card JSON',
       printJson:       'Print JSON',
       links:           {

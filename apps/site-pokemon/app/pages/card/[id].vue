@@ -172,33 +172,97 @@
         </UCard>
       </div>
 
-      <!-- Right column: Set, number, rarity and print language -->
+      <!-- Right column: Compact print header, languages and versions -->
       <div class="lg:col-span-3">
         <div class="sticky top-24">
-          <UCard>
-            <dl class="space-y-3 text-sm">
-              <div>
-                <dt class="text-muted">{{ $t('pokemon.detail.set') }}</dt>
-                <dd class="mt-0.5 font-semibold">
-                  {{ setName }}
-                  <span v-if="data.set.code && data.set.code !== setName" class="font-mono text-xs text-muted">
-                    ({{ data.set.code }})
-                  </span>
-                </dd>
+          <UCard
+            class="overflow-hidden"
+            :ui="{
+              body:   'p-3 sm:p-4 sm:py-3',
+              header: 'bg-slate-800 px-3 py-1.5 text-slate-50 sm:px-4 sm:py-1.5',
+            }"
+          >
+            <template #header>
+              <div class="flex items-center gap-2.5">
+                <div class="min-w-0 wrap-break-word">
+                  <h2 class="text-sm font-semibold leading-snug">
+                    {{ setName }}
+                    <span v-if="data.set.code && data.set.code !== setName" class="text-xs font-medium text-slate-300">
+                      ({{ data.set.code }})
+                    </span>
+                  </h2>
+                  <p class="mt-0.5 text-xs text-slate-300">
+                    #{{ data.print.number }} · {{ data.print.rarity ?? '—' }} · {{ printLanguageLabel }}
+                  </p>
+                  <p v-if="data.print.releaseDate" class="mt-0.5 text-xs text-slate-300">
+                    {{ $t('pokemon.detail.release') }}
+                    <time :datetime="data.print.releaseDate">{{ data.print.releaseDate }}</time>
+                  </p>
+                </div>
               </div>
-              <div>
-                <dt class="text-muted">{{ $t('pokemon.detail.number') }}</dt>
-                <dd class="mt-0.5 font-mono font-semibold">{{ data.print.number }}</dd>
+            </template>
+
+            <div class="space-y-4">
+              <div class="flex flex-wrap gap-1 border-b pb-4">
+                <button
+                  v-for="locale in availableLocales"
+                  :key="locale"
+                  type="button"
+                  class="cursor-pointer rounded bg-gray-100 px-1 font-mono text-xs text-gray-600 transition-opacity dark:bg-gray-800 dark:text-gray-400"
+                  :class="languageClass(locale)"
+                  :title="localeLabel(locale)"
+                  :aria-label="localeLabel(locale)"
+                  @click="switchLocale(locale)"
+                >
+                  {{ locale }}
+                </button>
               </div>
-              <div>
-                <dt class="text-muted">{{ $t('pokemon.detail.rarity') }}</dt>
-                <dd class="mt-0.5 font-semibold">{{ data.print.rarity ?? '—' }}</dd>
+
+              <div class="divide-y">
+                <div v-for="group in visibleVersionGroups" :key="group.set" class="py-2 first:pt-0">
+                  <div
+                    class="mb-1 flex cursor-pointer items-center gap-2 hover:opacity-70"
+                    @click="selectSetVersion(group)"
+                  >
+                    <div
+                      class="min-w-0 flex-1 truncate"
+                      :class="group.set === data.print.set ? 'text-primary' : 'text-gray-500 dark:text-gray-400'"
+                    >
+                      <span class="text-sm font-semibold">{{ group.setName }}</span>
+                      <span
+                        v-if="group.setCode && group.setCode !== group.setName"
+                        class="ml-1 font-mono text-xs opacity-50"
+                      >
+                        {{ group.setCode }}
+                      </span>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap gap-x-2 gap-y-0.5">
+                    <button
+                      v-for="version in group.versions"
+                      :key="`${version.set}:${version.number}`"
+                      type="button"
+                      class="cursor-pointer font-mono text-xs hover:opacity-70"
+                      :class="[
+                        isCurrentVersion(version)
+                          ? 'font-semibold text-primary'
+                          : 'text-gray-500 dark:text-gray-400',
+                        version.lang !== data.print.lang ? 'opacity-40' : '',
+                      ]"
+                      @click="selectVersion(version)"
+                    >
+                      #{{ version.number }}
+                    </button>
+                  </div>
+                </div>
               </div>
-              <div>
-                <dt class="text-muted">{{ $t('pokemon.detail.printLanguage') }}</dt>
-                <dd class="mt-0.5 font-semibold">{{ printLanguageLabel }}</dd>
+
+              <div v-if="!showAllSets && groupedVersions.length > setsLimit">
+                <UButton size="sm" variant="ghost" @click="showAllSets = true">
+                  {{ $t('pokemon.detail.showAllSets', { n: groupedVersions.length }) }}
+                </UButton>
               </div>
-            </dl>
+            </div>
           </UCard>
         </div>
       </div>
@@ -207,8 +271,18 @@
 </template>
 
 <script setup lang="ts">
-import { locale as localeSchema } from '#model/pokemon/schema/basic';
-import type { CardLink } from '@tcg-cards/model/pokemon/detail';
+import { locale as localeSchema, type Locale } from '#model/pokemon/schema/basic';
+import type { CardLink, PrintVersionSummary } from '@tcg-cards/model/pokemon/detail';
+import { comparePrintNumber, selectPrintForLocale } from '@tcg-cards/shared/pokemon/print-selection';
+
+/** One set group of print versions shown in the right column. */
+interface VersionGroup {
+  set:            string;
+  setName:        string;
+  setCode:        string | null;
+  setReleaseDate: string | null;
+  versions:       PrintVersionSummary[];
+}
 
 const { setActions } = useActions();
 const actionMeta = getPokemonActionMeta();
@@ -223,6 +297,7 @@ setActions([actions.random]);
 
 const { $orpc } = useNuxtApp();
 const route = useRoute('card-id');
+const router = useRouter();
 const gameLocale = useGameLocale();
 const { t, te } = useI18n();
 
@@ -245,6 +320,11 @@ const query = computed(() => {
   if (number != null) input.number = number;
   return input;
 });
+
+const queryLocale = computed(() => query.value.locale);
+
+const setsLimit = 10;
+const showAllSets = ref(false);
 
 const asyncDataKey = () => [
   'pokemon-card-fuzzy',
@@ -295,19 +375,131 @@ const setName = computed(() => {
     ?? set.name;
 });
 
+/** Resolves a display name for one card language. */
+function localeLabel(code: string): string {
+  const localeKey = `locale.${code}`;
+  if (te(localeKey)) return t(localeKey);
+  const langKey = `lang.${code}`;
+  return te(langKey) ? t(langKey) : code;
+}
+
 const fallbackLanguageLabel = computed(() => {
   const actual = data.value?.localization?.locale;
   if (!actual || actual === query.value.locale) return null;
-  const key = `locale.${actual}`;
-  return te(key) ? t(key) : actual;
+  return localeLabel(actual);
 });
 
 const printLanguageLabel = computed(() => {
   const lang = data.value?.print.lang;
   if (!lang) return '—';
-  const key = `locale.${lang}`;
-  return te(key) ? t(key) : lang;
+  return localeLabel(lang);
 });
+
+const availableLocales = computed<Locale[]>(() =>
+  data.value?.locales.map(item => item.locale) ?? [],
+);
+
+const currentSetLocaleSet = computed(() => new Set(
+  (data.value?.versions ?? [])
+    .filter(version => version.set === data.value?.print.set)
+    .map(version => version.lang),
+));
+
+/** Styles one compact language chip by active, current-set and other-set availability. */
+function languageClass(locale: Locale): string {
+  if (queryLocale.value === locale) return 'opacity-100 hover:opacity-70';
+  if (currentSetLocaleSet.value.has(locale)) return 'opacity-50 hover:opacity-80';
+  return 'opacity-20 hover:opacity-40';
+}
+
+/** Orders set groups by release date descending with missing dates last. */
+function compareSetRelease(left: string | null, right: string | null): number {
+  if (left === right) return 0;
+  if (left == null) return 1;
+  if (right == null) return -1;
+  return left < right ? 1 : -1;
+}
+
+const groupedVersions = computed<VersionGroup[]>(() => {
+  const groups = new Map<string, VersionGroup>();
+  for (const version of data.value?.versions ?? []) {
+    let group = groups.get(version.set);
+    if (!group) {
+      group = {
+        set:            version.set,
+        setName:        version.setName ?? version.set,
+        setCode:        version.setCode,
+        setReleaseDate: version.setReleaseDate,
+        versions:       [],
+      };
+      groups.set(version.set, group);
+    }
+    if (!group.versions.some(item => item.number === version.number)) {
+      group.versions.push(version);
+    }
+  }
+  return [...groups.values()]
+    .sort((left, right) =>
+      compareSetRelease(left.setReleaseDate, right.setReleaseDate)
+      || left.set.localeCompare(right.set),
+    )
+    .map(group => ({
+      ...group,
+      versions: [...group.versions].sort((left, right) => comparePrintNumber(left.number, right.number)),
+    }));
+});
+
+const visibleVersionGroups = computed(() =>
+  showAllSets.value ? groupedVersions.value : groupedVersions.value.slice(0, setsLimit),
+);
+
+/** Whether a version row identifies the print currently shown. */
+function isCurrentVersion(version: PrintVersionSummary): boolean {
+  return data.value?.print.set === version.set && data.value?.print.number === version.number;
+}
+
+/** Navigates to the preferred version in one set group. */
+async function selectSetVersion(group: VersionGroup) {
+  const candidate = group.versions.find(version => version.lang === queryLocale.value)
+    ?? group.versions[0];
+  if (!candidate) return;
+  await selectVersion(candidate);
+}
+
+/** Navigates to one explicit print while keeping the preferred text language. */
+async function selectVersion(version: PrintVersionSummary) {
+  if (isCurrentVersion(version)) return;
+  await router.replace({
+    query: {
+      ...route.query,
+      set:    version.set,
+      number: version.number,
+    },
+  });
+}
+
+/** Switches the requested language and selects its matched print on the same card. */
+async function switchLocale(targetLocale: Locale) {
+  const current = data.value;
+  if (!current) return;
+  const matched = selectPrintForLocale(current.print, current.versions, targetLocale);
+  if (!matched) return;
+  if (
+    targetLocale === queryLocale.value
+    && matched.set === current.print.set
+    && matched.number === current.print.number
+  ) {
+    return;
+  }
+  await router.replace({
+    query: {
+      ...route.query,
+      locale: targetLocale,
+      set:    matched.set,
+      number: matched.number,
+    },
+  });
+}
 
 const linkLabel = (link: CardLink) => {
   const key = `pokemon.detail.links.${link.platform}`;

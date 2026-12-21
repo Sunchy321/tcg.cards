@@ -14,6 +14,8 @@ export default {
       number:          '编号',
       rarity:          '稀有度',
       printLanguage:   '印刷语言',
+      release:         '发行日期：',
+      showAllSets:     '显示全部 {n} 个系列',
       cardJson:        '卡牌 JSON',
       printJson:       '印刷 JSON',
       links:           {

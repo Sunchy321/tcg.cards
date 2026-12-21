@@ -462,4 +462,221 @@ describe('Pokémon detail queries', () => {
     await expect(handleCardDetailQuery(database!, 'not-an-object'))
       .rejects.toBeInstanceOf(PokemonHttpError);
   });
+
+  test.skipIf(!database)('orders same-date prints and version summaries with language fallback', async () => {
+    const db = database!;
+    await db.insert(PokemonSet).values([
+      {
+        setId:       'french/a-set',
+        code:        'FA',
+        type:        'core',
+        name:        'French A',
+        printedSize: 100,
+        releaseDate: '2025-01-01',
+        langs:       ['fr'],
+        boosters:    null,
+      },
+      {
+        setId:       'french/b-set',
+        code:        'FB',
+        type:        'core',
+        name:        'French B',
+        printedSize: 100,
+        releaseDate: '2025-01-01',
+        langs:       ['fr'],
+        boosters:    null,
+      },
+    ]);
+    await db.insert(SetLocalization).values([
+      { setId: 'french/a-set', lang: 'fr', name: 'Ensemble A' },
+      { setId: 'french/b-set', lang: 'fr', name: 'Ensemble B' },
+    ]);
+
+    const basePrint = {
+      cardId,
+      lang:           'fr' as const,
+      releaseDate:    '2025-01-01',
+      rarity:         'Common (C)',
+      regulationMark: null,
+      stamp:          null,
+      edition:        null,
+      editionMark:    null,
+      material:       null,
+      errorState:     null,
+      serialCode:     null,
+      printRun:       null,
+      eReaderStrip:   null,
+      artists:        ['Test Artist'],
+      illustrationId: 'illus-fr',
+      species:        [],
+      printedText:    null,
+      counterparts:   [],
+      finishes:       [],
+      image:          null,
+      finishImages:   {},
+    };
+    await db.insert(Print).values([
+      { ...basePrint, set: 'french/a-set', number: '002/100' },
+      { ...basePrint, set: 'french/a-set', number: '002/100†' },
+      { ...basePrint, set: 'french/a-set', number: '010/100' },
+      { ...basePrint, set: 'french/a-set', number: '001/100', stamp: 'special' },
+      { ...basePrint, set: 'french/a-set', number: '003/100', rarity: 'Uncommon (U)' },
+      { ...basePrint, set: 'french/b-set', number: '002/100' },
+    ]);
+
+    const result = await readPokemonCardFuzzy(db, { cardId, locale: 'fr' });
+    expect(result.print.set).toBe('french/a-set');
+    expect(result.print.number).toBe('002/100');
+    expect(result.print.lang).toBe('fr');
+    expect(result.localization?.locale).toBe('ja');
+
+    expect(result.versions.slice(0, 4).map(version => version.set)).toEqual([
+      'french/a-set',
+      'french/a-set',
+      'french/a-set',
+      'french/a-set',
+    ]);
+    expect(result.versions.slice(0, 5).map(version => version.number)).toEqual([
+      '001/100',
+      '002/100',
+      '002/100†',
+      '003/100',
+      '010/100',
+    ]);
+    expect(result.versions.find(version => version.set === 'french/b-set')).toMatchObject({
+      setName:        'Ensemble B',
+      setCode:        'FB',
+      setReleaseDate: '2025-01-01',
+      number:         '002/100',
+      lang:           'fr',
+    });
+    expect(result.versions.at(-1)).toMatchObject({
+      set:            'japanese/test-set',
+      setReleaseDate: '2023-06-01',
+    });
+    expect(result.locales).toEqual([
+      { locale: 'en', text: true, print: true },
+      { locale: 'ja', text: true, print: true },
+      { locale: 'fr', text: false, print: true },
+    ]);
+  });
+
+  test.skipIf(!database)('falls back standard text and print language independently without image fallback', async () => {
+    const db = database!;
+    await db.insert(CardLocalization).values({
+      cardId,
+      locale:      'zht',
+      name:        '測試鼠',
+      rubyName:    null,
+      evolvesFrom: null,
+      abilities:   [],
+      attacks:     [],
+      effect:      ['繁體效果。'],
+      rules:       [],
+    });
+    await db.insert(PokemonSet).values({
+      setId:       'french/only-set',
+      code:        'FO',
+      type:        'core',
+      name:        'French Only',
+      printedSize: 100,
+      releaseDate: '2025-01-01',
+      langs:       ['fr'],
+      boosters:    null,
+    });
+    await db.insert(Print).values({
+      cardId,
+      set:            'french/only-set',
+      number:         '001/100',
+      lang:           'fr',
+      releaseDate:    '2025-02-01',
+      rarity:         'Common',
+      regulationMark: null,
+      stamp:          null,
+      edition:        null,
+      editionMark:    null,
+      material:       null,
+      errorState:     null,
+      serialCode:     null,
+      printRun:       null,
+      eReaderStrip:   null,
+      artists:        [],
+      illustrationId: null,
+      species:        [],
+      printedText:    null,
+      counterparts:   [],
+      finishes:       ['non_holo'],
+      image:          null,
+      finishImages:   {},
+    });
+
+    const printOnly = await readPokemonCardFuzzy(db, { cardId, locale: 'fr' });
+    expect(printOnly.print.lang).toBe('fr');
+    expect(printOnly.print.set).toBe('french/only-set');
+    expect(printOnly.localization?.locale).toBe('ja');
+    expect(printOnly.images).toEqual({ defaultKey: null, finishKeys: { non_holo: null } });
+    expect(printOnly.locales).toContainEqual({ locale: 'fr', text: false, print: true });
+
+    const textOnly = await readPokemonCardFuzzy(db, { cardId, locale: 'zht' });
+    expect(textOnly.localization).toMatchObject({ locale: 'zht', name: '測試鼠' });
+    expect(textOnly.print.lang).toBe('ja');
+    expect(textOnly.print.set).toBe('japanese/test-set');
+    expect(textOnly.locales).toContainEqual({ locale: 'zht', text: true, print: false });
+
+    await db.$client.unsafe('UPDATE pokemon.prints SET deleted_at = now() WHERE lang = \'ja\'');
+    const englishPrintFallback = await readPokemonCardFuzzy(db, { cardId, locale: 'zht' });
+    expect(englishPrintFallback.localization).toMatchObject({ locale: 'zht', name: '測試鼠' });
+    expect(englishPrintFallback.print.lang).toBe('en');
+  });
+
+  test.skipIf(!database)('reloads exact set, number and same-number dagger links', async () => {
+    const db = database!;
+    await db.insert(Print).values({
+      cardId,
+      set:            'japanese/test-set',
+      number:         '001/010†',
+      lang:           'ja',
+      releaseDate:    '2023-06-01',
+      rarity:         'Promo',
+      regulationMark: null,
+      stamp:          null,
+      edition:        null,
+      editionMark:    null,
+      material:       null,
+      errorState:     null,
+      serialCode:     null,
+      printRun:       null,
+      eReaderStrip:   null,
+      artists:        ['Test Artist'],
+      illustrationId: 'illus-1',
+      species:        [],
+      printedText:    null,
+      counterparts:   [],
+      finishes:       [],
+      image:          null,
+      finishImages:   {},
+    });
+
+    const plain = await readPokemonCardFuzzy(db, {
+      cardId,
+      locale: 'en',
+      set:    'japanese/test-set',
+      number: '001/010',
+    });
+    expect(plain.print.number).toBe('001/010');
+    expect(plain.print.lang).toBe('ja');
+    expect(plain.localization?.locale).toBe('en');
+
+    const dagger = await readPokemonCardFuzzy(db, {
+      cardId,
+      locale: 'en',
+      set:    'japanese/test-set',
+      number: '001/010†',
+    });
+    expect(dagger.print.number).toBe('001/010†');
+    expect(dagger.print.rarity).toBe('Promo');
+    expect(dagger.print.lang).toBe('ja');
+    expect(dagger.localization?.locale).toBe('en');
+    expect(dagger.versions.some(version => version.number === '001/010†')).toBe(true);
+  });
 });
