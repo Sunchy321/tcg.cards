@@ -8,6 +8,11 @@ import {
   downloadSettings as downloadSettingsSchema,
   downloadSettingsUpdate as downloadSettingsUpdateSchema,
   downloadTargetResult as downloadTargetResultSchema,
+  manualHistoryItem as manualHistoryItemSchema,
+  manualHistoryQuery as manualHistoryQuerySchema,
+  manualHistoryRestoreInput as manualHistoryRestoreInputSchema,
+  manualImageResult as manualImageResultSchema,
+  manualImageUploadInput as manualImageUploadInputSchema,
   workspace as cardImageWorkspaceSchema,
   workspaceQuery as cardImageWorkspaceQuerySchema,
 } from '@tcg-cards/model/pokemon/card-image';
@@ -33,6 +38,15 @@ import {
   readCardImageDownloadSettings,
   updateCardImageDownloadSettings,
 } from '../lib/pokemon/card-image/download';
+import {
+  CardImageManualError,
+  listManualHistory,
+  restoreHistoryImage,
+  restoreSourceImage,
+  uploadManualImage,
+} from '../lib/pokemon/card-image/manual';
+import { createManualCardImageRepository } from '../lib/pokemon/card-image/manual-repository';
+import { prepareCardImageRoot, resolvePokemonCardImageRoot, requirePokemonCardImageRoot } from '../lib/pokemon/card-image/paths';
 import { CardImageSourceError } from '../lib/pokemon/card-image/source';
 import { downloadCardImageForTarget, readCardImageWorkspace } from '../lib/pokemon/card-image/workspace';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
@@ -185,6 +199,93 @@ const downloadCardImageTarget = os
     }
   });
 
+/** Maps a manual card-image failure onto one stable desktop RPC error. */
+function toCardImageManualError(error: unknown): unknown {
+  if (error instanceof ORPCError) {
+    return error;
+  }
+  if (error instanceof CardImageManualError || error instanceof CardImageSourceError) {
+    return new ORPCError('BAD_REQUEST', { message: error.message });
+  }
+  return new ORPCError('INTERNAL_SERVER_ERROR', { message: '操作卡图失败，请稍后重试。' });
+}
+
+/** Resolves the image root required before writing or checking manual image files. */
+async function requireManualCardImageRoot(): Promise<string> {
+  let imageRoot: string;
+  try {
+    imageRoot = requirePokemonCardImageRoot();
+  } catch {
+    throw new CardImageManualError('ROOT_UNCONFIGURED', '请先在设置中配置图片根目录。');
+  }
+  await prepareCardImageRoot(imageRoot);
+  return imageRoot;
+}
+
+/** Uploads one original image file as a manual image for the selected target. */
+const uploadCardImageManual = os
+  .input(manualImageUploadInputSchema)
+  .output(manualImageResultSchema)
+  .handler(async ({ input }) => {
+    try {
+      const imageRoot = await requireManualCardImageRoot();
+      const bytes = new Uint8Array(Buffer.from(input.bytesBase64, 'base64'));
+      return await uploadManualImage({
+        repository: createManualCardImageRepository(getLocalDb()),
+        imageRoot,
+      }, input.targetId, bytes);
+    } catch (error) {
+      throw toCardImageManualError(error);
+    }
+  });
+
+/** Removes a manual override from one target and displays its ready source image again. */
+const restoreCardImageSource = os
+  .input(z.strictObject({ targetId: z.uuid() }))
+  .output(manualImageResultSchema)
+  .handler(async ({ input }) => {
+    try {
+      const imageRoot = await requireManualCardImageRoot();
+      return await restoreSourceImage({
+        repository: createManualCardImageRepository(getLocalDb()),
+        imageRoot,
+      }, input.targetId);
+    } catch (error) {
+      throw toCardImageManualError(error);
+    }
+  });
+
+/** Lists manual image history for one target, including cleared-file availability. */
+const listCardImageManualHistoryProcedure = os
+  .input(manualHistoryQuerySchema)
+  .output(z.array(manualHistoryItemSchema))
+  .handler(async ({ input }) => {
+    try {
+      return await listManualHistory({
+        repository: createManualCardImageRepository(getLocalDb()),
+        imageRoot:  resolvePokemonCardImageRoot(),
+      }, input.targetId);
+    } catch (error) {
+      throw toCardImageManualError(error);
+    }
+  });
+
+/** Restores one still-available historical manual image back onto its target. */
+const restoreCardImageHistory = os
+  .input(manualHistoryRestoreInputSchema)
+  .output(manualImageResultSchema)
+  .handler(async ({ input }) => {
+    try {
+      const imageRoot = await requireManualCardImageRoot();
+      return await restoreHistoryImage({
+        repository: createManualCardImageRepository(getLocalDb()),
+        imageRoot,
+      }, input.targetId, input.historyId);
+    } catch (error) {
+      throw toCardImageManualError(error);
+    }
+  });
+
 /** Reads filter choices and configured download prerequisites for batch card downloads. */
 const getCardImageDownloadOptions = os
   .output(downloadOptionsSchema)
@@ -219,6 +320,10 @@ export const pokemonRouter = {
   listProjectionHistory,
   getCardImageWorkspace,
   downloadCardImageTarget,
+  uploadCardImageManual,
+  restoreCardImageSource,
+  listCardImageManualHistory:      listCardImageManualHistoryProcedure,
+  restoreCardImageHistory,
   getCardImageDownloadOptions,
   getCardImageDownloadSettings,
   updateCardImageDownloadSettings: updateCardImageDownloadSettingsProcedure,

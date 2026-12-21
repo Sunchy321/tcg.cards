@@ -111,6 +111,37 @@ export const manualHistoryEntry = z.strictObject({
   createdAt:               z.string(),
 });
 
+/** One history entry with whether its stored image file is still available for restore. */
+export const manualHistoryItem = z.strictObject({
+  ...manualHistoryEntry.shape,
+  assetAvailable: z.boolean(),
+});
+
+/** Result of one manual upload, replacement, source restore or history restore. */
+export const manualImageResult = z.strictObject({
+  targetId:        z.uuid(),
+  action:          manualAction,
+  assetKey:        z.string().nullable(),
+  sourcePictureId: z.string().nullable(),
+});
+
+/** Request to upload one original image file as a manual image for one target. */
+export const manualImageUploadInput = z.strictObject({
+  targetId:    z.uuid(),
+  bytesBase64: z.string().min(1),
+});
+
+/** Request selecting one target whose manual history should be listed. */
+export const manualHistoryQuery = z.strictObject({
+  targetId: z.uuid(),
+});
+
+/** Request to restore one still-available historical manual image. */
+export const manualHistoryRestoreInput = z.strictObject({
+  targetId:  z.uuid(),
+  historyId: z.uuid(),
+});
+
 /** One candidate target shown when a source image has ambiguous Print ownership. */
 export const reviewCandidate = z.strictObject({
   targetId:    z.uuid().nullable(),
@@ -328,6 +359,11 @@ export type SourceVariant = z.infer<typeof sourceVariant>;
 export type Target = z.infer<typeof target>;
 export type Association = z.infer<typeof association>;
 export type ManualHistoryEntry = z.infer<typeof manualHistoryEntry>;
+export type ManualHistoryItem = z.infer<typeof manualHistoryItem>;
+export type ManualImageResult = z.infer<typeof manualImageResult>;
+export type ManualImageUploadInput = z.infer<typeof manualImageUploadInput>;
+export type ManualHistoryQuery = z.infer<typeof manualHistoryQuery>;
+export type ManualHistoryRestoreInput = z.infer<typeof manualHistoryRestoreInput>;
 export type ReviewCandidate = z.infer<typeof reviewCandidate>;
 export type Review = z.infer<typeof review>;
 export type DownloadSettings = z.infer<typeof downloadSettings>;

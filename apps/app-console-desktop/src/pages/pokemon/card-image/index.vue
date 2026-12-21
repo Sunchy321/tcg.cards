@@ -171,7 +171,7 @@
                 </button>
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-xs text-muted">{{ targetStatus(target) }}</span>
-                  <div class="flex items-center gap-1">
+                  <div class="flex flex-wrap items-center justify-end gap-1">
                     <UButton
                       v-if="target.previewDataUrl"
                       size="xs"
@@ -189,6 +189,35 @@
                       :loading="downloadingTargetId === target.targetId"
                       :disabled="!canDownload || (downloadingTargetId != null && downloadingTargetId !== target.targetId)"
                       @click="download(target)"
+                    />
+                    <UButton
+                      size="xs"
+                      :label="target.hasManual ? '替换卡图' : '人工补图'"
+                      icon="i-lucide-upload"
+                      color="neutral"
+                      variant="ghost"
+                      :loading="busyTargetId === target.targetId && manualAction === 'upload'"
+                      :disabled="!canEditManual || busyTargetId != null"
+                      @click="pickManualImage(target)"
+                    />
+                    <UButton
+                      v-if="target.hasManual"
+                      size="xs"
+                      label="恢复来源图"
+                      icon="i-lucide-undo-2"
+                      color="neutral"
+                      variant="ghost"
+                      :loading="busyTargetId === target.targetId && manualAction === 'restore_source'"
+                      :disabled="!canEditManual || busyTargetId != null"
+                      @click="restoreSource(target)"
+                    />
+                    <UButton
+                      size="xs"
+                      label="历史"
+                      icon="i-lucide-history"
+                      color="neutral"
+                      variant="ghost"
+                      @click="openHistory(print, target)"
                     />
                   </div>
                 </div>
@@ -237,7 +266,7 @@
                   </div>
                   <p class="mt-0.5 text-xs text-muted">{{ targetStatus(target) }}</p>
                 </div>
-                <div class="flex items-center gap-1">
+                <div class="flex flex-wrap items-center justify-end gap-1">
                   <UButton
                     v-if="target.previewDataUrl"
                     size="xs"
@@ -256,6 +285,35 @@
                     :disabled="!canDownload || (downloadingTargetId != null && downloadingTargetId !== target.targetId)"
                     @click="download(target)"
                   />
+                  <UButton
+                    size="xs"
+                    :label="target.hasManual ? '替换卡图' : '人工补图'"
+                    icon="i-lucide-upload"
+                    color="neutral"
+                    variant="ghost"
+                    :loading="busyTargetId === target.targetId && manualAction === 'upload'"
+                    :disabled="!canEditManual || busyTargetId != null"
+                    @click="pickManualImage(target)"
+                  />
+                  <UButton
+                    v-if="target.hasManual"
+                    size="xs"
+                    label="恢复来源图"
+                    icon="i-lucide-undo-2"
+                    color="neutral"
+                    variant="ghost"
+                    :loading="busyTargetId === target.targetId && manualAction === 'restore_source'"
+                    :disabled="!canEditManual || busyTargetId != null"
+                    @click="restoreSource(target)"
+                  />
+                  <UButton
+                    size="xs"
+                    label="历史"
+                    icon="i-lucide-history"
+                    color="neutral"
+                    variant="ghost"
+                    @click="openHistory(print, target)"
+                  />
                 </div>
               </div>
             </div>
@@ -263,6 +321,53 @@
         </div>
       </template>
     </template>
+
+    <input
+      ref="uploadInput"
+      type="file"
+      class="hidden"
+      accept=".png,.jpg,.jpeg,.webp,.avif,image/png,image/jpeg,image/webp,image/avif"
+      @change="onManualFilePicked"
+    >
+
+    <UModal
+      v-model:open="historyOpen"
+      :title="historyTitle"
+      :ui="{ content: 'max-w-2xl' }"
+    >
+      <template #body>
+        <div v-if="historyLoading" class="flex justify-center py-8">
+          <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin text-muted" />
+        </div>
+        <UAlert v-else-if="historyError" color="error" variant="soft" :description="historyError" />
+        <p v-else-if="historyEntries.length === 0" class="py-8 text-center text-sm text-muted">
+          暂无人工操作记录。
+        </p>
+        <div v-else class="max-h-[65vh] space-y-2 overflow-y-auto">
+          <div
+            v-for="entry in historyEntries"
+            :key="entry.id"
+            class="rounded-lg border border-default p-3"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <UBadge :label="historyActionLabel(entry.action)" color="neutral" variant="soft" size="xs" />
+              <span class="text-xs text-muted">{{ formatHistoryTime(entry.createdAt) }}</span>
+              <UButton
+                v-if="entry.assetKey"
+                class="ml-auto"
+                size="xs"
+                label="恢复这张图"
+                icon="i-lucide-rotate-ccw"
+                :loading="restoringHistoryId === entry.id"
+                :disabled="!entry.assetAvailable || busyTargetId != null"
+                @click="restoreHistory(entry)"
+              />
+            </div>
+            <p class="mt-1 text-xs text-muted">{{ historyDescription(entry) }}</p>
+          </div>
+        </div>
+      </template>
+    </UModal>
 
     <UModal
       v-model:open="previewOpen"
@@ -286,6 +391,9 @@
 <script setup lang="ts">
 import { useToast } from '@nuxt/ui/composables';
 import type {
+  ManualAction,
+  ManualHistoryItem,
+  ManualImageResult,
   Workspace,
   WorkspacePrint,
   WorkspaceTarget,
@@ -306,6 +414,17 @@ const downloadingTargetId = ref<string | null>(null);
 const viewMode = ref<BrowseView>('grid');
 const previewOpen = ref(false);
 const previewImage = ref<{ title: string, src: string } | null>(null);
+const uploadInput = ref<HTMLInputElement | null>(null);
+const pendingUploadTarget = ref<WorkspaceTarget | null>(null);
+const busyTargetId = ref<string | null>(null);
+const manualAction = ref<'upload' | 'restore_source' | null>(null);
+const historyOpen = ref(false);
+const historyTitle = ref('人工操作历史');
+const historyTarget = ref<WorkspaceTarget | null>(null);
+const historyLoading = ref(false);
+const historyError = ref('');
+const historyEntries = ref<ManualHistoryItem[]>([]);
+const restoringHistoryId = ref<string | null>(null);
 const allFilterValue = 'all';
 const form = reactive({
   lang:        allFilterValue,
@@ -333,6 +452,8 @@ const canDownload = computed(() => Boolean(
   workspace.value?.imageRootConfigured
   && workspace.value?.sourceTemplateAvailable,
 ));
+
+const canEditManual = computed(() => Boolean(workspace.value?.imageRootConfigured));
 
 const loadedHasSlotFilter = ref(false);
 
@@ -406,6 +527,179 @@ function openPreview(print: WorkspacePrint, target: WorkspaceTarget): void {
     src:   target.previewDataUrl,
   };
   previewOpen.value = true;
+}
+
+/** Maps a recorded manual operation to its maintainer-facing label. */
+function historyActionLabel(action: ManualAction): string {
+  switch (action) {
+  case 'upload': return '人工补图';
+  case 'replace': return '替换人工图';
+  case 'restore_source': return '恢复来源图';
+  case 'restore_history': return '恢复历史图片';
+  }
+}
+
+/** Explains whether one history entry's image file can still be restored. */
+function historyDescription(entry: ManualHistoryItem): string {
+  if (!entry.assetKey) {
+    return '已切换为来源图片。';
+  }
+  return entry.assetAvailable
+    ? '这张人工图片仍在本地，可随时恢复。'
+    : '图片文件已清理，无法恢复。';
+}
+
+/** Formats one stored ISO timestamp for the history dialog. */
+function formatHistoryTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+/** Reads one picked file as base64 content for the desktop runtime. */
+function readFileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      resolve(String(reader.result ?? '').split(',').pop() ?? '');
+    };
+    reader.onerror = () => {
+      reject(new Error('无法读取所选图片文件。'));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Extracts a maintainer-readable message from one manual-operation failure. */
+function manualErrorMessage(cause: unknown, fallback: string): string {
+  const message = cause instanceof Error ? cause.message : '';
+  return message && /[\u3400-\u9fff]/.test(message) ? message : fallback;
+}
+
+/** Opens the native file picker for one target's manual image upload. */
+function pickManualImage(target: WorkspaceTarget): void {
+  pendingUploadTarget.value = target;
+  uploadInput.value?.click();
+}
+
+/** Uploads the picked file as the target's manual image and refreshes the page. */
+async function onManualFilePicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement;
+  const picked = input.files?.[0];
+  input.value = '';
+  const target = pendingUploadTarget.value;
+  pendingUploadTarget.value = null;
+  if (!picked || !target) {
+    return;
+  }
+  busyTargetId.value = target.targetId;
+  manualAction.value = 'upload';
+  try {
+    const bytesBase64 = await readFileBase64(picked);
+    const result = await orpc.pokemon.uploadCardImageManual({
+      targetId: target.targetId,
+      bytesBase64,
+    }) as ManualImageResult;
+    toast.add({
+      title: result.action === 'replace' ? '已替换人工卡图' : '已补充人工卡图',
+      color: 'success',
+    });
+    await refreshAfterManualChange();
+  } catch (cause) {
+    toast.add({
+      title:       '操作失败',
+      description: manualErrorMessage(cause, '请检查图片格式（PNG、JPEG、WebP、AVIF）和图片设置后重试。'),
+      color:       'error',
+    });
+  } finally {
+    busyTargetId.value = null;
+    manualAction.value = null;
+  }
+}
+
+/** Restores the target's ready source image in place of its manual override. */
+async function restoreSource(target: WorkspaceTarget): Promise<void> {
+  if (busyTargetId.value != null) {
+    return;
+  }
+  busyTargetId.value = target.targetId;
+  manualAction.value = 'restore_source';
+  try {
+    await orpc.pokemon.restoreCardImageSource({ targetId: target.targetId });
+    toast.add({ title: '已恢复来源卡图', color: 'success' });
+    await refreshAfterManualChange();
+  } catch (cause) {
+    toast.add({
+      title:       '恢复失败',
+      description: manualErrorMessage(cause, '请检查来源卡图是否已经下载。'),
+      color:       'error',
+    });
+  } finally {
+    busyTargetId.value = null;
+    manualAction.value = null;
+  }
+}
+
+/** Reloads the workspace and any open history dialog after a manual operation. */
+async function refreshAfterManualChange(): Promise<void> {
+  await load();
+  if (historyOpen.value && historyTarget.value) {
+    await loadHistory();
+  }
+}
+
+/** Opens the manual history dialog for one target and loads its records. */
+async function openHistory(print: WorkspacePrint, target: WorkspaceTarget): Promise<void> {
+  historyTarget.value = target;
+  historyTitle.value = `${print.cardName ?? print.cardId} · ${targetLabel(target)} · 操作历史`;
+  historyEntries.value = [];
+  historyError.value = '';
+  historyOpen.value = true;
+  await loadHistory();
+}
+
+/** Loads manual history entries for the target shown in the history dialog. */
+async function loadHistory(): Promise<void> {
+  if (!historyTarget.value) {
+    return;
+  }
+  historyLoading.value = true;
+  historyError.value = '';
+  try {
+    historyEntries.value = await orpc.pokemon.listCardImageManualHistory({
+      targetId: historyTarget.value.targetId,
+    }) as ManualHistoryItem[];
+  } catch {
+    historyError.value = '无法读取操作历史，请稍后重试。';
+  } finally {
+    historyLoading.value = false;
+  }
+}
+
+/** Restores one historical manual image while its local file is still present. */
+async function restoreHistory(entry: ManualHistoryItem): Promise<void> {
+  if (!historyTarget.value || busyTargetId.value != null) {
+    return;
+  }
+  busyTargetId.value = historyTarget.value.targetId;
+  restoringHistoryId.value = entry.id;
+  try {
+    await orpc.pokemon.restoreCardImageHistory({
+      targetId:  historyTarget.value.targetId,
+      historyId: entry.id,
+    });
+    toast.add({ title: '已恢复历史卡图', color: 'success' });
+    await refreshAfterManualChange();
+  } catch (cause) {
+    toast.add({
+      title:       '恢复失败',
+      description: manualErrorMessage(cause, '请稍后重试。'),
+      color:       'error',
+    });
+    await loadHistory();
+  } finally {
+    restoringHistoryId.value = null;
+    busyTargetId.value = null;
+  }
 }
 
 /** Loads prints and targets matching the current filter. */
