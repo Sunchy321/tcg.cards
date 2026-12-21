@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { locale } from './schema/basic';
+
 /** Local file formats accepted for Pokémon card images. */
 export const format = z.enum(['avif', 'png', 'jpeg', 'webp']);
 
@@ -213,6 +215,61 @@ export const downloadTargetResult = z.strictObject({
   status:   z.enum(['downloaded', 'skipped']),
 });
 
+/** Which print slot kinds a batch download scope includes. */
+export const downloadSlotScope = z.enum(['all', 'default', 'finish']);
+
+/** Per-target lifecycle states selectable in the download status filter. */
+export const downloadStatusFilter = z.enum(['missing', 'update', 'failed']);
+
+/** Filters that select the batch download scope shared by preview and execution. */
+export const downloadScope = z.strictObject({
+  langs:              z.array(locale).optional(),
+  sets:               z.array(z.string().min(1)).optional(),
+  releaseDateFrom:    z.iso.date().nullable().optional(),
+  releaseDateTo:      z.iso.date().nullable().optional(),
+  slotScope:          downloadSlotScope.optional(),
+  includeUnprojected: z.boolean().optional(),
+  statuses:           z.array(downloadStatusFilter).optional(),
+});
+
+/** Aggregate preflight facts shown before a batch download starts. */
+export const downloadPreview = z.strictObject({
+  targetCount:              z.int().nonnegative(),
+  noSourceTargetCount:      z.int().nonnegative(),
+  sourcedTargetCount:       z.int().nonnegative(),
+  notDownloadedTargetCount: z.int().nonnegative(),
+  uniqueSourceCount:        z.int().nonnegative(),
+  existingSourceCount:      z.int().nonnegative(),
+  downloadSourceCount:      z.int().nonnegative(),
+  estimatedBytes:           z.int().nonnegative(),
+});
+
+/** One selectable set in the batch download filters. */
+export const downloadSetOption = z.strictObject({
+  setId: z.string().min(1),
+  name:  z.string(),
+});
+
+/** Filter options and readiness facts for the desktop batch download page. */
+export const downloadOptions = z.strictObject({
+  imageRootConfigured:     z.boolean(),
+  sourceTemplateAvailable: z.boolean(),
+  languages:               z.array(locale),
+  sets:                    z.array(downloadSetOption),
+});
+
+/** Summary saved as the result of one batch download task run. */
+export const downloadTaskResult = z.strictObject({
+  targetCount:           z.int().nonnegative(),
+  noSourceTargetCount:   z.int().nonnegative(),
+  sourcedTargetCount:    z.int().nonnegative(),
+  uniqueSourceCount:     z.int().nonnegative(),
+  downloadedSourceCount: z.int().nonnegative(),
+  skippedSourceCount:    z.int().nonnegative(),
+  failedSourceCount:     z.int().nonnegative(),
+  targetsUpdated:        z.int().nonnegative(),
+});
+
 export type Format = z.infer<typeof format>;
 export type Source = z.infer<typeof source>;
 export type PictureStatus = z.infer<typeof pictureStatus>;
@@ -237,3 +294,10 @@ export type WorkspacePrint = z.infer<typeof workspacePrint>;
 export type Workspace = z.infer<typeof workspace>;
 export type WorkspaceQuery = z.infer<typeof workspaceQuery>;
 export type DownloadTargetResult = z.infer<typeof downloadTargetResult>;
+export type DownloadSlotScope = z.infer<typeof downloadSlotScope>;
+export type DownloadStatusFilter = z.infer<typeof downloadStatusFilter>;
+export type DownloadScope = z.infer<typeof downloadScope>;
+export type DownloadPreview = z.infer<typeof downloadPreview>;
+export type DownloadSetOption = z.infer<typeof downloadSetOption>;
+export type DownloadOptions = z.infer<typeof downloadOptions>;
+export type DownloadTaskResult = z.infer<typeof downloadTaskResult>;

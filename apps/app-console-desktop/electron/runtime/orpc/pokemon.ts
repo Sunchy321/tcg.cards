@@ -1,6 +1,9 @@
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import {
+  downloadOptions as downloadOptionsSchema,
+  downloadPreview as downloadPreviewSchema,
+  downloadScope as downloadScopeSchema,
   downloadTargetResult as downloadTargetResultSchema,
   workspace as cardImageWorkspaceSchema,
   workspaceQuery as cardImageWorkspaceQuerySchema,
@@ -20,6 +23,7 @@ import {
 } from '@tcg-cards/model/pokemon/projection';
 
 import { resolvePath } from '../lib/game-paths';
+import { previewCardImageDownload, readCardImageDownloadOptions } from '../lib/pokemon/card-image/download';
 import { CardImageSourceError } from '../lib/pokemon/card-image/source';
 import { downloadCardImageForTarget, readCardImageWorkspace } from '../lib/pokemon/card-image/workspace';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
@@ -172,6 +176,17 @@ const downloadCardImageTarget = os
     }
   });
 
+/** Reads filter choices and configured download prerequisites for batch card downloads. */
+const getCardImageDownloadOptions = os
+  .output(downloadOptionsSchema)
+  .handler(async () => readCardImageDownloadOptions(getLocalDb()));
+
+/** Computes preflight counts for one batch card-image download scope without downloading. */
+const previewCardImageDownloadProcedure = os
+  .input(downloadScopeSchema)
+  .output(downloadPreviewSchema)
+  .handler(async ({ input }) => previewCardImageDownload(getLocalDb(), input));
+
 /** Desktop procedures for the Pokémon CardCorpus data source and projection. */
 export const pokemonRouter = {
   getDataState,
@@ -179,6 +194,8 @@ export const pokemonRouter = {
   listProjectionHistory,
   getCardImageWorkspace,
   downloadCardImageTarget,
+  getCardImageDownloadOptions,
+  previewCardImageDownload:    previewCardImageDownloadProcedure,
   listIdentityDecisions:       listIdentityDecisionsProcedure,
   createIdentityDecision:      createIdentityDecisionProcedure,
   updateIdentityDecision:      updateIdentityDecisionProcedure,
