@@ -172,7 +172,7 @@ export const review = z.strictObject({
 });
 
 /** Decisions a maintainer can record from the pending confirmation page. */
-export const reviewDecision = z.enum(['keep_manual', 'use_source', 'keep_current']);
+export const reviewDecision = z.enum(['keep_manual', 'use_source', 'keep_current', 'assign_target']);
 
 /** One pending review enriched with target details and local preview images. */
 export const reviewItem = z.strictObject({
@@ -198,8 +198,9 @@ export const reviewWorkspace = z.strictObject({
 
 /** Request resolving one pending card-image review with a maintainer decision. */
 export const reviewResolutionInput = z.strictObject({
-  reviewId:   z.uuid(),
-  resolution: reviewDecision,
+  reviewId:          z.uuid(),
+  resolution:        reviewDecision,
+  candidateTargetId: z.uuid().optional(),
 });
 
 /** Persisted concurrency, retry and disk-reserve settings for downloads. */

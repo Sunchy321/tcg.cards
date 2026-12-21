@@ -3,8 +3,12 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDb } from '@tcg-cards/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import {
+  AssetImage,
+  CardImageAssociation,
+  CardImageManualHistory,
+  CardImageTarget,
   Card,
   CardContentCorrection,
   CardIdentityAllocation,
@@ -398,6 +402,16 @@ const cleanTables = sqlTruncate([
   'pokemon_data.cardcorpus_painting_members',
   'pokemon_data.cardcorpus_counterparts',
   'pokemon_data.cardcorpus_moved',
+  'pokemon_data.card_image_source_variants',
+  'pokemon_data.card_image_targets',
+  'pokemon_data.card_image_source_files',
+  'pokemon_data.asset_images',
+  'pokemon_app.card_image_associations',
+  'pokemon_app.card_image_manual_history',
+  'pokemon_app.card_image_reviews',
+  'pokemon_app.card_image_download_settings',
+  'pokemon_app.card_image_download_items',
+  'pokemon_app.card_image_cleanup_history',
 ]);
 
 /** Creates a simple truncate statement for test isolation. */
@@ -1028,6 +1042,112 @@ describe('Pokémon projection task', () => {
     const split = await runProjectionTask({ dryRun: true });
     expect(split.error?.message).toContain('拆分');
     expect(await database!.select().from(Card)).toHaveLength(1);
+  });
+
+  test.skipIf(!testDatabase)('keeps a manual card image attached to a moved source card across projection reruns', async () => {
+    const pictureId = 'a'.repeat(32);
+    const variants = [{
+      id:      'plain',
+      name:    'Plain',
+      role:    'standard',
+      picture: { front: { image: pictureId } },
+    }];
+    await seedSource({
+      cards: [sourceCard({ cardId: '007', dataOverrides: { variants } })],
+      texts: [sourceText({ cardId: '007' })],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+
+    const [target] = await database!.select().from(CardImageTarget)
+      .where(and(
+        eq(CardImageTarget.sourceCardId, '007'),
+        eq(CardImageTarget.sourceVariantId, 'plain'),
+      ));
+    expect(target).toMatchObject({
+      slotKind:        'default',
+      printCardId:     expect.any(String),
+      printNumber:     '007',
+      sourcePictureId: pictureId,
+      active:          true,
+    });
+
+    const sha256 = 'f'.repeat(64);
+    const assetKey = `${sha256.slice(0, 2)}/${sha256}.png`;
+    await database!.insert(AssetImage).values({
+      key:        assetKey,
+      format:     'png',
+      source:     'manual',
+      sha256,
+      width:      868,
+      height:     1212,
+      byteSize:   111_334,
+      verifiedAt: new Date(),
+    });
+    await database!.insert(CardImageAssociation).values({
+      targetId:       target!.id,
+      manualAssetKey: assetKey,
+    });
+    await database!.insert(CardImageManualHistory).values({
+      targetId:                target!.id,
+      action:                  'upload',
+      printCardId:             target!.printCardId,
+      printSet:                target!.printSet,
+      printNumber:             target!.printNumber,
+      printLang:               target!.printLang,
+      sourceSetId:             target!.sourceSetId,
+      sourceCardId:            target!.sourceCardId,
+      sourceVariantId:         target!.sourceVariantId,
+      previousAssetKey:        null,
+      previousManualAssetKey:  null,
+      previousSourcePictureId: null,
+      assetKey,
+      sourcePictureId:         null,
+    });
+
+    await database!.delete(CardCorpusCard).where(and(
+      eq(CardCorpusCard.setId, 'english/base-set'),
+      eq(CardCorpusCard.cardId, '007'),
+    ));
+    await database!.delete(CardCorpusText).where(and(
+      eq(CardCorpusText.setId, 'english/base-set'),
+      eq(CardCorpusText.cardId, '007'),
+    ));
+    await seedSource({
+      cards: [sourceCard({ cardId: '099', dataOverrides: { variants } })],
+      texts: [sourceText({ cardId: '099' })],
+      moved: [{
+        kind:            'card',
+        setId:           'english/base-set',
+        addressId:       '007',
+        declaration:     'moved',
+        targetKind:      'card',
+        targetSetId:     'english/base-set',
+        targetAddressId: '099',
+        targets:         [{ $kind: 'card', set: 'english/base-set', id: '099' }],
+      }],
+    });
+    const rerun = await runProjectionTask({ dryRun: false });
+    expect(rerun.error).toBeNull();
+
+    const targets = await database!.select().from(CardImageTarget);
+    expect(targets).toHaveLength(1);
+    expect(targets[0]).toMatchObject({
+      id:              target!.id,
+      sourceCardId:    '099',
+      sourceVariantId: 'plain',
+      slotKind:        'default',
+      printCardId:     target!.printCardId,
+      printNumber:     '099',
+      printLang:       'en',
+      active:          true,
+    });
+    const [association] = await database!.select().from(CardImageAssociation)
+      .where(eq(CardImageAssociation.targetId, target!.id));
+    expect(association).toMatchObject({ manualAssetKey: assetKey });
+    const history = await database!.select().from(CardImageManualHistory);
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({ targetId: target!.id, assetKey });
   });
 
   test.skipIf(!testDatabase)('assigns initial card ids to missing-text duplicate slug buckets in deterministic order', async () => {

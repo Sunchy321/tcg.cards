@@ -25,6 +25,7 @@ import {
 } from './paths';
 import { readCardImageDataUrl } from './source';
 import type {
+  AssignImageInput,
   AssociationWrite,
   ReviewUpdate,
   ReviewWrite,
@@ -77,6 +78,8 @@ const targetSelection = {
   id:                         CardImageTarget.id,
   active:                     CardImageTarget.active,
   sourcePictureId:            CardImageTarget.sourcePictureId,
+  slotKind:                   CardImageTarget.slotKind,
+  finish:                     CardImageTarget.finish,
   printCardId:                CardImageTarget.printCardId,
   printSet:                   CardImageTarget.printSet,
   printNumber:                CardImageTarget.printNumber,
@@ -93,6 +96,8 @@ function toTargetState(row: {
   id:                         string;
   active:                     boolean;
   sourcePictureId:            string | null;
+  slotKind:                   'source' | 'default' | 'finish';
+  finish:                     string | null;
   printCardId:                string | null;
   printSet:                   string | null;
   printNumber:                string | null;
@@ -107,6 +112,8 @@ function toTargetState(row: {
     id:                         row.id,
     active:                     row.active,
     sourcePictureId:            row.sourcePictureId,
+    slotKind:                   row.slotKind,
+    finish:                     row.finish,
     printCardId:                row.printCardId,
     printSet:                   row.printSet,
     printNumber:                row.printNumber,
@@ -217,6 +224,9 @@ export function createSourceChangeRepository(executor: DbExecutor): SourceChange
       if (update.candidateAssetKey !== undefined) {
         values.candidateAssetKey = update.candidateAssetKey;
       }
+      if (update.candidates !== undefined) {
+        values.candidates = update.candidates;
+      }
       if (update.status !== undefined) {
         values.status = update.status;
       }
@@ -300,6 +310,75 @@ export function createSourceChangeRepository(executor: DbExecutor): SourceChange
         sourcePictureId:         write.sourcePictureId,
         createdAt:               write.createdAt,
       });
+    },
+
+    async assignImageToTarget(input: AssignImageInput): Promise<void> {
+      if (input.manualAssetKey != null || input.sourcePictureId != null) {
+        await executor.insert(CardImageAssociation).values({
+          targetId:        input.toTargetId,
+          manualAssetKey:  input.manualAssetKey,
+          sourcePictureId: input.sourcePictureId,
+          createdAt:       input.at,
+          updatedAt:       input.at,
+        }).onConflictDoUpdate({
+          target: CardImageAssociation.targetId,
+          set:    {
+            manualAssetKey:  input.manualAssetKey,
+            sourcePictureId: input.sourcePictureId,
+            updatedAt:       input.at,
+          },
+        });
+      }
+
+      // Manual history follows the chosen target while keeping its original
+      // action snapshots so restore remains available after reassignment.
+      await executor.update(CardImageManualHistory)
+        .set({ targetId: input.toTargetId })
+        .where(eq(CardImageManualHistory.targetId, input.fromTargetId));
+      await executor.delete(CardImageAssociation)
+        .where(eq(CardImageAssociation.targetId, input.fromTargetId));
+      await executor.update(CardImageTarget)
+        .set({
+          active:          false,
+          sourcePictureId: null,
+          slotKind:        'source',
+          finish:          null,
+          printCardId:     null,
+          printSet:        null,
+          printNumber:     null,
+          printLang:       null,
+          updatedAt:       input.at,
+        })
+        .where(eq(CardImageTarget.id, input.fromTargetId));
+
+      const pendingReviews = await executor.select({
+        id:         CardImageReview.id,
+        targetId:   CardImageReview.targetId,
+        kind:       CardImageReview.kind,
+        candidates: CardImageReview.candidates,
+      }).from(CardImageReview)
+        .where(eq(CardImageReview.status, 'pending'));
+      for (const row of pendingReviews) {
+        if (row.id === input.reviewId) continue;
+        const candidates = (row.candidates ?? []) as ReviewCandidate[];
+        const onOldTarget = row.targetId === input.fromTargetId;
+        const competingCandidate = row.kind === 'association_ambiguous'
+          && candidates.some(candidate => candidate.targetId === input.toTargetId);
+        if (!onOldTarget && !competingCandidate) continue;
+        await executor.update(CardImageReview)
+          .set({ status: 'superseded', updatedAt: input.at })
+          .where(eq(CardImageReview.id, row.id));
+      }
+
+      // Pending comparison previews on the chosen target must show its new image.
+      if (input.manualAssetKey != null) {
+        await executor.update(CardImageReview)
+          .set({ currentAssetKey: input.manualAssetKey, updatedAt: input.at })
+          .where(and(
+            eq(CardImageReview.targetId, input.toTargetId),
+            eq(CardImageReview.status, 'pending'),
+          ));
+      }
     },
   };
   return repository;

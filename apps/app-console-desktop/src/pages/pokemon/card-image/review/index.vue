@@ -21,7 +21,7 @@
         />
       </div>
       <p class="mt-1 text-sm text-muted">
-        对比当前卡图与新的来源图片，处理来源更新或来源撤图后保留的图片。
+        处理来源更新、来源撤图后保留的图片，以及需要确认归属的卡图。
       </p>
     </div>
 
@@ -134,6 +134,30 @@
 
               <p class="text-xs text-muted">{{ reviewDescription(review) }}</p>
 
+              <div
+                v-if="review.kind === 'association_ambiguous'"
+                class="space-y-2 rounded-lg border border-default p-3"
+              >
+                <p class="text-sm font-medium">选择图片所属的印刷位置</p>
+                <p v-if="review.candidates.length === 0" class="text-xs text-muted">
+                  当前没有可选择的印刷位置。
+                </p>
+                <div v-else class="grid gap-2 md:grid-cols-2">
+                  <UButton
+                    v-for="(candidate, index) in review.candidates"
+                    :key="candidate.targetId ?? `${review.id}-${index}`"
+                    :label="candidateLabel(candidate)"
+                    icon="i-lucide-check"
+                    color="neutral"
+                    variant="outline"
+                    block
+                    :loading="busyReviewId === review.id && busyAction === 'assign_target'"
+                    :disabled="busyReviewId != null || candidate.targetId == null"
+                    @click="assign(review, candidate)"
+                  />
+                </div>
+              </div>
+
               <div class="flex flex-wrap items-center justify-end gap-2">
                 <template v-if="review.kind === 'source_update_conflict'">
                   <UButton
@@ -180,6 +204,7 @@
 <script setup lang="ts">
 import { useToast } from '@nuxt/ui/composables';
 import type {
+  ReviewCandidate,
   ReviewItem,
   ReviewWorkspace,
 } from '@tcg-cards/model/pokemon/card-image';
@@ -188,7 +213,7 @@ import { orpc } from '~/lib/orpc';
 definePageMeta({ layout: 'admin', title: '卡图待确认' });
 
 /** Resolution action accepted by the pending card-image page. */
-type ReviewAction = 'download' | 'keep_manual' | 'use_source' | 'keep_current';
+type ReviewAction = 'download' | 'keep_manual' | 'use_source' | 'keep_current' | 'assign_target';
 
 const toast = useToast();
 const workspace = ref<ReviewWorkspace | null>(null);
@@ -239,6 +264,28 @@ function targetMeta(review: ReviewItem): string {
   return parts.join(' · ');
 }
 
+/** Labels one candidate print position for manual ownership confirmation. */
+function candidateLabel(candidate: ReviewCandidate): string {
+  const parts: string[] = [];
+  if (candidate.printLang) {
+    parts.push(candidate.printLang.toUpperCase());
+  }
+  if (candidate.printSet) {
+    parts.push(candidate.printSet);
+  }
+  if (candidate.printNumber) {
+    parts.push(candidate.printNumber);
+  }
+  if (candidate.slotKind === 'default') {
+    parts.push('默认卡图');
+  } else if (candidate.slotKind === 'finish') {
+    parts.push(`工艺卡图：${finishLabel(candidate.finish)}`);
+  } else {
+    parts.push('来源卡图');
+  }
+  return parts.join(' · ');
+}
+
 /** Labels the situation described by one pending review in product language. */
 function reviewTitle(review: ReviewItem): string {
   if (review.kind === 'source_update_conflict') {
@@ -258,7 +305,7 @@ function reviewDescription(review: ReviewItem): string {
   if (review.kind === 'source_withdrawn') {
     return '来源已不再提供这张正面图，当前图片会继续保留。确认后可将此项标记为已处理。';
   }
-  return '这张图片的归属需要确认。';
+  return '资料更新后，这张图片可能对应多个印刷位置。请确认它属于哪一版卡牌，确认后图片会归到所选印刷。';
 }
 
 /** Extracts a maintainer-readable message from one review-operation failure. */
@@ -300,6 +347,34 @@ async function downloadCandidate(review: ReviewItem): Promise<void> {
       description: reviewErrorMessage(cause, '请检查网络和图片设置后重试。'),
       color:       'error',
     });
+  } finally {
+    busyReviewId.value = null;
+    busyAction.value = null;
+  }
+}
+
+/** Assigns one ambiguous image to its chosen print position and refreshes the list. */
+async function assign(review: ReviewItem, candidate: ReviewCandidate): Promise<void> {
+  if (busyReviewId.value != null || candidate.targetId == null) {
+    return;
+  }
+  busyReviewId.value = review.id;
+  busyAction.value = 'assign_target';
+  try {
+    await orpc.pokemon.resolveCardImageReview({
+      reviewId:          review.id,
+      resolution:        'assign_target',
+      candidateTargetId: candidate.targetId,
+    });
+    toast.add({ title: '已将图片归到所选印刷', color: 'success' });
+    await load();
+  } catch (cause) {
+    toast.add({
+      title:       '处理失败',
+      description: reviewErrorMessage(cause, '请刷新后重试。'),
+      color:       'error',
+    });
+    await load();
   } finally {
     busyReviewId.value = null;
     busyAction.value = null;

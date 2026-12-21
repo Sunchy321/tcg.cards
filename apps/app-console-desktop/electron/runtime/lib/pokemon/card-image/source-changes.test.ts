@@ -63,6 +63,8 @@ interface MemoryTarget {
   id:              string;
   active:          boolean;
   sourcePictureId: string | null;
+  slotKind:        'source' | 'default' | 'finish';
+  finish:          string | null;
   printCardId:     string | null;
   printSet:        string | null;
   printNumber:     string | null;
@@ -194,6 +196,9 @@ function createWorld() {
       if (update.candidateAssetKey !== undefined) {
         updated.candidateAssetKey = update.candidateAssetKey;
       }
+      if (update.candidates !== undefined) {
+        updated.candidates = [...update.candidates];
+      }
       if (update.status !== undefined) {
         updated.status = update.status;
       }
@@ -241,6 +246,48 @@ function createWorld() {
 
     async insertManualHistory(write: ManualHistoryWrite): Promise<void> {
       history.push({ ...write, createdAt: new Date(write.createdAt) });
+    },
+
+    async assignImageToTarget(input): Promise<void> {
+      if (input.manualAssetKey != null || input.sourcePictureId != null) {
+        associations.set(input.toTargetId, {
+          manualAssetKey:  input.manualAssetKey,
+          sourcePictureId: input.sourcePictureId,
+        });
+      }
+      associations.delete(input.fromTargetId);
+      for (const entry of history) {
+        if (entry.targetId === input.fromTargetId) {
+          entry.targetId = input.toTargetId;
+        }
+      }
+      const old = targets.get(input.fromTargetId);
+      if (old) {
+        old.active = false;
+        old.sourcePictureId = null;
+        old.slotKind = 'source';
+        old.finish = null;
+        old.printCardId = null;
+        old.printSet = null;
+        old.printNumber = null;
+        old.printLang = null;
+      }
+      for (const review of reviews) {
+        if (review.id === input.reviewId || review.status !== 'pending') continue;
+        const onOldTarget = review.targetId === input.fromTargetId;
+        const competingCandidate = review.kind === 'association_ambiguous'
+          && review.candidates.some(candidate => candidate.targetId === input.toTargetId);
+        if (!onOldTarget && !competingCandidate) continue;
+        review.status = 'superseded';
+        review.updatedAt = input.at.toISOString();
+      }
+      if (input.manualAssetKey != null) {
+        for (const review of reviews) {
+          if (review.targetId !== input.toTargetId || review.status !== 'pending') continue;
+          review.currentAssetKey = input.manualAssetKey;
+          review.updatedAt = input.at.toISOString();
+        }
+      }
     },
   };
 
@@ -294,6 +341,8 @@ function addTarget(
     id,
     active:          true,
     sourcePictureId: null,
+    slotKind:        'default',
+    finish:          null,
     printCardId:     'pikachu--abcd',
     printSet:        'english/base-set',
     printNumber:     '025/165',
@@ -767,5 +816,190 @@ describe('Pokémon card image source changes', () => {
     });
     expect(world.reviews[0]).toMatchObject({ status: 'pending', resolution: null });
     expect(world.history).toHaveLength(0);
+  });
+
+  test('assigns an ambiguous old image, moves history and supersedes competing reviews', async () => {
+    const world = createWorld();
+    const oldTarget = addTarget(world, {
+      active:       false,
+      slotKind:     'source',
+      finish:       null,
+      printCardId:  null,
+      printSet:     null,
+      printNumber:  null,
+      printLang:    null,
+      sourceCardId: '025',
+    }, {
+      manualAssetKey:  keyOf('manual'),
+      sourcePictureId: picture('a'),
+    });
+    const rivalTarget = addTarget(world, {
+      active:       false,
+      slotKind:     'source',
+      finish:       null,
+      printCardId:  null,
+      printSet:     null,
+      printNumber:  null,
+      printLang:    null,
+      sourceCardId: '026',
+    }, {
+      manualAssetKey: keyOf('rival'),
+    });
+    const chosen = addTarget(world, {
+      id:              'chosen-target',
+      slotKind:        'default',
+      finish:          null,
+      printNumber:     '026/165',
+      sourcePictureId: picture('b'),
+      sourceCardId:    '026',
+      sourceVariantId: 'non-holo',
+    });
+    const candidates = [{
+      targetId:    chosen.id,
+      printCardId: chosen.printCardId,
+      printSet:    chosen.printSet,
+      printNumber: chosen.printNumber,
+      printLang:   chosen.printLang as 'en',
+      slotKind:    'default' as const,
+      finish:      null,
+    }];
+    const mainReview = await world.repository.insertReview({
+      targetId:                 oldTarget.id,
+      kind:                     'association_ambiguous',
+      currentAssetKey:          keyOf('manual'),
+      currentSourcePictureId:   picture('a'),
+      candidateSourcePictureId: null,
+      candidateAssetKey:        null,
+      candidates,
+      at:                       now,
+    });
+    const rivalReview = await world.repository.insertReview({
+      targetId:                 rivalTarget.id,
+      kind:                     'association_ambiguous',
+      currentAssetKey:          keyOf('rival'),
+      currentSourcePictureId:   null,
+      candidateSourcePictureId: null,
+      candidateAssetKey:        null,
+      candidates,
+      at:                       now,
+    });
+    await world.repository.insertManualHistory({
+      targetId:                oldTarget.id,
+      action:                  'upload',
+      printCardId:             null,
+      printSet:                null,
+      printNumber:             null,
+      printLang:               null,
+      sourceSetId:             oldTarget.sourceSetId,
+      sourceCardId:            oldTarget.sourceCardId,
+      sourceVariantId:         oldTarget.sourceVariantId,
+      previousAssetKey:        null,
+      previousManualAssetKey:  null,
+      previousSourcePictureId: null,
+      assetKey:                keyOf('manual'),
+      sourcePictureId:         null,
+      createdAt:               now,
+    });
+    const context = stateContext(world);
+
+    const resolved = await resolveReview(context, {
+      reviewId:          mainReview.id,
+      resolution:        'assign_target',
+      candidateTargetId: chosen.id,
+    });
+
+    expect(resolved).toMatchObject({
+      status:           'resolved',
+      resolution:       'assign_target',
+      resolvedAt:       now.toISOString(),
+      resolutionDetail: {
+        candidateTargetId: chosen.id,
+        previousTargetId:  oldTarget.id,
+        manualAssetKey:    keyOf('manual'),
+        sourcePictureId:   picture('a'),
+      },
+    });
+    expect(world.associations.get(chosen.id)).toEqual({
+      manualAssetKey:  keyOf('manual'),
+      sourcePictureId: picture('a'),
+    });
+    expect(world.associations.has(oldTarget.id)).toBe(false);
+    expect(world.targets.get(oldTarget.id)).toMatchObject({
+      active:          false,
+      slotKind:        'source',
+      printCardId:     null,
+      printNumber:     null,
+      sourcePictureId: null,
+    });
+    expect(world.history).toHaveLength(1);
+    expect(world.history[0]).toMatchObject({
+      targetId: chosen.id,
+      action:   'upload',
+    });
+    expect(world.reviews.find(review => review.id === rivalReview.id)).toMatchObject({
+      status: 'superseded',
+    });
+  });
+
+  test('rejects an ambiguous assignment when the chosen print changed or no candidate is given', async () => {
+    const world = createWorld();
+    const oldTarget = addTarget(world, {
+      active:      false,
+      slotKind:    'source',
+      finish:      null,
+      printCardId: null,
+      printSet:    null,
+      printNumber: null,
+      printLang:   null,
+    }, {
+      manualAssetKey: keyOf('manual'),
+    });
+    const chosen = addTarget(world, {
+      id:          'chosen-target',
+      printNumber: '026/165',
+    });
+    const review = await world.repository.insertReview({
+      targetId:                 oldTarget.id,
+      kind:                     'association_ambiguous',
+      currentAssetKey:          keyOf('manual'),
+      currentSourcePictureId:   null,
+      candidateSourcePictureId: null,
+      candidateAssetKey:        null,
+      candidates:               [{
+        targetId:    chosen.id,
+        printCardId: chosen.printCardId,
+        printSet:    chosen.printSet,
+        printNumber: chosen.printNumber,
+        printLang:   chosen.printLang as 'en',
+        slotKind:    'default',
+        finish:      null,
+      }],
+      at: now,
+    });
+    const context = stateContext(world);
+
+    await expect(resolveReview(context, {
+      reviewId:   review.id,
+      resolution: 'assign_target',
+    })).rejects.toMatchObject({ code: 'CANDIDATE_REQUIRED' });
+    await expect(resolveReview(context, {
+      reviewId:          review.id,
+      resolution:        'assign_target',
+      candidateTargetId: randomUUID(),
+    })).rejects.toMatchObject({ code: 'INVALID_CANDIDATE' });
+
+    // A later projection moved the chosen Print slot, so the queued review is stale.
+    world.targets.get(chosen.id)!.printNumber = '027/165';
+    await expect(resolveReview(context, {
+      reviewId:          review.id,
+      resolution:        'assign_target',
+      candidateTargetId: chosen.id,
+    })).rejects.toMatchObject({ code: 'REVIEW_STALE' });
+    expect(world.associations.get(oldTarget.id)).toEqual({
+      manualAssetKey:  keyOf('manual'),
+      sourcePictureId: null,
+    });
+    expect(world.associations.has(chosen.id)).toBe(false);
+    expect(world.reviews[0]).toMatchObject({ status: 'pending', resolution: null });
   });
 });

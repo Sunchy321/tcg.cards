@@ -33,6 +33,8 @@ export interface SourceTargetState {
   id:                         string;
   active:                     boolean;
   sourcePictureId:            string | null;
+  slotKind:                   'source' | 'default' | 'finish';
+  finish:                     string | null;
   printCardId:                string | null;
   printSet:                   string | null;
   printNumber:                string | null;
@@ -61,11 +63,22 @@ export interface ReviewUpdate {
   currentAssetKey?:        string | null;
   currentSourcePictureId?: string | null;
   candidateAssetKey?:      string | null;
+  candidates?:             ReviewCandidate[];
   status?:                 ReviewStatus;
   resolution?:             ReviewResolution | null;
   resolutionDetail?:       Record<string, unknown>;
   resolvedAt?:             Date | null;
   updatedAt:               Date;
+}
+
+/** Values written when an ambiguous old target's image moves onto a chosen target. */
+export interface AssignImageInput {
+  fromTargetId:    string;
+  toTargetId:      string;
+  manualAssetKey:  string | null;
+  sourcePictureId: string | null;
+  reviewId:        string;
+  at:              Date;
 }
 
 /** Values written when an association switches to a source image without a manual key. */
@@ -90,6 +103,7 @@ export interface SourceChangeRepository {
   setAssociationSource(targetId: string, sourcePictureId: string, at: Date): Promise<void>;
   setAssociationManualSource(input: AssociationWrite): Promise<void>;
   insertManualHistory(write: ManualHistoryWrite): Promise<void>;
+  assignImageToTarget(input: AssignImageInput): Promise<void>;
 }
 
 /** Runtime context shared by source-change operations and deterministic tests. */
@@ -454,6 +468,61 @@ export async function resolveReview(
       resolutionDetail: {
         currentAssetKey:        review.currentAssetKey,
         currentSourcePictureId: review.currentSourcePictureId,
+      },
+      resolvedAt: now,
+      updatedAt:  now,
+    });
+  }
+
+  if (review.kind === 'association_ambiguous') {
+    if (input.resolution !== 'assign_target') {
+      throw new CardImageReviewError('INVALID_RESOLUTION', '该操作不适用于这条待确认事项。');
+    }
+    const candidateTargetId = input.candidateTargetId;
+    if (!candidateTargetId) {
+      throw new CardImageReviewError('CANDIDATE_REQUIRED', '请选择这张图片所属的印刷位置。');
+    }
+    const candidate = review.candidates.find(row => row.targetId === candidateTargetId);
+    if (!candidate) {
+      throw new CardImageReviewError('INVALID_CANDIDATE', '所选印刷位置不在待确认范围内。');
+    }
+    const chosen = await context.repository.getTarget(candidateTargetId);
+    if (!chosen || !chosen.active) {
+      throw new CardImageReviewError('REVIEW_STALE', '目标印刷位置已经变化，请刷新后重试。');
+    }
+    if (chosen.printCardId !== candidate.printCardId
+      || chosen.printSet !== candidate.printSet
+      || chosen.printNumber !== candidate.printNumber
+      || chosen.printLang !== candidate.printLang
+      || chosen.slotKind !== candidate.slotKind
+      || (chosen.finish ?? null) !== (candidate.finish ?? null)) {
+      throw new CardImageReviewError('REVIEW_STALE', '目标印刷位置已经变化，请刷新后重试。');
+    }
+
+    const manualAssetKey = target.manualAssetKey ?? chosen.manualAssetKey;
+    const sourcePictureId = chosen.associationSourcePictureId ?? target.associationSourcePictureId;
+    await context.repository.assignImageToTarget({
+      fromTargetId: target.id,
+      toTargetId:   chosen.id,
+      manualAssetKey,
+      sourcePictureId,
+      reviewId:     review.id,
+      at:           now,
+    });
+    return await context.repository.updateReview(review.id, {
+      status:           'resolved',
+      resolution:       'assign_target',
+      resolutionDetail: {
+        candidateTargetId,
+        previousTargetId: target.id,
+        manualAssetKey,
+        sourcePictureId,
+        printCardId:      candidate.printCardId,
+        printSet:         candidate.printSet,
+        printNumber:      candidate.printNumber,
+        printLang:        candidate.printLang,
+        slotKind:         candidate.slotKind,
+        finish:           candidate.finish,
       },
       resolvedAt: now,
       updatedAt:  now,
