@@ -15,6 +15,7 @@
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
     "typecheck": "nuxt typecheck",
+    "test": "bun test",
     "deploy": "wrangler deploy"
   },
   "dependencies": {
