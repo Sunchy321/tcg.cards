@@ -3,7 +3,7 @@ import { groupBy } from 'lodash-es';
 
 import { Card, CardPart } from '@tcg-cards/db/schema/local/magic';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 import { maxCharacteristicManaValue } from './magic-mana-value';
 
 /** Reads the maximum characteristic mana value on the latest active version of each card. */

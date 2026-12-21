@@ -5,7 +5,7 @@ import { battlegroundsTrinketPool } from '@tcg-cards/model/legality/condition';
 import { assertClassificationPoolsExist } from '@tcg-cards/shared/legality/condition';
 import { computeCard } from '@tcg-cards/shared/legality/compute';
 import { parseConfig } from '@tcg-cards/shared/legality/config';
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 import { loadHearthstoneLegalityHistory } from './hearthstone-history-data';
 import { attachHearthstonePoolFacts, createLegalityBatchCalculator, hearthstoneFormatFacts } from './bulk';
 import {

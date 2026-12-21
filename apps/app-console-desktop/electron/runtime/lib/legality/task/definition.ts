@@ -5,7 +5,7 @@ import type { Game } from '@tcg-cards/model/legality/config';
 import { poolComparisonReport } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 import { missingDerivationRelation } from '@tcg-cards/model/hearthstone/schema/legality';
 
-import { getLocalDb } from '../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../local-db';
 import { rebuildHearthstoneSearchData } from '../../hearthstone/search-data';
 import { rebuildYugiohSearchData } from '../../yugioh/search-data';
 import {

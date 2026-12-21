@@ -1,7 +1,7 @@
 import { eq, isNull, sql } from 'drizzle-orm';
 import { MtgjsonSet } from '@tcg-cards/db/schema/local/magic';
 import { Booster } from '@tcg-cards/db/schema/shared/magic/set';
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import type { BoosterStore } from './boosters';
 
 /** Provides per-series source reads and atomic complete replacements for booster imports. */

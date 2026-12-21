@@ -3,7 +3,7 @@ import { createDocumentService } from '@tcg-cards/console-api/lib/magic/document
 import { createDocumentStore } from '@tcg-cards/console-api/lib/magic/documents/database';
 import { formalReleases } from '@tcg-cards/console-api/lib/magic/documents/adjacency';
 import { createDefinition } from '../../../task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 
 export const documentRelationsTaskType = 'magic_document_relations';
 export const documentRelationsStage = 'compute_relations';

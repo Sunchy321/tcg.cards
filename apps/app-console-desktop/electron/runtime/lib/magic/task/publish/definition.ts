@@ -11,7 +11,7 @@ import {
 } from '@tcg-cards/db/schema/local/magic';
 
 import { createDefinition, getPerRunState } from '#task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import {
   applyPlanChunk,
   assertRemotePublishGate,

@@ -3,7 +3,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
 import { Entity, EntityLocalization, EntityRelation, Tag } from '@tcg-cards/db/schema/local/hearthstone';
 
 import { setLocalDatabaseUrlOverride } from '../electron/runtime/runtime-config';
-import { closeLocalDb, getLocalDb } from '../electron/runtime/lib/hearthstone/hsdata-local-db';
+import { closeLocalDb, getLocalDb } from '../electron/runtime/lib/local-db';
 import { hasHearthstoneSearchTables, rebuildHearthstoneSearchData } from '../electron/runtime/lib/hearthstone/search-data';
 import { entityKey, localizationKey, relationKey } from '../electron/runtime/lib/hearthstone/task/project/reconcile';
 import {

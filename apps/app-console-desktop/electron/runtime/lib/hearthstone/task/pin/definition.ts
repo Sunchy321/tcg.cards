@@ -26,7 +26,7 @@ import type {
 } from '../../hsdata-publish';
 import { requireHearthstonePublishTargetByIdentity } from '../../hsdata-publish-target';
 import { publishCardDataGeneration } from '../../publish-generation';
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { createDefinition } from '#task/definition';
 import type { ProgressFn } from '#task/definition';
 

@@ -3,7 +3,7 @@ import { asc } from 'drizzle-orm';
 import { LegalityDerivationRelation } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Config } from '@tcg-cards/model/legality/config';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, type HearthstoneCardFlags, type HearthstoneEntityFact } from './bulk';
 import type { HearthstoneLegalityHistory, HistoryQueryTracking } from './hearthstone-history-data';
 import { attachHearthstoneCoreFacts, loadHearthstoneCoreFacts, readHearthstoneEntityFacts, type HearthstoneCoreFacts, type HearthstoneCoreVersions } from './hearthstone-core-versions';

@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { ExtractedCard, ExtractedCardTag } from '@tcg-cards/db/schema/local/hearthstone';
 import { Tag } from '@tcg-cards/db/schema/shared/hearthstone/tag';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 
 /** The client tag that marks every coin card art, including alternate skins. */
 const coinSkinTagSlug = 'coin-skin';

@@ -17,7 +17,7 @@ import {
 } from '@tcg-cards/db/schema/local/pokemon';
 
 import { syncCardImageCatalog } from './catalog';
-import { closeLocalDb } from '../../hearthstone/hsdata-local-db';
+import { closeLocalDb } from '../../local-db';
 import { setLocalDatabaseUrlOverride } from '../../../runtime-config';
 
 const testDatabase = process.env.PTCG_CARD_IMAGE_TEST_DATABASE_URL

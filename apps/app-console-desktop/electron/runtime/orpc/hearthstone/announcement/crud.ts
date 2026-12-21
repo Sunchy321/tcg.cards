@@ -7,7 +7,7 @@ import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { Announcement, AnnouncementItem, Format as HearthstoneFormat } from '@tcg-cards/db/schema/local/hearthstone';
 
-import { getLocalDb, type LocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb, type LocalDb } from '../../../lib/local-db';
 import { announcementFormatKeywords, replayConstructedAnnouncements } from '../../../lib/hearthstone/announcement/apply-constructed';
 import { loadCardVariants } from '../../../lib/hearthstone/announcement/card-variants';
 import { readProjectionUpdates } from '../../../lib/hearthstone/announcement/projection';

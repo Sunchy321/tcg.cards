@@ -5,7 +5,7 @@ import { desc, eq } from 'drizzle-orm';
 import { PushBatch } from '@tcg-cards/db/schema/local/hearthstone';
 import type { PushPendingTagCommitsResult } from '@tcg-cards/console-api/lib/hearthstone/tag-push';
 
-import { getLocalDb } from './hsdata-local-db';
+import { getLocalDb } from '../local-db';
 
 /** Tag push phases exposed to the frontend progress UI. */
 export type TagPushPhase

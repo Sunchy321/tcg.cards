@@ -8,7 +8,7 @@ import type {
   PokemonContentCorrectionField,
 } from '@tcg-cards/model/pokemon/content-correction';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 
 const nonEmptyText = z.string().refine(value => value.trim().length > 0);
 

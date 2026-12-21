@@ -6,7 +6,7 @@ import { and, asc, countDistinct, eq, gt, inArray, isNotNull, ne, sql } from 'dr
 import { ExtractedCard, PatchState, RawEntitySnapshot, RawEntitySnapshotTag } from '@tcg-cards/db/schema/local/hearthstone';
 
 import { createDefinition } from '#task/definition';
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { projectExtracted, projectHsdataFallback } from './project';
 import type { ProjectReport } from './types';
 

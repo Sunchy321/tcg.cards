@@ -17,7 +17,7 @@ import { eq } from 'drizzle-orm';
 import { TaskRun } from '@tcg-cards/db/schema/local/task';
 
 import { os } from './index';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import {
   getHearthstoneImageSettings,
   requireHearthstoneImageDirectory,

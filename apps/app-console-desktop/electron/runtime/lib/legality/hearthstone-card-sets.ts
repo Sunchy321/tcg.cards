@@ -2,7 +2,7 @@ import { inArray } from 'drizzle-orm';
 
 import { Entity, Patch } from '@tcg-cards/db/schema/local/hearthstone';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 
 /** Resolves the set a card belonged to on a given calendar date. */
 export type CardSetLookup = (cardId: string, date: string) => string | undefined;

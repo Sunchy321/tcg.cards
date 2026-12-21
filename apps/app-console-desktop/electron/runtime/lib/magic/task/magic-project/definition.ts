@@ -9,7 +9,7 @@ import { CardLocalizationAuthority, CardSlugResolution, ProjectionReview, Scryfa
 
 import type { Ambit } from '@tcg-cards/model/ambit';
 import { createDefinition } from '#task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { matchBatch } from '../../match';
 import { loadNameRubyLookup, type NameRubyLookup } from '../../name-ruby';
 import { assembleUnits, loadReversibleRows, type ProjectDb, type ScryfallRow } from '../../project/assemble';

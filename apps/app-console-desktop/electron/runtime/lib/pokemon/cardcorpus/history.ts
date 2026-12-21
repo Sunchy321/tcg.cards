@@ -11,7 +11,7 @@ import {
 } from '@tcg-cards/model/pokemon/cardcorpus-import';
 
 import { readLocalDatabaseUrl } from '../../../runtime-config';
-import { getLocalDb, type LocalDb } from '../../hearthstone/hsdata-local-db';
+import { getLocalDb, type LocalDb } from '../../local-db';
 import { diagnosticSampleLimit } from './diagnostics';
 
 /** Minimal persisted per-table import facts needed to construct task history. */

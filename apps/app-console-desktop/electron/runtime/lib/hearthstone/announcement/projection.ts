@@ -2,7 +2,7 @@ import { inArray } from 'drizzle-orm';
 
 import { Entity } from '@tcg-cards/db/schema/local/hearthstone';
 
-import type { LocalDb } from '../hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import type { CardVariants } from './card-variants';
 
 /** Stored fields that determine which formats and cards a change affects. */

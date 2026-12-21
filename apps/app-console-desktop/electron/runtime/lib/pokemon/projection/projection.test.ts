@@ -40,7 +40,7 @@ import type { PokemonIdentityDecisionDraft, PokemonProjectionResult } from '@tcg
 import { getTask } from '../../../../task/registry';
 import type { TaskStageContext } from '../../../../task/registry';
 import '../../../../task/pokemon.task';
-import { closeLocalDb } from '../../hearthstone/hsdata-local-db';
+import { closeLocalDb } from '../../local-db';
 import { setLocalDatabaseUrlOverride } from '../../../runtime-config';
 import { pokemonProjectionTaskType } from './constants';
 import {

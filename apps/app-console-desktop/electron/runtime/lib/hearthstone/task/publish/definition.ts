@@ -30,7 +30,7 @@ import { requireHearthstonePublishTargetByIdentity } from '../../hsdata-publish-
 import { publishCardDataGeneration } from '../../publish-generation';
 import { hashManifest } from '../../publish-manifest';
 import { loadingSegments } from '../../hsdata-publish-progress';
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { activateSearchPublication, markSearchPublicationUnavailable } from '../../../search-publication';
 import { createDefinition } from '#task/definition';
 import type { ProgressFn, BlockDone } from '#task/definition';

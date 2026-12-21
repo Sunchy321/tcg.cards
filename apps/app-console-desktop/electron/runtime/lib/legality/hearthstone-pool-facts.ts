@@ -5,7 +5,7 @@ import { Tag } from '@tcg-cards/db/schema/shared/hearthstone/tag';
 
 import { hearthstoneClientMarkerNames, hearthstoneClientMarkers } from './hearthstone-comparison';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 
 const trinketPoolTagName = 'BACON_TRINKET';
 const battlegroundsTagFields = new Map<string, keyof BattlegroundsMarkers>([

@@ -20,7 +20,7 @@ import {
   getLocalHsdataOverview,
   listLocalHsdataSourceVersions,
 } from '../lib/hearthstone/hsdata-status';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { importHearthstoneTimeline } from '../lib/hearthstone/timeline-import';
 import { cancelIncompletePublishBatch, getIncompletePublishBatch, listPublishBatches, publishReport, publishSingleCard, singleCardPublishReport, ensureRemotePublishRegistration } from '../lib/hearthstone/hsdata-publish';
 

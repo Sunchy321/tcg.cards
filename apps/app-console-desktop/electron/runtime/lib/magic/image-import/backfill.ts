@@ -8,7 +8,7 @@ import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 import { printImageKey } from '@tcg-cards/shared/magic/print-image';
 import type { ImageInfo } from '#model/magic/schema/print';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import { cardImageRoot } from './common';
 import { assetImageValues } from './ingest';
 import { pushCapped } from './result';

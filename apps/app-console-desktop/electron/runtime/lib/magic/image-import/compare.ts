@@ -6,7 +6,7 @@ import { Gatherer, ScryfallCard } from '@tcg-cards/db/schema/local/magic';
 import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 import { imageStatus } from '@tcg-cards/model/magic/schema/print';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import { assessQuality, encodeWebp } from './common';
 import { fetchImageBuffer } from './fetch';
 import { gathererRowUrls, scryfallRowUrls } from './source';

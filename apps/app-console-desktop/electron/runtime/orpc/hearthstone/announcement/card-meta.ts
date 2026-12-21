@@ -8,7 +8,7 @@ import { imagePremium, imageTemplate, imageZone } from '@tcg-cards/model/hearths
 import { buildImageVariants, isCardImageVariantAllowed } from '@tcg-cards/shared/hearthstone/card-image-variant';
 import { loadVariantMechanicIds } from '@tcg-cards/console-api/lib/hearthstone/card-image';
 
-import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../lib/local-db';
 
 const ALL_VARIANTS = buildImageVariants({
   zones:     ['hand'],

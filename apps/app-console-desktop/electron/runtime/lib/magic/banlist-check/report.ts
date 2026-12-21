@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { Announcement, AnnouncementItem } from '@tcg-cards/db/schema/local/magic';
-import { getLocalDb } from '../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../local-db';
 import { compareBanlists } from './compare';
 import { loadComparisonData } from './data';
 import { createPageReader, fetchOfficialBanlist, fetchOfficialPage } from './fetch';

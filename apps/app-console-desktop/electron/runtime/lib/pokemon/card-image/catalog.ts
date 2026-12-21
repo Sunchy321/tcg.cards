@@ -8,7 +8,7 @@ import type {
   DesiredCardImagePrintTarget,
   DesiredCardImageSourceVariant,
 } from '../projection/project';
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 
 type TransactionDb = Parameters<Parameters<LocalDb['transaction']>[0]>[0];
 type DbExecutor = LocalDb | TransactionDb;

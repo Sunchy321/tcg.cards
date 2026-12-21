@@ -6,7 +6,7 @@ import { Entity, EntityLocalization } from '@tcg-cards/db/schema/local/hearthsto
 import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { TAG_ID } from '@tcg-cards/model/hearthstone/constant/tag';
 
-import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../lib/local-db';
 
 /** Reads card type, mechanics, and localized name for many cardIds in one query. */
 export const cardMetas = os

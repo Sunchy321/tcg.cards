@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { and, count, eq, inArray, isNotNull, or } from 'drizzle-orm';
 
 import { createDefinition } from '#task/definition';
-import type { LocalDb } from '../../hsdata-local-db';
-import { getLocalDb } from '../../hsdata-local-db';
+import type { LocalDb } from '../../../local-db';
+import { getLocalDb } from '../../../local-db';
 import { getHearthstoneImageSettings, requireHearthstoneImageDirectory } from '../../image-config';
 import {
   BaseEntity,

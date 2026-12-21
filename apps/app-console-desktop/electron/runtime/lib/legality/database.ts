@@ -28,8 +28,8 @@ import { isYugiohSkillCard } from '@tcg-cards/shared/yugioh/card-type';
 import type { ComparisonException, ComparisonReport } from '@tcg-cards/model/legality/comparison';
 import { emptyComparisonReport } from '@tcg-cards/shared/legality/comparison';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
-import { getLocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
+import { getLocalDb } from '../local-db';
 import { convertLegalities } from '../magic/project/project-card';
 import { listFormats, readConfig, readStoredComparisonExceptions, readStoredPrintRules } from '../../orpc/legality';
 import {

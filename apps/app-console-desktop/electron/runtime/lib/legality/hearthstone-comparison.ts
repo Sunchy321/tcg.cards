@@ -4,7 +4,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { LegalityConfig } from '@tcg-cards/db/schema/local/hearthstone';
 import { legality } from '@tcg-cards/model/hearthstone/schema/legality';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 import type { BatchCard, FormatFacts, LegalitiesValue } from './bulk';
 import type { BattlegroundsPoolTagRow } from './hearthstone-pool-facts';
 

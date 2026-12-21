@@ -1,7 +1,7 @@
 import { os } from '@orpc/server';
 import { z } from 'zod';
 
-import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../lib/local-db';
 import { resolveCardNames as resolveCardNamesInDb } from '../../../lib/hearthstone/card-search';
 
 /** Resolves bilingual names for a batch of cardIds from the local database. */

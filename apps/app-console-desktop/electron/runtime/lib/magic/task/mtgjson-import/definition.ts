@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { runWithDb } from '@tcg-cards/db';
 
 import { createDefinition } from '#task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { finalizeMtgjsonSets, importMtgjsonSetFile } from '../../mtgjson/import';
 import type { ImportCounts } from '../../upsert';
 

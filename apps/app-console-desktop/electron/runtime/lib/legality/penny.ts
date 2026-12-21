@@ -12,7 +12,7 @@ import {
 } from '@tcg-cards/db/schema/local/magic';
 
 import { resolvePath } from '../game-paths';
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 
 /** The in-memory Penny source retained for one calculation run. */
 export type PennySnapshot = {

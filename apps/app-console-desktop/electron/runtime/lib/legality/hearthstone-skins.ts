@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 
 import { EntityRelation } from '@tcg-cards/db/schema/local/hearthstone';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 
 /**
  * Card ids that are Battlegrounds hero skins. The client links each skin to its

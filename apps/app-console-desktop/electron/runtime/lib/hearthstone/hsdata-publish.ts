@@ -34,7 +34,7 @@ import {
 import type {
   PublishGeneration,
 } from './publish-generation';
-import { getLocalDb } from './hsdata-local-db';
+import { getLocalDb } from '../local-db';
 import { getCurrentPublishJob } from './hsdata-publish-progress';
 import {
   requireHearthstonePublishTarget,

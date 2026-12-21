@@ -10,7 +10,7 @@ import {
   RawEntitySnapshotTag,
 } from '@tcg-cards/db/schema/local/hearthstone';
 
-import { getLocalDb } from './hsdata-local-db';
+import { getLocalDb } from '../local-db';
 
 /** One local source version row returned to the desktop frontend. */
 export interface HsdataSourceVersionStatus {

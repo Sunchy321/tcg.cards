@@ -3,7 +3,7 @@ import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { CardCorpusImport } from '@tcg-cards/db/schema/local/pokemon';
 
 import { readLocalDatabaseUrl } from '../../../runtime-config';
-import { getLocalDb } from '../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../local-db';
 import { readManifest } from './manifest';
 import { resolveCardCorpusRepository, resolveHeadCommit } from './repository';
 

@@ -1,6 +1,6 @@
 import type { InferSelectModel } from 'drizzle-orm';
 import { Format, Set as Series, SetLocalization, Booster } from '@tcg-cards/db/schema/shared/magic';
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 
 /** Only exportable static tables participate; human choices and import caches stay local. */
 export const referenceTables = {

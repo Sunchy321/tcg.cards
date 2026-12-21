@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { runWithDb } from '@tcg-cards/db';
 
 import { createDefinition } from '#task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { countJsonlLines } from '../../jsonl';
 import { importScryfallCards, importScryfallRulings } from '../../scryfall/import';
 import type { ImportCounts } from '../../upsert';

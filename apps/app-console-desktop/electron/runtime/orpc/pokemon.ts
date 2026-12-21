@@ -33,7 +33,7 @@ import {
   listPendingDriftEvents,
 } from '../lib/pokemon/projection/confirmation';
 import { listPokemonProjectionHistory } from '../lib/pokemon/projection/run';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { readLocalDatabaseUrl } from '../runtime-config';
 import { inspectCardCorpus, readLatestImportAt } from '../lib/pokemon/cardcorpus/state';
 import { os } from './index';

@@ -14,7 +14,7 @@ import type {
   PokemonProjectionIdentityHistoryEntry,
 } from '@tcg-cards/model/pokemon/projection';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import {
   snapshotFromBaseline,
   snapshotFromIdentity,

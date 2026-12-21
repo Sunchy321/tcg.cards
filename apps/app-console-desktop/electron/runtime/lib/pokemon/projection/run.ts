@@ -30,7 +30,7 @@ import {
   SpeciesForm as PokemonSpeciesForm,
   SpeciesLocalization as PokemonSpeciesLocalization,
 } from '@tcg-cards/db/schema/local/pokemon';
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import { canonicalJson } from '../cardcorpus/canonical';
 import { syncCardImageCatalog } from '../card-image/catalog';
 import type {

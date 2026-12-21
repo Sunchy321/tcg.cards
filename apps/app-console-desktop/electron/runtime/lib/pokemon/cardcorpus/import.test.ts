@@ -29,7 +29,7 @@ import {
   CardCorpusText,
 } from '@tcg-cards/db/schema/local/pokemon';
 
-import { closeLocalDb } from '../../hearthstone/hsdata-local-db';
+import { closeLocalDb } from '../../local-db';
 import { setLocalDatabaseUrlOverride, setPathOverride } from '../../../runtime-config';
 import { getTask, TaskBoundarySignal } from '../../../../task/registry';
 import type { TaskStageContext } from '../../../../task/registry';

@@ -4,7 +4,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { inArray } from 'drizzle-orm';
 
-import { getLocalDb } from '../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../lib/local-db';
 import { PatchState } from '@tcg-cards/db/schema/local/hearthstone';
 import { resolvePath } from '../../lib/game-paths';
 

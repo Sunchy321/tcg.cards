@@ -16,7 +16,7 @@ import { eq } from 'drizzle-orm';
 import { buildCardImageMissingPlan, buildCardImageRequirementExportFile, buildCardImageRequestsForPlanKeys, recordCardImageExport, type CardImageMissingPlanKey } from '@tcg-cards/console-api/lib/hearthstone/card-image';
 import { importCardImageFilesToLocalBucket } from '@tcg-cards/console-api/lib/hearthstone/card-image-local-import';
 import { buildDebugRenderRequests, buildCardIdRenderRequests } from '../../image-debug';
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { requireHearthstoneImageDirectory, requireHearthstoneImageRendererBaseUrl } from '../../image-config';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';

@@ -7,7 +7,7 @@ import { glowEntry } from '@tcg-cards/model/hearthstone/schema/announcement';
 import { locale, type Locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import type { RenderModel } from '@tcg-cards/model/hearthstone/schema/entity';
 
-import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../lib/local-db';
 import { computeGlowDiff } from '../../../lib/hearthstone/announcement/glow-calc';
 
 /** Resolves the render model of one card at a specific build number. */

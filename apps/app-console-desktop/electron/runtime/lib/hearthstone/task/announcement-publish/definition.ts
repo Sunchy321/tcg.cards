@@ -13,7 +13,7 @@ import {
 import { createDefinition } from '#task/definition';
 import { loadCardVariants } from '../../announcement/card-variants';
 import { readProjectionUpdates } from '../../announcement/projection';
-import { getLocalDb, type LocalDb } from '../../hsdata-local-db';
+import { getLocalDb, type LocalDb } from '../../../local-db';
 import { requireHearthstonePublishTargetByIdentity } from '../../hsdata-publish-target';
 import { chunkValues } from '../../hsdata-publish';
 

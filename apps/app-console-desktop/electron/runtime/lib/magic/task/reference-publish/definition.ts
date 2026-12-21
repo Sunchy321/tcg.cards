@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { createDb } from '@tcg-cards/db';
 
 import { createDefinition } from '../../../task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { requireMagicPublishTarget } from '../../magic-publish-target';
 import { publishReferences, referenceStore } from '../../set-import/publish';
 

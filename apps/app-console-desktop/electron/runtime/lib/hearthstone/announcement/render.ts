@@ -3,7 +3,7 @@ import type { RenderModel } from '@tcg-cards/model/hearthstone/schema/entity';
 import { CardImageAsset } from '@tcg-cards/db/schema/shared/hearthstone/card-image';
 import { Entity, EntityLocalization, Set as HearthstoneSet } from '@tcg-cards/db/schema/local/hearthstone';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { getLocalDb } from '../hsdata-local-db';
+import { getLocalDb } from '../../local-db';
 import { requireHearthstoneImageDirectory, requireHearthstoneImageRendererBaseUrl } from '../image-config';
 import { importCardImageFilesToLocalBucket } from '@tcg-cards/console-api/lib/hearthstone/card-image-local-import';
 import { buildRequest, type ImageCandidateRow } from '@tcg-cards/console-api/lib/hearthstone/card-image';

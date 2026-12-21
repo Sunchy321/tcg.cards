@@ -9,7 +9,7 @@ import { resolve } from 'node:path';
 import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { EntityLocalization, ExtractedCard, PatchState, RawEntitySnapshot, RawEntitySnapshotTag } from '@tcg-cards/db/schema/local/hearthstone';
 import { setLocalDatabaseUrlOverride } from '../electron/runtime/runtime-config';
-import { closeLocalDb, getLocalDb } from '../electron/runtime/lib/hearthstone/hsdata-local-db';
+import { closeLocalDb, getLocalDb } from '../electron/runtime/lib/local-db';
 import { hasHearthstoneSearchTables, rebuildHearthstoneSearchData } from '../electron/runtime/lib/hearthstone/search-data';
 import { deriveEntityAmbits } from '../electron/runtime/lib/hearthstone/task/project/derive-ambits';
 import { projectExtracted, projectHsdataFallback } from '../electron/runtime/lib/hearthstone/task/project/project';

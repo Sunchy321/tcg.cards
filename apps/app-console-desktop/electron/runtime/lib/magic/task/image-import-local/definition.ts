@@ -6,7 +6,7 @@ import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 import { locale } from '@tcg-cards/model/magic/schema/basic';
 
 import { createDefinition } from '#task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { createImportBatchState, emptyImageImportOutput, runImportBlock, type ImportBatchState } from '../../image-import/batch';
 import { uploadImageSources } from '../../image-import/common';
 import { applySkipRules, ingestUploadItem, type UploadItem as MatchedUploadItem } from '../../image-import/ingest';

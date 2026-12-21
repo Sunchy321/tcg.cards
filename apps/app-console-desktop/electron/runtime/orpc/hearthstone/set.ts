@@ -14,7 +14,7 @@ import {
 } from '@tcg-cards/db/schema/local/hearthstone';
 import { setGetInput, setListInput, setListResult, setProfile, setUpdateInput, type SetListInput, type SetProfile } from '@tcg-cards/model/hearthstone/schema/set';
 
-import { getLocalDb } from '../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../lib/local-db';
 
 function normalizeText(value: string | null) {
   const text = value?.trim();

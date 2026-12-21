@@ -1,4 +1,4 @@
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import type { TaskDefinition } from '../../../../../task/registry';
 import { ProjectionDriftBlockedError, runPokemonProjection } from '../../projection/run';
 

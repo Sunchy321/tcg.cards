@@ -12,7 +12,7 @@ import {
 
 import { createDefinition } from '#task/definition';
 import { chunkValues } from '../../../hearthstone/hsdata-publish';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { requireMagicPublishTarget } from '../../magic-publish-target';
 
 /** Stable task type for mirroring local magic announcements to a publish target. */

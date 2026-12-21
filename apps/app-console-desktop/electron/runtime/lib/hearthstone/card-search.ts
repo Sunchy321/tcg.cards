@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import { LatestEntity, LatestEntityLocalization } from '@tcg-cards/db/schema/shared/hearthstone';
 import type { locale as localeSchema } from '@tcg-cards/model/hearthstone/schema/basic';
 
-import type { LocalDb } from './hsdata-local-db';
+import type { LocalDb } from '../local-db';
 
 /** One card matched by a free-text search against the latest local card data. */
 export interface CardSearchResult {

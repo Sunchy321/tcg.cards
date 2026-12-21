@@ -3,7 +3,7 @@ import { inArray } from 'drizzle-orm';
 import { CardImageAsset } from '@tcg-cards/db/schema/shared/hearthstone/card-image';
 import { locale, type Locale } from '@tcg-cards/model/hearthstone/schema/basic';
 
-import { getLocalDb } from '../hsdata-local-db';
+import { getLocalDb } from '../../local-db';
 import { loadCardVariants } from './card-variants';
 import {
   buildRenderSideInputs,

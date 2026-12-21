@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { CardSlugResolution, ProjectionReview, ScryfallCard } from '@tcg-cards/db/schema/local/magic';
 import { os } from './index';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { listMtgchArchives, listMtgjsonFiles, listScryfallFiles } from '../lib/magic/data-dir';
 import { inconsistentMergedSlugs, unitViewFace, type FaceLike } from '../lib/magic/project/consistency';
 import { resolvePath } from '../lib/game-paths';

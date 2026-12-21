@@ -3,7 +3,7 @@ import { ORPCError } from '@orpc/server';
 import { createDb } from '@tcg-cards/db';
 import { createDocumentStore } from '@tcg-cards/console-api/lib/magic/documents/database';
 import { publishDocument, publishStaticDocuments } from '@tcg-cards/console-api/lib/magic/documents/publish';
-import { getLocalDb, requireLocalDatabaseUrl } from '../hearthstone/hsdata-local-db';
+import { getLocalDb, requireLocalDatabaseUrl } from '../local-db';
 import { resolveHearthstonePublishTarget as resolvePublishTarget } from '../runtime/desktop-database';
 import { requireMagicPublishTarget, verifyMagicPublishTargetFingerprint } from './magic-publish-target';
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createDefinition } from '../../../task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { fetchSeries, loadBoosterIdentities, loadSeriesCache, prepareSeries, writeSeries, type SeriesInputs } from '../../set-import/store';
 import { createPrintLookup, updateBoosters, type BoosterReport, type PrintLookup } from '../../set-import/boosters';
 import { boosterStore } from '../../set-import/booster-store';

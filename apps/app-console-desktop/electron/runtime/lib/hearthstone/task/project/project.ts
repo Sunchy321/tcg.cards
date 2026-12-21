@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import {
   ExtractedCard,
   ExtractedCardTag,

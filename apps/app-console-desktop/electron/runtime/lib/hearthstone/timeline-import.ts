@@ -4,7 +4,7 @@ import { Set, Year } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Year as HearthstoneYear } from '@tcg-cards/model/hearthstone/schema/year';
 import { hearthstoneClientLocales, readHearthstoneSetNames } from '@tcg-cards/shared/hearthstone/localization';
 
-import type { LocalDb } from './hsdata-local-db';
+import type { LocalDb } from '../local-db';
 import { readHearthstoneYear, readHsdataStrings, resolveSeriesYear, type HearthstoneYearNameSource } from './timeline-source';
 import defaultMetadata from './timeline-metadata.json';
 

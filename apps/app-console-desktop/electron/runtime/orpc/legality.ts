@@ -25,7 +25,7 @@ import { isYugiohSkillCard } from '@tcg-cards/shared/yugioh/card-type';
 import { ruleSlug } from '@tcg-cards/model/legality/slug';
 import { assertUniqueRuleSlugs, defaultRuleSlug, RuleSlugValidationError } from '@tcg-cards/shared/legality/slug';
 
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { resolveCardNames } from '../lib/hearthstone/card-search';
 import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, magicFormatFacts } from '../lib/legality/bulk';
 import type { HearthstoneCardFlags, HearthstoneEntityFact } from '../lib/legality/bulk';

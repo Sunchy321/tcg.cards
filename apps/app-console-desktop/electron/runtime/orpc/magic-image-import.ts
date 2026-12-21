@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { runWithDb } from '@tcg-cards/db';
 import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { analyzeImportZip } from '../lib/magic/image-import/analyze';
 import { clearImages, imageClearResult } from '../lib/magic/image-import/clear';
 import { compareImageSources, imageCompareResult } from '../lib/magic/image-import/compare';

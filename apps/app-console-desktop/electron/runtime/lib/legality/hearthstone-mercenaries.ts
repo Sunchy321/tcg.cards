@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { ExtractedCard } from '@tcg-cards/db/schema/local/hearthstone';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 import { resolvePath } from '../game-paths';
 
 /** One row of `LETTUCE_MERCENARY.json`. */

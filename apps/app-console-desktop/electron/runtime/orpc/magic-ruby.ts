@@ -5,7 +5,7 @@ import { NameRuby } from '@tcg-cards/db/schema/local/magic';
 import { PrintPart } from '@tcg-cards/db/schema/shared/magic/print';
 
 import { os } from './index';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { loadNameRubyLookup } from '../lib/magic/name-ruby';
 import { applyNameRuby, type NameRubyLocale } from '../lib/magic/name-ruby-write';
 import { storedFacePreview } from '../lib/magic/preview';

@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { Card, CardLocalization, CardPart, Format, Print } from '@tcg-cards/db/schema/local/magic';
 
-import { getLocalDb } from '../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../local-db';
 import { loadCharacteristicManaValues } from '../../legality/magic-mana-value-data';
 import { groupCardLists } from '../announcement/data/card-groups';
 import { groupEligibility, type GroupCardMeta } from './eligibility';

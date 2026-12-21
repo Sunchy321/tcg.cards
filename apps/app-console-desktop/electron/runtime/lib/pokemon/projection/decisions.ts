@@ -7,7 +7,7 @@ import type {
   PokemonSourceKey,
 } from '@tcg-cards/model/pokemon/projection';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 
 /** Normalized decision fields ready for database writes. */
 interface NormalizedDecisionDraft {

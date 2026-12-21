@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import canonicalize from 'canonicalize';
 
-import { getLocalDb, type LocalDb } from '../../hsdata-local-db';
+import { getLocalDb, type LocalDb } from '../../../local-db';
 import { ExtractedCard, ExtractedCardTag, PatchState } from '@tcg-cards/db/schema/local/hearthstone';
 import { createDefinition } from '#task/definition';
 import { resolvePath } from '../../../game-paths';

@@ -18,7 +18,7 @@ import {
 import { buildHearthstoneTimeline } from '@tcg-cards/shared/hearthstone/timeline';
 
 import { createDefinition } from '#task/definition';
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { requireHearthstonePublishTargetByIdentity } from '../../hsdata-publish-target';
 import { chunkValues } from '../../hsdata-publish';
 import { hearthstoneTimelineAssetTarget, publishHearthstoneTimelineAsset } from './timeline-asset';

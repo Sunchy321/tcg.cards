@@ -28,7 +28,7 @@ import {
 } from '@tcg-cards/db/schema/local/magic';
 
 import { createDefinition } from '#task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 
 /** Stable task type for permanently removing soft-deleted Magic rows. */
 export const magicPurgeTaskType = 'magic_purge';

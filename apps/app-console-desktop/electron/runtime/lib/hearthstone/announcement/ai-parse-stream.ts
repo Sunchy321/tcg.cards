@@ -13,7 +13,7 @@ import { Patch } from '@tcg-cards/db/schema/local/hearthstone';
 import { locale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { glowEntry, glowPart, group as groupEnum } from '@tcg-cards/model/hearthstone/schema/announcement';
 
-import { getLocalDb, type LocalDb } from '../hsdata-local-db';
+import { getLocalDb, type LocalDb } from '../../local-db';
 import { searchCardCandidates } from '../card-search';
 import { extractJsonObject, matchPatches, normalizeAiResult, type AiItem } from './ai';
 import { readAiConfig } from '../../../runtime-config';

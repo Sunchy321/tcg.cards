@@ -9,7 +9,7 @@ import {
 
 import type { PoolAnnouncementSources } from '@tcg-cards/model/hearthstone/schema/legality-comparison';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 import { constructedFormats, replayConstructedAnnouncements } from '../hearthstone/announcement/apply-constructed';
 import { loadCardSetLookup } from './hearthstone-card-sets';
 import { hearthstoneFormatFacts } from './bulk';

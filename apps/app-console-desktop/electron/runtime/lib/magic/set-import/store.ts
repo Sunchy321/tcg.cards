@@ -2,7 +2,7 @@ import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { MtgchZhsSet, MtgjsonSet, ScryfallSet, SetDisplayChoice } from '@tcg-cards/db/schema/local/magic';
 import { Set as Series, SetLocalization } from '@tcg-cards/db/schema/shared/magic/set';
 import { Print } from '@tcg-cards/db/schema/shared/magic/print';
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import { softDeleteMissing, upsertBatch } from '../upsert';
 import { buildSeries, parseSeriesResponse, type DisplayChoice, type SourceSeries, type Statistics, type Supplement } from './series';
 

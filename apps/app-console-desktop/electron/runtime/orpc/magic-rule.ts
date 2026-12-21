@@ -7,7 +7,7 @@ import { sourceFile, textMarker, translationMethod, reviewStatus } from '@tcg-ca
 import { createDocumentService } from '@tcg-cards/console-api/lib/magic/documents/service';
 import { createDocumentStore } from '@tcg-cards/console-api/lib/magic/documents/database';
 import { DocumentImportRun } from '@tcg-cards/db/schema/local/magic/document-imports';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 
 import { resolvePath } from '../lib/game-paths';
 import { downloadLatestRules } from '../lib/magic/rule/download';

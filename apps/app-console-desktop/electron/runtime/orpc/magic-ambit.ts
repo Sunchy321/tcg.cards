@@ -6,7 +6,7 @@ import { Card } from '@tcg-cards/db/schema/shared/magic/card';
 import { ambit as ambitEnum } from '@tcg-cards/model/ambit';
 
 import { os } from './index';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { overrideOf, seedAmbitFor, writeCardAmbit } from '../lib/magic/ambit-write';
 
 const overrideEntry = z.strictObject({

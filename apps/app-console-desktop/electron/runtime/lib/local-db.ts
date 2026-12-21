@@ -2,9 +2,9 @@ import { ORPCError } from '@orpc/server';
 
 import { createDb } from '@tcg-cards/db';
 
-import { readLocalDatabaseUrl } from '../../runtime-config';
+import { readLocalDatabaseUrl } from '../runtime-config';
 
-/** Runtime-local Drizzle database shape used by hsdata procedures. */
+/** Runtime-local Drizzle database shape shared by desktop runtime modules. */
 export type LocalDb = ReturnType<typeof createDb>;
 
 /** One cached desktop-local database client paired with its connection string. */
@@ -15,7 +15,7 @@ interface LocalDbState {
 
 let localDbState: LocalDbState | null = null;
 
-/** Resolves the configured local PostgreSQL connection string for hsdata procedures. */
+/** Resolves the configured local PostgreSQL connection string for desktop runtime modules. */
 export const requireLocalDatabaseUrl = () => {
   const connection = readLocalDatabaseUrl();
 

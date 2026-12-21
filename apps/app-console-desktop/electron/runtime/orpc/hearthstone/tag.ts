@@ -3,7 +3,7 @@ import { importGameTagMembers, previewGameTagImport } from '../../lib/hearthston
 import { readGameTagSource } from '../../lib/hearthstone/game-tag-source';
 import { tagGetInput, tagListInput, tagListResult, tagProfile, tagUpdateInput } from '@tcg-cards/model/hearthstone/schema/tag';
 
-import { getLocalDb } from '../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../lib/local-db';
 import { getIncompletePushBatch, listPushBatches } from '../../lib/hearthstone/tag-push-progress';
 import { os } from '../index';
 import { z } from 'zod';

@@ -3,7 +3,7 @@ import { asc, sql } from 'drizzle-orm';
 import { Set as Series, SetLocalization, Booster } from '@tcg-cards/db/schema/shared/magic/set';
 import { setDisplayChoice } from '@tcg-cards/model/magic/schema/set';
 import { os } from './index';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { saveDisplayChoice } from '../lib/magic/set-import/store';
 
 /** Lists local series with real translated names and existing shared display choices. */

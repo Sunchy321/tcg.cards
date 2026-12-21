@@ -11,7 +11,7 @@ import {
 } from '@tcg-cards/db/schema/local/magic';
 
 import { os } from './index';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { runCommitsProjection } from '../lib/magic/task/magic-project-commits/projection';
 import {
   buildCandidateFaces,

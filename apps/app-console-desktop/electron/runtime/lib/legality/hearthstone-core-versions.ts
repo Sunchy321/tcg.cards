@@ -3,7 +3,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { Entity, EntityRelation, Set as HearthstoneSet } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Facts } from '@tcg-cards/model/legality/condition';
 
-import type { LocalDb } from '../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../local-db';
 import { attachHearthstonePoolFacts, currentHearthstoneFacts, hearthstoneFactsAtPatches, type HearthstoneEntityFact } from './bulk';
 import type { HearthstoneLegalityHistory, HistoryQueryTracking } from './hearthstone-history-data';
 import { loadHearthstonePoolFacts } from './hearthstone-pool-facts';

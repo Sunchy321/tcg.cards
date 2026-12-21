@@ -9,7 +9,7 @@ import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 import { isTwoImageLayout } from '@tcg-cards/shared/magic/print-image';
 
 import { createDefinition, type BlockDone } from '#task/definition';
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { printImageDir, uploadImageSources } from '../../image-import/common';
 import { findLocalAssetFile } from '../../image-import/local';
 import { createImportBatchState, runImportBlock, type ImportBatchState } from '../../image-import/batch';

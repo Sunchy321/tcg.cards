@@ -5,7 +5,7 @@ import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 import { isTwoImageLayout, printImageKey } from '@tcg-cards/shared/magic/print-image';
 import type { ImageInfo, ImageInfoMeta, ImageStatus } from '#model/magic/schema/print';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import { assessQuality, encodeWebp, mergeImageInfo, printKeyCondition, removeSameStemJpg, uploadImageSources, writeCanonical, type EncodedImage, type QualityTier, type StepResult } from './common';
 import { fetchImageBuffer } from './fetch';
 import { probeImageImport } from './probe';

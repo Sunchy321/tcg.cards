@@ -4,7 +4,7 @@ import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 import { Set as MagicSet } from '@tcg-cards/db/schema/shared/magic/set';
 import { locale } from '@tcg-cards/model/magic/schema/basic';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import { chooseNamingPattern, numberCandidates, parseImageStem, parseTreeLayout, stemOf } from './parse';
 import type { ZipConvention } from './parse';
 import { listZipImages } from './zip';

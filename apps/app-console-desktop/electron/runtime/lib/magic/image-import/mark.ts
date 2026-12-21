@@ -6,7 +6,7 @@ import { AssetImage, ScryfallCard } from '@tcg-cards/db/schema/local/magic';
 import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 import { printImageKey } from '@tcg-cards/shared/magic/print-image';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 import { printKeyCondition } from './common';
 import { upsertBatch } from '../upsert';
 

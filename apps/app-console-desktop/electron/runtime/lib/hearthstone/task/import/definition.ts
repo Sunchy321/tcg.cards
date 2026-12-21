@@ -6,7 +6,7 @@ import { eq } from 'drizzle-orm';
 
 import { createDefinition } from '#task/definition';
 import { importParsedHsdata, type ImportHsdataReport } from '../../hsdata-import';
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { listHsdataSources, readHsdataImportSource } from '../../hsdata-repo';
 
 /** Stable task type for single and batch hsdata imports. */

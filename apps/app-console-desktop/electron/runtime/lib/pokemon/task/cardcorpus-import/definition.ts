@@ -1,4 +1,4 @@
-import { getLocalDb } from '../../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 import { resolvePath } from '../../../game-paths';
 import { runCardCorpusImport } from '../../cardcorpus/import';
 import { selectedCardCorpusTables } from '../../cardcorpus/tables';

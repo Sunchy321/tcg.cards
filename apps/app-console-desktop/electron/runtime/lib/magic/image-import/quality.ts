@@ -6,7 +6,7 @@ import { Print } from '@tcg-cards/db/schema/shared/magic/print';
 import { locale } from '@tcg-cards/model/magic/schema/basic';
 import { imageStatus } from '@tcg-cards/model/magic/schema/print';
 
-import type { LocalDb } from '../../hearthstone/hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 
 /** One flagged face image: a print whose image is far smaller than the set's healthy norm. */
 export const imageQualityProblem = z.strictObject({

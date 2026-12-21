@@ -1,7 +1,7 @@
 import { os } from '@orpc/server';
 import { z } from 'zod';
 
-import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../lib/local-db';
 import { searchCardsByQuery } from '../../../lib/hearthstone/card-search';
 
 const cardSearchResult = z.object({

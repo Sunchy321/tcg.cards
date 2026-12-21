@@ -8,7 +8,7 @@ import { Announcement, AnnouncementItem, Card, CardLocalization, CardPart, Forma
 import { Set as SetTable } from '@tcg-cards/db/schema/shared/magic/set';
 
 import { os } from './index';
-import { getLocalDb } from '../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../lib/local-db';
 import { loadCharacteristicManaValues } from '../lib/legality/magic-mana-value-data';
 import { groupCardLists } from '../lib/magic/announcement/data/card-groups';
 import { runApply, type ApplyCardMeta } from '../lib/magic/announcement/apply';

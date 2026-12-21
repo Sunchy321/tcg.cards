@@ -2,7 +2,7 @@ import { runWithDb } from '@tcg-cards/db';
 
 import type { BlockDone } from '#task/definition';
 
-import { getLocalDb } from '../../hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../local-db';
 import { addImageImportOutput, emptyImageImportOutput, type ImageImportDelta, type ImageImportOutput } from './result';
 
 /** Mutable state of one chunked import stage, checkpointed between batches. */

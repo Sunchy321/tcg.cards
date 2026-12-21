@@ -8,7 +8,7 @@ import {
 } from '@tcg-cards/db/schema/local/hearthstone';
 import type { Ambit } from '@tcg-cards/model/ambit';
 
-import { getLocalDb } from '../../hsdata-local-db';
+import { getLocalDb } from '../../../local-db';
 
 import { deriveCardAmbits } from './ambit';
 

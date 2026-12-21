@@ -2,7 +2,7 @@ import { and, eq, inArray, notLike, sql } from 'drizzle-orm';
 
 import { Entity, EntityRelation, Set as HearthstoneSet } from '@tcg-cards/db/schema/local/hearthstone';
 
-import type { LocalDb } from '../hsdata-local-db';
+import type { LocalDb } from '../../local-db';
 
 /** Maps each card to every other version that shares its display identity. */
 export type CardVariants = ReadonlyMap<string, readonly string[]>;

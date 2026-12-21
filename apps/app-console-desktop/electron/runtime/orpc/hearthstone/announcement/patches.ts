@@ -2,7 +2,7 @@ import { os } from '@orpc/server';
 import { z } from 'zod';
 import { desc } from 'drizzle-orm';
 import { Patch } from '@tcg-cards/db/schema/local/hearthstone';
-import { getLocalDb } from '../../../lib/hearthstone/hsdata-local-db';
+import { getLocalDb } from '../../../lib/local-db';
 
 export const listPatches = os
   .route({
