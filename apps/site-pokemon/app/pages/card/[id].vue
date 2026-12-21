@@ -14,11 +14,43 @@
         <div class="sticky top-24">
           <UCard>
             <div class="mx-auto w-full max-w-sm">
-              <CardImage
-                :resources="data.images"
-                :alt="displayName"
-                loading="eager"
-              />
+              <button
+                type="button"
+                class="block w-full cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                :aria-label="$t('pokemon.detail.zoomImage')"
+                @click="viewerOpen = true"
+              >
+                <CardImage
+                  :resources="data.images"
+                  :finish="selectedFinish"
+                  :alt="displayName"
+                  loading="eager"
+                  @finish-fallback="finishLoadFallback = $event"
+                />
+              </button>
+
+              <p v-if="finishImageMissing" class="mt-2 text-center text-xs text-muted">
+                {{ $t('pokemon.detail.finishImageMissing') }}
+              </p>
+
+              <div v-if="finishes.length > 0" class="mt-3 flex flex-wrap justify-center gap-1">
+                <UButton
+                  size="xs"
+                  :variant="selectedFinish == null ? 'solid' : 'outline'"
+                  @click="selectFinish(null)"
+                >
+                  {{ $t('pokemon.detail.defaultImage') }}
+                </UButton>
+                <UButton
+                  v-for="finish in finishes"
+                  :key="finish"
+                  size="xs"
+                  :variant="selectedFinish === finish ? 'solid' : 'outline'"
+                  @click="selectFinish(finish)"
+                >
+                  {{ finishLabel(finish) }}
+                </UButton>
+              </div>
             </div>
 
             <p v-if="data.print.artists.length > 0" class="mt-3 text-center text-sm text-muted">
@@ -467,10 +499,19 @@
         </div>
       </div>
     </div>
+
+    <CardImageViewer
+      v-if="data"
+      v-model:open="viewerOpen"
+      :resources="data.images"
+      :finish="selectedFinish"
+      :alt="displayName"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
+import type { LocationQueryRaw } from 'vue-router';
 import { locale as localeSchema, type Locale } from '#model/pokemon/schema/basic';
 import type { CardLink, PrintVersionSummary } from '@tcg-cards/model/pokemon/detail';
 import { comparePrintNumber, selectPrintForLocale } from '@tcg-cards/shared/pokemon/print-selection';
@@ -481,6 +522,12 @@ import {
   type CardTextMode,
 } from '~/utils/card-text';
 import { cardLabelKey, type CardLabelCategory } from '~/utils/card-label';
+import {
+  cardDetailRequestKey,
+  hasFinishImage,
+  keepFinishForPrint,
+  resolveRequestedFinish,
+} from '~/utils/card-finish';
 
 /** One set group of print versions shown in the right column. */
 interface VersionGroup {
@@ -532,20 +579,83 @@ const queryLocale = computed(() => query.value.locale);
 
 const setsLimit = 10;
 const showAllSets = ref(false);
+const viewerOpen = ref(false);
 
-const asyncDataKey = () => [
-  'pokemon-card-fuzzy',
-  query.value.cardId,
-  query.value.locale,
-  query.value.set ?? '',
-  query.value.number ?? '',
-].join(':');
+const { public: { assetBaseUrl } } = useRuntimeConfig();
 
+const asyncDataKey = () => cardDetailRequestKey(query.value);
+
+// The reactive key changes only for card, locale, set and number; finish stays client state.
 const { data } = await useAsyncData(
   asyncDataKey,
   () => $orpc.pokemon.card.fuzzy(query.value),
-  { watch: [query] },
 );
+
+const finishes = computed(() => data.value?.print.finishes ?? []);
+const selectedFinish = computed(() => resolveRequestedFinish(route.query.finish, finishes.value));
+const finishLoadFallback = ref(false);
+const finishImageMissing = computed(() =>
+  data.value != null
+  && selectedFinish.value != null
+  && (finishLoadFallback.value
+    || !hasFinishImage(String(assetBaseUrl), data.value.images, selectedFinish.value)),
+);
+
+/** Removes the finish query parameter so the print's default image is shown. */
+async function clearFinishQuery() {
+  if (route.query.finish == null) {
+    return;
+  }
+  const nextQuery = { ...route.query };
+  delete nextQuery.finish;
+  await router.replace({ query: nextQuery });
+}
+
+/** Selects one finish in the URL without triggering a detail request. */
+async function selectFinish(finish: string | null) {
+  if (finish == null) {
+    await clearFinishQuery();
+    return;
+  }
+  if (!finishes.value.includes(finish) || route.query.finish === finish) {
+    return;
+  }
+  await router.replace({
+    query: {
+      ...route.query,
+      finish,
+    },
+  });
+}
+
+/** Clears a finish that the current print no longer supports. */
+function dropUnsupportedFinish() {
+  const requested = route.query.finish;
+  if (typeof requested !== 'string' || requested.length === 0 || !data.value) {
+    return;
+  }
+  if (!data.value.print.finishes.includes(requested)) {
+    void clearFinishQuery();
+  }
+}
+
+watch(
+  () => [
+    data.value?.print.set,
+    data.value?.print.number,
+    data.value?.print.lang,
+  ],
+  dropUnsupportedFinish,
+  { flush: 'post' },
+);
+
+onMounted(dropUnsupportedFinish);
+
+/** Display label for one finish code, falling back to the raw code when unknown. */
+function finishLabel(finish: string): string {
+  const key = `pokemon.finish.${finish}`;
+  return te(key) ? t(key) : finish;
+}
 
 const displayName = computed(() => (
   data.value?.localization?.name ?? data.value?.card.cardId ?? (route.params.id as string)
@@ -673,15 +783,29 @@ async function selectSetVersion(group: VersionGroup) {
   await selectVersion(candidate);
 }
 
-/** Navigates to one explicit print while keeping the preferred text language. */
+/** Builds query parameters for another print while keeping a finish it still supports. */
+function printQuery(
+  next: { locale?: Locale, set: string, number: string },
+  finishes: readonly string[],
+): LocationQueryRaw {
+  const nextQuery: LocationQueryRaw = { ...route.query, ...next };
+  const nextFinish = keepFinishForPrint(selectedFinish.value, finishes);
+  if (nextFinish != null) {
+    nextQuery.finish = nextFinish;
+  } else {
+    delete nextQuery.finish;
+  }
+  return nextQuery;
+}
+
+/** Navigates to one explicit print while keeping the preferred text language and supported finish. */
 async function selectVersion(version: PrintVersionSummary) {
   if (isCurrentVersion(version)) return;
   await router.replace({
-    query: {
-      ...route.query,
+    query: printQuery({
       set:    version.set,
       number: version.number,
-    },
+    }, version.finishes),
   });
 }
 
@@ -699,12 +823,11 @@ async function switchLocale(targetLocale: Locale) {
     return;
   }
   await router.replace({
-    query: {
-      ...route.query,
+    query: printQuery({
       locale: targetLocale,
       set:    matched.set,
       number: matched.number,
-    },
+    }, matched.finishes),
   });
 }
 

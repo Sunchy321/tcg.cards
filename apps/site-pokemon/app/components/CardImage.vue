@@ -10,6 +10,7 @@
 
 <script setup lang="ts">
 import {
+  getFinishImageSource,
   resolveCardImageSources,
   selectCardImageSource,
   type CardImageResources,
@@ -29,12 +30,21 @@ const props = withDefaults(defineProps<{
   loading:   'lazy',
 });
 
+const emit = defineEmits<{
+  finishFallback: [fallback: boolean];
+}>();
+
 const { public: { assetBaseUrl } } = useRuntimeConfig();
 const failedUrls = ref(new Set<string>());
 const image = useTemplateRef<HTMLImageElement>('image');
 
 const sources = computed(() => resolveCardImageSources(String(assetBaseUrl), props.resources, props.finish));
 const currentSource = computed(() => selectCardImageSource(sources.value, failedUrls.value));
+const finishSource = computed(() => getFinishImageSource(String(assetBaseUrl), props.resources, props.finish));
+const finishFallback = computed(() =>
+  props.finish != null && currentSource.value !== finishSource.value);
+
+watch(finishFallback, fallback => emit('finishFallback', fallback));
 
 /** Retires the current source so the next fallback candidate takes over. */
 function markFailed() {

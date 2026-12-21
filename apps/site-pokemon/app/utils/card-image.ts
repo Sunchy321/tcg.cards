@@ -25,6 +25,18 @@ function sourceUrl(assetBaseUrl: string, key: string | null | undefined): string
   }
 }
 
+/** Resolves the self-hosted URL for one finish's independent image when it is ready. */
+export function getFinishImageSource(
+  assetBaseUrl: string,
+  resources: CardImageResources | null | undefined,
+  finish?: string | null,
+): string | null {
+  if (finish == null || finish.length === 0) {
+    return null;
+  }
+  return sourceUrl(assetBaseUrl, resources?.finishKeys?.[finish]);
+}
+
 /** Builds ordered self-hosted image sources for one print slot, ending with the placeholder. */
 export function resolveCardImageSources(
   assetBaseUrl: string,
@@ -32,17 +44,14 @@ export function resolveCardImageSources(
   finish?: string | null,
 ): string[] {
   const sources: string[] = [];
-  const add = (key: string | null | undefined) => {
-    const url = sourceUrl(assetBaseUrl, key);
+  const add = (url: string | null | undefined) => {
     if (url != null && !sources.includes(url)) {
       sources.push(url);
     }
   };
 
-  if (finish != null && finish.length > 0) {
-    add(resources?.finishKeys?.[finish]);
-  }
-  add(resources?.defaultKey);
+  add(getFinishImageSource(assetBaseUrl, resources, finish));
+  add(sourceUrl(assetBaseUrl, resources?.defaultKey));
   sources.push(cardImagePlaceholderUrl);
   return sources;
 }
