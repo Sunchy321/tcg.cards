@@ -1,9 +1,12 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import type {
+  DownloadDiskStatus,
   DownloadOptions,
-  DownloadPreview,
+  DownloadPreflight,
   DownloadScope,
+  DownloadSettings,
+  DownloadSettingsUpdate,
   SlotKind,
 } from '@tcg-cards/model/pokemon/card-image';
 import { locale } from '@tcg-cards/model/pokemon/schema/basic';
@@ -13,6 +16,7 @@ import {
   CardCorpusSet,
   CardImageAssociation,
   CardImageDownloadItem,
+  CardImageDownloadSettings,
   CardImageSourceFile,
   CardImageSourceVariant,
   CardImageTarget,
@@ -28,8 +32,18 @@ import {
   type DownloadTargetRecord,
   type NormalizedDownloadScope,
 } from './download-plan';
-import type { DownloadItemPersistence } from './download-runner';
+import { readAvailableBytes } from './disk';
+import type {
+  DownloadItemPersistence,
+  DownloadItemState,
+} from './download-runner';
 import { isCardImageFileReady, resolvePokemonCardImageRoot } from './paths';
+import {
+  buildDownloadDiskStatus,
+  defaultDownloadSettings,
+  isDownloadSpaceSufficient,
+  resolveDownloadSettings,
+} from './settings';
 import { readCardCorpusPictureTemplate } from './workspace';
 
 /** Chunk size keeping bulk parameter lists and insert batches bounded. */
@@ -289,13 +303,68 @@ export async function readCardImageDownloadPlan(
   return buildDownloadPlan(targets, scope, averageBytes);
 }
 
-/** Computes preflight counts for one download scope. */
+/** Loads persisted download settings or returns the built-in defaults. */
+export async function readCardImageDownloadSettings(executor: LocalDb): Promise<DownloadSettings> {
+  const [row] = await executor.select({
+    concurrency:  CardImageDownloadSettings.concurrency,
+    reserveBytes: CardImageDownloadSettings.reserveBytes,
+    timeoutMs:    CardImageDownloadSettings.timeoutMs,
+    maxRetries:   CardImageDownloadSettings.maxRetries,
+  }).from(CardImageDownloadSettings)
+    .where(eq(CardImageDownloadSettings.id, 'global'))
+    .limit(1);
+  return resolveDownloadSettings(row);
+}
+
+/** Saves concurrency and reserve preferences while keeping fixed request limits intact. */
+export async function updateCardImageDownloadSettings(
+  executor: LocalDb,
+  input: DownloadSettingsUpdate,
+): Promise<DownloadSettings> {
+  const now = new Date();
+  await executor.insert(CardImageDownloadSettings).values({
+    id:           'global',
+    concurrency:  input.concurrency,
+    reserveBytes: input.reserveBytes,
+    timeoutMs:    defaultDownloadSettings.timeoutMs,
+    maxRetries:   defaultDownloadSettings.maxRetries,
+    createdAt:    now,
+    updatedAt:    now,
+  }).onConflictDoUpdate({
+    target: CardImageDownloadSettings.id,
+    set:    {
+      concurrency:  input.concurrency,
+      reserveBytes: input.reserveBytes,
+      updatedAt:    now,
+    },
+  });
+  return await readCardImageDownloadSettings(executor);
+}
+
+/** Reads free space for the configured card image volume against the saved reserve. */
+export async function readCardImageDownloadDiskStatus(executor: LocalDb): Promise<DownloadDiskStatus> {
+  const settings = await readCardImageDownloadSettings(executor);
+  const imageRoot = resolvePokemonCardImageRoot();
+  const availableBytes = imageRoot ? await readAvailableBytes(imageRoot) : null;
+  return buildDownloadDiskStatus(availableBytes, settings.reserveBytes);
+}
+
+/** Computes preflight counts and target-volume space sufficiency for one scope. */
 export async function previewCardImageDownload(
   executor: LocalDb,
   scope: DownloadScope,
-): Promise<DownloadPreview> {
-  const plan = await readCardImageDownloadPlan(executor, normalizeDownloadScope(scope));
-  return plan.preview;
+): Promise<DownloadPreflight> {
+  const [plan, settings] = await Promise.all([
+    readCardImageDownloadPlan(executor, normalizeDownloadScope(scope)),
+    readCardImageDownloadSettings(executor),
+  ]);
+  const imageRoot = resolvePokemonCardImageRoot();
+  const availableBytes = imageRoot ? await readAvailableBytes(imageRoot) : null;
+  return {
+    preview:    plan.preview,
+    disk:       buildDownloadDiskStatus(availableBytes, settings.reserveBytes),
+    sufficient: isDownloadSpaceSufficient(availableBytes, settings.reserveBytes, plan.preview.estimatedBytes),
+  };
 }
 
 /** Reads filter options and configured download prerequisites for the desktop page. */
@@ -334,6 +403,19 @@ export function createDownloadItemPersistence(
           updatedAt: at,
         }))).onConflictDoNothing();
       }
+    },
+
+    async listItemStates(): Promise<Map<string, DownloadItemState>> {
+      const rows = await executor.select({
+        sourcePictureId: CardImageDownloadItem.sourcePictureId,
+        status:          CardImageDownloadItem.status,
+        attempts:        CardImageDownloadItem.attempts,
+      }).from(CardImageDownloadItem)
+        .where(eq(CardImageDownloadItem.taskRunId, taskRunId));
+      return new Map(rows.map(row => [row.sourcePictureId, {
+        status:   row.status,
+        attempts: row.attempts,
+      }]));
     },
 
     async completeItem(sourceId: string, attempts: number, completedAt: Date): Promise<void> {

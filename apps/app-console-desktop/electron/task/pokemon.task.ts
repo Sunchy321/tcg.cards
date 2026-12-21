@@ -32,7 +32,7 @@ registerTask({
   taskType:       cardImageDownloadTaskType,
   label:          '宝可梦卡图下载',
   version:        cardImageDownloadTaskVersion,
-  supportsResume: false,
+  supportsResume: true,
   scope:          () => ({ type: 'pokemon_card_image_download', key: 'global', snapshot: {} }),
   async load() {
     return {

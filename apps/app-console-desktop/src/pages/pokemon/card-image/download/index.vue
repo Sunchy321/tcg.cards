@@ -25,6 +25,50 @@
       </p>
     </div>
 
+    <UCard>
+      <template #header>
+        <div class="flex items-center gap-2">
+          <UIcon name="i-lucide-sliders-horizontal" class="size-4 text-primary" />
+          <span class="font-medium">下载设置</span>
+        </div>
+      </template>
+      <UAlert v-if="settingsError" color="error" variant="soft" class="mb-4" :description="settingsError" />
+      <div class="grid gap-4 sm:grid-cols-2">
+        <UFormField label="并发数">
+          <UInputNumber
+            v-model="settingsForm.concurrency"
+            :min="1"
+            :max="16"
+            :step="1"
+            :disabled="!settingsLoaded"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField label="磁盘预留空间 (GiB)">
+          <UInputNumber
+            v-model="settingsForm.reserveGiB"
+            :min="0"
+            :step="0.5"
+            :disabled="!settingsLoaded"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <p class="text-xs text-muted">
+          控制同时下载的请求数量；磁盘剩余空间低于预留值时，下载任务会自动暂停。
+        </p>
+        <UButton
+          class="ml-auto"
+          label="保存设置"
+          icon="i-lucide-save"
+          :loading="savingSettings"
+          :disabled="!settingsLoaded || !settingsDirty"
+          @click="saveSettings"
+        />
+      </div>
+    </UCard>
+
     <UAlert v-if="optionsError" color="error" variant="soft" :description="optionsError" />
     <template v-else-if="options">
       <UAlert
@@ -137,6 +181,15 @@
 
           <UAlert v-if="previewError" color="error" variant="soft" :description="previewError" />
 
+          <UAlert
+            v-if="previewSpaceInsufficient"
+            color="warning"
+            variant="soft"
+            icon="i-lucide-hard-drive"
+            title="目标磁盘剩余空间不足"
+            :description="previewSpaceMessage"
+          />
+
           <div v-if="preview" class="space-y-3">
             <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7">
               <div
@@ -156,6 +209,15 @@
         </div>
       </template>
     </TaskController>
+
+    <UAlert
+      v-if="pausedDiskHint"
+      color="warning"
+      variant="soft"
+      icon="i-lucide-hard-drive"
+      :title="pausedDiskTitle"
+      :description="pausedDiskDescription"
+    />
 
     <UCard v-if="latestResult">
       <template #header>
@@ -178,9 +240,12 @@
 
 <script setup lang="ts">
 import type {
+  DownloadDiskStatus,
   DownloadOptions,
+  DownloadPreflight,
   DownloadPreview,
   DownloadScope,
+  DownloadSettings,
   DownloadSlotScope,
   DownloadStatusFilter,
   DownloadTaskResult,
@@ -200,12 +265,24 @@ const tasks = useTasks();
 const options = ref<DownloadOptions | null>(null);
 const optionsError = ref('');
 const preview = ref<DownloadPreview | null>(null);
+const space = ref<{ disk: DownloadDiskStatus, sufficient: boolean | null } | null>(null);
 const previewScopeKey = ref('');
 const previewing = ref(false);
 const previewError = ref('');
 const error = ref('');
 const latestResult = ref<DownloadTaskResult | null>(null);
 const latestResultTaskRunId = ref<string | null>(null);
+const taskStatus = ref<string | null>(null);
+const taskDisk = ref<DownloadDiskStatus | null>(null);
+
+const settings = ref<DownloadSettings | null>(null);
+const settingsLoaded = ref(false);
+const settingsForm = reactive({
+  concurrency: 6,
+  reserveGiB:  5,
+});
+const savingSettings = ref(false);
+const settingsError = ref('');
 
 const form = reactive({
   langs:              [] as NonNullable<DownloadScope['langs']>,
@@ -260,6 +337,42 @@ const previewStats = computed(() => {
   ];
 });
 
+const settingsDirty = computed(() => {
+  const value = settings.value;
+  if (!value) return false;
+  const reserveBytes = Math.round(settingsForm.reserveGiB * 1024 ** 3);
+  return settingsForm.concurrency !== value.concurrency || reserveBytes !== value.reserveBytes;
+});
+
+const previewSpaceInsufficient = computed(() => (
+  preview.value != null && space.value?.sufficient === false
+));
+
+const previewSpaceMessage = computed(() => {
+  const disk = space.value?.disk;
+  const value = preview.value;
+  if (!disk || !value) return '';
+  return `可用 ${formatBytes(disk.availableBytes ?? 0)}，预留 ${formatBytes(disk.reserveBytes)}，预计新增 ${formatBytes(value.estimatedBytes)}。仍可继续下载，剩余空间达到预留阈值时任务会自动暂停。`;
+});
+
+const isPaused = computed(() => taskStatus.value === 'paused' || taskStatus.value === 'interrupted');
+
+const pausedDiskHint = computed(() => isPaused.value && taskDisk.value != null);
+
+const pausedDiskTitle = computed(() => (
+  taskDisk.value?.belowReserve ? '磁盘剩余空间已达预留阈值' : '下载任务已暂停'
+));
+
+const pausedDiskDescription = computed(() => {
+  const disk = taskDisk.value;
+  if (!disk) return '';
+  const available = disk.availableBytes == null ? '未知' : formatBytes(disk.availableBytes);
+  if (disk.belowReserve) {
+    return `当前可用 ${available}，已低于预留 ${formatBytes(disk.reserveBytes)}。释放磁盘空间后点击“继续”即可恢复下载。`;
+  }
+  return `当前可用 ${available}，预留 ${formatBytes(disk.reserveBytes)}。若因磁盘空间不足自动暂停，请释放空间后点击“继续”恢复下载。`;
+});
+
 const resultStats = computed(() => {
   const value = latestResult.value;
   if (!value) return [];
@@ -281,7 +394,7 @@ const operations = computed<TaskOperation[]>(() => [{
     || previewStale.value
     || preview.value.targetCount === 0
     || preview.value.sourcedTargetCount === 0,
-  create:   async () => {
+  create: async () => {
     error.value = '';
     return await startDesktopTask(taskType, currentScope());
   },
@@ -327,7 +440,9 @@ async function loadPreview(): Promise<void> {
   previewError.value = '';
   const scope = currentScope();
   try {
-    preview.value = await orpc.pokemon.previewCardImageDownload(scope) as DownloadPreview;
+    const preflight = await orpc.pokemon.previewCardImageDownload(scope) as DownloadPreflight;
+    preview.value = preflight.preview;
+    space.value = { disk: preflight.disk, sufficient: preflight.sufficient };
     previewScopeKey.value = JSON.stringify(scope);
   } catch {
     previewError.value = '无法计算下载范围，请检查数据目录和本地数据库后重试。';
@@ -336,10 +451,62 @@ async function loadPreview(): Promise<void> {
   }
 }
 
+/** Loads the persisted concurrency and disk-reserve preferences. */
+async function loadSettings(): Promise<void> {
+  settingsError.value = '';
+  try {
+    const value = await orpc.pokemon.getCardImageDownloadSettings() as DownloadSettings;
+    settings.value = value;
+    settingsForm.concurrency = value.concurrency;
+    settingsForm.reserveGiB = Math.round((value.reserveBytes / 1024 ** 3) * 100) / 100;
+    settingsLoaded.value = true;
+  } catch {
+    settingsError.value = '无法读取下载设置，请检查本地数据库连接后重试。';
+  }
+}
+
+/** Saves adjusted concurrency and reserve preferences and refreshes space checks. */
+async function saveSettings(): Promise<void> {
+  if (savingSettings.value) return;
+  const concurrency = Number(settingsForm.concurrency);
+  const reserveGiB = Number(settingsForm.reserveGiB);
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16
+    || !Number.isFinite(reserveGiB) || reserveGiB < 0) {
+    settingsError.value = '请填写 1–16 的并发数和不小于 0 的预留空间。';
+    return;
+  }
+  savingSettings.value = true;
+  settingsError.value = '';
+  try {
+    const value = await orpc.pokemon.updateCardImageDownloadSettings({
+      concurrency,
+      reserveBytes: Math.round(reserveGiB * 1024 ** 3),
+    }) as DownloadSettings;
+    settings.value = value;
+    settingsForm.concurrency = value.concurrency;
+    settingsForm.reserveGiB = Math.round((value.reserveBytes / 1024 ** 3) * 100) / 100;
+    if (preview.value) void loadPreview();
+    void loadDiskStatus();
+  } catch {
+    settingsError.value = '无法保存下载设置，请检查填写内容后重试。';
+  } finally {
+    savingSettings.value = false;
+  }
+}
+
+/** Refreshes target-volume free space shown around paused download tasks. */
+async function loadDiskStatus(): Promise<void> {
+  try {
+    taskDisk.value = await orpc.pokemon.getCardImageDownloadDiskStatus() as DownloadDiskStatus;
+  } catch { /* The task card still shows its own error state. */ }
+}
+
 /** Keeps the latest completed task result and clears it when a new run starts. */
 function onSnapshot(snapshot: TaskPageSnapshot): void {
   const task = snapshot.pageTask;
   if (task.kind !== 'attached' || task.taskType !== taskType) return;
+  taskStatus.value = task.status;
+  if (task.status === 'paused' || task.status === 'interrupted') void loadDiskStatus();
   if (task.taskRunId !== latestResultTaskRunId.value) {
     latestResultTaskRunId.value = task.taskRunId;
     latestResult.value = null;
@@ -366,7 +533,7 @@ function onCreateError(_operation: string, message: string): void {
 }
 
 onMounted(async () => {
-  await Promise.all([loadOptions(), loadPreview(), tasks.refresh([taskType])]);
+  await Promise.all([loadOptions(), loadSettings(), loadPreview(), loadDiskStatus(), tasks.refresh([taskType])]);
   const latest = tasks.taskOfType(taskType);
   if (latest?.pageSnapshot) {
     onSnapshot(latest.pageSnapshot);

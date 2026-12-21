@@ -148,6 +148,19 @@ export const downloadSettings = z.strictObject({
   maxRetries:   z.int().nonnegative(),
 });
 
+/** Adjustable download limits accepted from the desktop settings card. */
+export const downloadSettingsUpdate = z.strictObject({
+  concurrency:  z.int().min(1).max(16),
+  reserveBytes: z.int().nonnegative(),
+});
+
+/** Free-space status for the configured card image volume. */
+export const downloadDiskStatus = z.strictObject({
+  availableBytes: z.int().nonnegative().nullable(),
+  reserveBytes:   z.int().nonnegative(),
+  belowReserve:   z.boolean(),
+});
+
 /** Per-source item outcome inside one download task. */
 export const downloadItem = z.strictObject({
   taskRunId:       z.uuid(),
@@ -244,6 +257,13 @@ export const downloadPreview = z.strictObject({
   estimatedBytes:           z.int().nonnegative(),
 });
 
+/** Preflight target counts plus target-volume space sufficiency. */
+export const downloadPreflight = z.strictObject({
+  preview:    downloadPreview,
+  disk:       downloadDiskStatus,
+  sufficient: z.boolean().nullable(),
+});
+
 /** One selectable set in the batch download filters. */
 export const downloadSetOption = z.strictObject({
   setId: z.string().min(1),
@@ -287,6 +307,9 @@ export type ManualHistoryEntry = z.infer<typeof manualHistoryEntry>;
 export type ReviewCandidate = z.infer<typeof reviewCandidate>;
 export type Review = z.infer<typeof review>;
 export type DownloadSettings = z.infer<typeof downloadSettings>;
+export type DownloadSettingsUpdate = z.infer<typeof downloadSettingsUpdate>;
+export type DownloadDiskStatus = z.infer<typeof downloadDiskStatus>;
+export type DownloadPreflight = z.infer<typeof downloadPreflight>;
 export type DownloadItem = z.infer<typeof downloadItem>;
 export type CleanupHistoryEntry = z.infer<typeof cleanupHistoryEntry>;
 export type WorkspaceTarget = z.infer<typeof workspaceTarget>;

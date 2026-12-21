@@ -1,9 +1,12 @@
 import { ORPCError } from '@orpc/server';
 import { z } from 'zod';
 import {
+  downloadDiskStatus as downloadDiskStatusSchema,
   downloadOptions as downloadOptionsSchema,
-  downloadPreview as downloadPreviewSchema,
+  downloadPreflight as downloadPreflightSchema,
   downloadScope as downloadScopeSchema,
+  downloadSettings as downloadSettingsSchema,
+  downloadSettingsUpdate as downloadSettingsUpdateSchema,
   downloadTargetResult as downloadTargetResultSchema,
   workspace as cardImageWorkspaceSchema,
   workspaceQuery as cardImageWorkspaceQuerySchema,
@@ -23,7 +26,13 @@ import {
 } from '@tcg-cards/model/pokemon/projection';
 
 import { resolvePath } from '../lib/game-paths';
-import { previewCardImageDownload, readCardImageDownloadOptions } from '../lib/pokemon/card-image/download';
+import {
+  previewCardImageDownload,
+  readCardImageDownloadDiskStatus,
+  readCardImageDownloadOptions,
+  readCardImageDownloadSettings,
+  updateCardImageDownloadSettings,
+} from '../lib/pokemon/card-image/download';
 import { CardImageSourceError } from '../lib/pokemon/card-image/source';
 import { downloadCardImageForTarget, readCardImageWorkspace } from '../lib/pokemon/card-image/workspace';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
@@ -181,11 +190,27 @@ const getCardImageDownloadOptions = os
   .output(downloadOptionsSchema)
   .handler(async () => readCardImageDownloadOptions(getLocalDb()));
 
-/** Computes preflight counts for one batch card-image download scope without downloading. */
+/** Computes preflight counts and target-volume space facts for one download scope. */
 const previewCardImageDownloadProcedure = os
   .input(downloadScopeSchema)
-  .output(downloadPreviewSchema)
+  .output(downloadPreflightSchema)
   .handler(async ({ input }) => previewCardImageDownload(getLocalDb(), input));
+
+/** Reads the persisted concurrency and disk-reserve preferences for downloads. */
+const getCardImageDownloadSettings = os
+  .output(downloadSettingsSchema)
+  .handler(async () => readCardImageDownloadSettings(getLocalDb()));
+
+/** Saves adjustable concurrency and disk-reserve preferences for downloads. */
+const updateCardImageDownloadSettingsProcedure = os
+  .input(downloadSettingsUpdateSchema)
+  .output(downloadSettingsSchema)
+  .handler(async ({ input }) => updateCardImageDownloadSettings(getLocalDb(), input));
+
+/** Reads free space on the configured card image volume against the saved reserve. */
+const getCardImageDownloadDiskStatus = os
+  .output(downloadDiskStatusSchema)
+  .handler(async () => readCardImageDownloadDiskStatus(getLocalDb()));
 
 /** Desktop procedures for the Pokémon CardCorpus data source and projection. */
 export const pokemonRouter = {
@@ -195,16 +220,19 @@ export const pokemonRouter = {
   getCardImageWorkspace,
   downloadCardImageTarget,
   getCardImageDownloadOptions,
-  previewCardImageDownload:    previewCardImageDownloadProcedure,
-  listIdentityDecisions:       listIdentityDecisionsProcedure,
-  createIdentityDecision:      createIdentityDecisionProcedure,
-  updateIdentityDecision:      updateIdentityDecisionProcedure,
-  setIdentityDecisionEnabled:  setIdentityDecisionEnabledProcedure,
-  listContentCorrections:      listContentCorrectionsProcedure,
-  createContentCorrection:     createContentCorrectionProcedure,
-  updateContentCorrection:     updateContentCorrectionProcedure,
-  setContentCorrectionEnabled: setContentCorrectionEnabledProcedure,
-  listDriftEvents:             listDriftEventsProcedure,
-  confirmDriftEvents:          confirmDriftEventsProcedure,
-  listIdentityHistory:         listIdentityHistoryProcedure,
+  getCardImageDownloadSettings,
+  updateCardImageDownloadSettings: updateCardImageDownloadSettingsProcedure,
+  getCardImageDownloadDiskStatus,
+  previewCardImageDownload:        previewCardImageDownloadProcedure,
+  listIdentityDecisions:           listIdentityDecisionsProcedure,
+  createIdentityDecision:          createIdentityDecisionProcedure,
+  updateIdentityDecision:          updateIdentityDecisionProcedure,
+  setIdentityDecisionEnabled:      setIdentityDecisionEnabledProcedure,
+  listContentCorrections:          listContentCorrectionsProcedure,
+  createContentCorrection:         createContentCorrectionProcedure,
+  updateContentCorrection:         updateContentCorrectionProcedure,
+  setContentCorrectionEnabled:     setContentCorrectionEnabledProcedure,
+  listDriftEvents:                 listDriftEventsProcedure,
+  confirmDriftEvents:              confirmDriftEventsProcedure,
+  listIdentityHistory:             listIdentityHistoryProcedure,
 };

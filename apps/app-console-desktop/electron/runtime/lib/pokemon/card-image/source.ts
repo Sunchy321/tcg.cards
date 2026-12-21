@@ -17,16 +17,43 @@ import { cardImageFilePath } from './paths';
 /** Minimal fetch interface accepted by source functions and deterministic tests. */
 export type ImageFetcher = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-/** Structured card-image failure with one stable diagnostic code. */
+/** Additional retry facts attached to one structured source failure. */
+export interface CardImageSourceErrorOptions {
+  retryable?:    boolean;
+  retryAfterMs?: number | null;
+  httpStatus?:   number | null;
+}
+
+/** Structured card-image failure with one stable diagnostic code and retry facts. */
 export class CardImageSourceError extends Error {
+  readonly retryable:    boolean;
+  readonly retryAfterMs: number | null;
+  readonly httpStatus:   number | null;
+
   /** Builds one source-image error without retaining response bytes. */
   constructor(
     public readonly code: string,
     message: string,
+    options: CardImageSourceErrorOptions = {},
   ) {
     super(message);
     this.name = 'CardImageSourceError';
+    this.retryable = options.retryable ?? false;
+    this.retryAfterMs = options.retryAfterMs ?? null;
+    this.httpStatus = options.httpStatus ?? null;
   }
+}
+
+/** Parses a Retry-After header given in seconds or as an HTTP date. */
+function parseRetryAfter(value: string | null): number | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.floor(seconds * 1000);
+  const timestamp = Date.parse(trimmed);
+  if (Number.isNaN(timestamp)) return null;
+  return Math.max(0, timestamp - Date.now());
 }
 
 /** Validated, decoded bytes and their content-addressed facts. */
@@ -122,12 +149,19 @@ export async function fetchCardCorpusImage(options: {
     });
   } catch (error) {
     if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new CardImageSourceError('DOWNLOAD_TIMEOUT', '下载超时。');
+      throw new CardImageSourceError('DOWNLOAD_TIMEOUT', '下载超时。', { retryable: true });
     }
-    throw new CardImageSourceError('DOWNLOAD_FAILED', '无法下载图片。');
+    throw new CardImageSourceError('DOWNLOAD_FAILED', '无法下载图片。', { retryable: true });
   }
   if (!response.ok) {
-    throw new CardImageSourceError('DOWNLOAD_HTTP_ERROR', `下载失败（HTTP ${response.status}）。`);
+    // 429 and transient server errors are retryable; other 4xx responses mean the
+    // source does not currently provide a usable image and must fail immediately.
+    const retryable = response.status === 429 || response.status === 408 || response.status >= 500;
+    throw new CardImageSourceError('DOWNLOAD_HTTP_ERROR', `下载失败（HTTP ${response.status}）。`, {
+      retryable,
+      retryAfterMs: retryable ? parseRetryAfter(response.headers.get('retry-after')) : null,
+      httpStatus:   response.status,
+    });
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (bytes.byteLength === 0) {
