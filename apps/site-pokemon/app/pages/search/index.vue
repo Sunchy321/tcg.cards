@@ -176,6 +176,36 @@
                 <FieldRow :label="t('pokemon.search.advanced.attack')" icon="lucide:swords">
                   <UInput v-model="state.attack" size="sm" class="w-full" />
                 </FieldRow>
+                <FieldRow
+                  v-for="field in attackFields"
+                  :key="field.key"
+                  :label="field.label"
+                  :icon="field.icon"
+                >
+                  <div class="flex items-center gap-2">
+                    <USelect
+                      :model-value="state[field.key].operator"
+                      :items="numericOperatorItems"
+                      size="sm"
+                      class="w-20"
+                      @update:model-value="value => state[field.key].operator = String(value ?? ':') as PokemonNumericOperator"
+                    />
+                    <UInput
+                      v-model="state[field.key].value"
+                      size="sm"
+                      class="min-w-0 flex-1"
+                      :placeholder="field.label"
+                    />
+                    <UButton
+                      :variant="state[field.key].negative ? 'solid' : 'outline'"
+                      :color="state[field.key].negative ? 'error' : 'neutral'"
+                      size="sm"
+                      @click="state[field.key].negative = !state[field.key].negative"
+                    >
+                      {{ t('pokemon.search.advanced.negate') }}
+                    </UButton>
+                  </div>
+                </FieldRow>
                 <FieldRow :label="t('pokemon.search.advanced.ability')" icon="lucide:sparkles">
                   <UInput v-model="state.ability" size="sm" class="w-full" />
                 </FieldRow>
@@ -270,7 +300,7 @@
                       v-model="state[field.key].value"
                       size="sm"
                       class="min-w-0 flex-1"
-                      inputmode="numeric"
+                      :inputmode="field.inputmode"
                       :placeholder="field.label"
                     />
                     <UButton
@@ -481,10 +511,15 @@ const numericOperatorItems = [
   { value: '<=', label: '<=' },
 ];
 
+const attackFields = computed(() => [
+  { key: 'attackCost' as const, label: t('pokemon.search.advanced.attackCost'), icon: 'lucide:flame' },
+  { key: 'attackDamage' as const, label: t('pokemon.search.advanced.attackDamage'), icon: 'lucide:swords' },
+]);
+
 const numericFields = computed(() => [
-  { key: 'level' as const, label: t('pokemon.search.advanced.level'), icon: 'lucide:trending-up' },
-  { key: 'hp' as const, label: t('pokemon.search.advanced.hp'), icon: 'lucide:heart-pulse' },
-  { key: 'retreat' as const, label: t('pokemon.search.advanced.retreat'), icon: 'lucide:footprints' },
+  { key: 'level' as const, label: t('pokemon.search.advanced.level'), icon: 'lucide:trending-up', inputmode: 'numeric' as const },
+  { key: 'hp' as const, label: t('pokemon.search.advanced.hp'), icon: 'lucide:heart-pulse', inputmode: 'numeric' as const },
+  { key: 'retreat' as const, label: t('pokemon.search.advanced.retreat'), icon: 'lucide:footprints', inputmode: undefined },
 ]);
 
 const advancedSectionClass = 'mb-4 break-inside-avoid overflow-hidden rounded-2xl border border-pokemon-200/25 bg-[rgba(17,36,74,0.82)] shadow-[0_4px_16px_rgba(0,0,0,0.3)] backdrop-blur-sm';

@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createDb } from '@tcg-cards/db';
+import { assertDisposableTestDatabase, createDb } from '@tcg-cards/db';
 import {
   Card,
   CardLocalization,
@@ -164,6 +164,34 @@ async function seedSearchSample() {
       types:   ['Grass'],
       retreat: 0,
     },
+    {
+      cardId:  'attack-combo',
+      ambit:   'primary',
+      kind:    'pokemon',
+      hp:      120,
+      types:   ['Fire', 'Water'],
+      attacks: [
+        { label: null, cost: ['Fire', 'Colorless'], damage: '30+' },
+        { label: null, cost: ['Water', 'Colorless'], damage: '60' },
+        { label: null, cost: ['Water', 'Water'], damage: '30×' },
+        { label: null, cost: ['Colorless'], damage: '100' },
+      ],
+      retreat: 3,
+    },
+    {
+      cardId:  'attack-special',
+      ambit:   'primary',
+      kind:    'pokemon',
+      hp:      80,
+      types:   ['Colorless'],
+      attacks: [
+        { label: null, cost: [], damage: '?' },
+        { label: null, cost: ['FREE'], damage: null },
+        { label: null, cost: ['[free]'], damage: '10' },
+        { label: null, cost: ['0'], damage: '20' },
+      ],
+      retreat: 1,
+    },
   ]);
 
   await db.insert(CardLocalization).values([
@@ -258,6 +286,28 @@ async function seedSearchSample() {
       locale: 'en',
       name:   'Fact Free',
       effect: ['free effect body'],
+    },
+    {
+      cardId:  'attack-combo',
+      locale:  'en',
+      name:    'Attack Combo',
+      attacks: [
+        { name: 'Flame Rush', text: 'flame rush body' },
+        { name: 'Aqua Wave', text: 'aqua wave body' },
+        { name: 'Tidal Boost', text: 'tidal boost body' },
+        { name: 'Plain Hit', text: 'plain hit body' },
+      ],
+    },
+    {
+      cardId:  'attack-special',
+      locale:  'en',
+      name:    'Attack Special',
+      attacks: [
+        { name: 'Mystery Hit', text: 'mystery hit body' },
+        { name: 'Silent Hit', text: 'silent hit body' },
+        { name: 'Empty Cost Hit', text: 'empty cost hit body' },
+        { name: 'Zero Cost Hit', text: 'zero cost hit body' },
+      ],
     },
   ]);
 
@@ -396,11 +446,30 @@ async function seedSearchSample() {
       rarity:         'Common',
       imageResources: emptyImage,
     },
+    {
+      cardId:         'attack-combo',
+      set:            'english/test-set',
+      number:         '015/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Rare',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'attack-special',
+      set:            'english/test-set',
+      number:         '016/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Common',
+      imageResources: emptyImage,
+    },
   ]);
 }
 
 beforeEach(async () => {
   if (database == null) return;
+  await assertDisposableTestDatabase(database);
   await database.$client.unsafe(cleanTables);
   await seedSearchSample();
 });
@@ -753,5 +822,134 @@ describeSearch('Pokémon search behavior', () => {
       database: database!,
     });
     expect(invalid.errors?.[0]).toMatchObject({ type: 'invalid-query' });
+  });
+
+  test('supports braced, unbraced, case-insensitive, and free attack cost forms', async () => {
+    for (const query of ['attack-cost:RC', 'ac:{R}{C}', 'ac:rc', 'attack-cost:CR']) {
+      expect((await find(query)).result.map(item => item.cardId), query).toContain('attack-combo');
+    }
+
+    for (const query of ['attack-cost:0', 'attack-cost={0}', 'ac=0', 'ac={0}']) {
+      expect((await find(query)).result.map(item => item.cardId), query).toContain('attack-special');
+    }
+
+    const invalid = await search.search('essential', 'attack-cost:{}', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'attack-cost:{}',
+      database: database!,
+    });
+    expect(invalid.errors?.[0]).toMatchObject({ type: 'invalid-query' });
+  });
+
+  test('compares attack costs by partial order and negates at card level', async () => {
+    expect((await find('attack-cost:R')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-cost:R')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('attack-cost=RC')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-cost=RC')).result.map(item => item.cardId)).not.toContain('fact-stage');
+    expect((await find('attack-cost>R')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-cost>R')).result.map(item => item.cardId)).toContain('fact-stage');
+
+    expect((await find('!attack-cost:RC')).result.map(item => item.cardId)).not.toContain('attack-combo');
+    expect((await find('!attack-cost:RC')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('!attack-cost:RC')).result.map(item => item.cardId)).toContain('attack-special');
+    expect((await find('ac:ZZ')).result).toHaveLength(0);
+  });
+
+  test('matches retreat costs numerically and as colorless cost expressions', async () => {
+    expect((await find('retreat=CC')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('retreat=CC')).result.map(item => item.cardId)).not.toContain('attack-combo');
+    expect((await find('retreat=CCC')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('retreat:CC')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['fact-stage', 'attack-combo']),
+    );
+    expect((await find('retreat:{C}{C}')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['fact-stage', 'attack-combo']),
+    );
+    expect((await find('retreat={C}{C}')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('retreat={C}{C}')).result.map(item => item.cardId)).not.toContain('attack-combo');
+    expect((await find('retreat>CC')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('retreat>CC')).result.map(item => item.cardId)).not.toContain('fact-stage');
+    expect((await find('retreat<CC')).result.map(item => item.cardId)).toContain('alpha-card');
+    expect((await find('retreat={0}')).result.map(item => item.cardId)).toContain('fact-free');
+
+    expect((await find('!retreat=CC')).result.map(item => item.cardId)).not.toContain('fact-stage');
+    expect((await find('!retreat=CC')).result.map(item => item.cardId)).toContain('fact-free');
+    expect((await find('!retreat=CC')).result.map(item => item.cardId)).toContain('fact-null');
+
+    const invalid = await search.search('essential', 'retreat=null', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'retreat=null',
+      database: database!,
+    });
+    expect(invalid.errors?.[0]).toMatchObject({ type: 'invalid-query' });
+  });
+
+  test('compares attack damage values and optional printed modifiers', async () => {
+    expect((await find('attack-damage:30')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('ad=30')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-damage:30+')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-damage=30+')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-damage:30×')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('ad:30x')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-damage:30-')).result.map(item => item.cardId)).not.toContain('attack-combo');
+    expect((await find('attack-damage>25+')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-damage>=100')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-damage<200')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-damage<200')).result.map(item => item.cardId)).toContain('alpha-card');
+    expect((await find('attack-damage>25')).result.map(item => item.cardId)).toContain('fact-stage');
+
+    expect((await find('attack:"Mystery Hit" attack-damage<200')).result.map(item => item.cardId))
+      .not.toContain('attack-special');
+    expect((await find('attack:"Silent Hit" attack-damage<200')).result.map(item => item.cardId))
+      .not.toContain('attack-special');
+    expect((await find('attack:"Empty Cost Hit" attack-damage<200')).result.map(item => item.cardId))
+      .toContain('attack-special');
+
+    expect((await find('!attack-damage:30')).result.map(item => item.cardId)).not.toContain('attack-combo');
+    expect((await find('!attack-damage:30')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('!attack-damage:30')).result.map(item => item.cardId)).toContain('attack-special');
+
+    expect((await find('attack-damage~:^30\\+$')).result.map(item => item.cardId)).toContain('attack-combo');
+    expect((await find('attack-damage:/^30\\+$/')).result.map(item => item.cardId)).toContain('attack-combo');
+
+    const invalid = await search.search('essential', 'attack-damage:abc', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'attack-damage:abc',
+      database: database!,
+    });
+    expect(invalid.errors?.[0]).toMatchObject({ type: 'invalid-query' });
+  });
+
+  test('requires attack name, cost, and damage to match one attack in the same branch', async () => {
+    expect((await find('attack:"Flame Rush" attack-cost:RC')).result.map(item => item.cardId))
+      .toContain('attack-combo');
+    expect((await find('attack:"Flame Rush" attack-cost:WC')).result.map(item => item.cardId))
+      .not.toContain('attack-combo');
+    expect((await find('attack:"Aqua Wave" attack-cost:WC attack-damage:60')).result.map(item => item.cardId))
+      .toContain('attack-combo');
+
+    expect((await find('attack-cost:RC attack-damage:60')).result.map(item => item.cardId))
+      .not.toContain('attack-combo');
+    expect((await find('attack-cost:RC attack-damage:30+')).result.map(item => item.cardId))
+      .toContain('attack-combo');
+  });
+
+  test('requires attack names and damage modifiers to match one attack and negates attack names', async () => {
+    expect((await find('attack:"Flame Rush" attack-damage:30+')).result.map(item => item.cardId))
+      .toContain('attack-combo');
+    expect((await find('attack:"Flame Rush" attack-damage:30×')).result.map(item => item.cardId))
+      .not.toContain('attack-combo');
+    expect((await find('attack:"Flame Rush" attack-damage:60')).result.map(item => item.cardId))
+      .not.toContain('attack-combo');
+    expect((await find('attack:"Tidal Boost" attack-damage:30×')).result.map(item => item.cardId))
+      .toContain('attack-combo');
+    expect((await find('!attack:"Flame Rush"')).result.map(item => item.cardId))
+      .not.toContain('attack-combo');
   });
 });

@@ -43,6 +43,27 @@ const numericOperatorMap: Record<string, string> = {
   '!<=': 'not-less-or-equal',
 };
 
+const costOperatorMap: Record<string, string> = {
+  ':':   'include',
+  '!:':  'not-include',
+  '=':   'is',
+  '!=':  'is-not',
+  '>':   'greater-than',
+  '!>':  'not-greater-than',
+  '>=':  'greater-or-equal',
+  '!>=': 'not-greater-or-equal',
+  '<':   'less-than',
+  '!<':  'not-less-than',
+  '<=':  'less-or-equal',
+  '!<=': 'not-less-or-equal',
+};
+
+const damageOperatorMap: Record<string, string> = {
+  ...numericOperatorMap,
+  '~:':  'match',
+  '!~:': 'not-match',
+};
+
 function localeName(value: string, i18n: I18N): string {
   const parts = value.split(',');
   if (parts.length === 0 || parts.some(part => !localeValues.has(part))) {
@@ -108,6 +129,14 @@ export const text = cc
 export const attack = cc
   .commands.attack
   .apply({ id: 'attack' });
+
+export const attackCost = cc
+  .commands.attackCost
+  .explain((args, i18n) => defaultTranslate(args, i18n, 'attack-cost', costOperatorMap));
+
+export const attackDamage = cc
+  .commands.attackDamage
+  .explain((args, i18n) => defaultTranslate(args, i18n, 'attack-damage', damageOperatorMap));
 
 export const ability = cc
   .commands.ability
@@ -193,7 +222,14 @@ export const hp = cc
 
 export const retreat = cc
   .commands.retreat
-  .explain((args, i18n) => explainNumeric(args, i18n, 'retreat'));
+  .explain((args, i18n) => {
+    const value = String(args.value);
+    if (value.toLowerCase() === 'null' || /^\d+$/.test(value)) {
+      return explainNumeric(args, i18n, 'retreat');
+    }
+
+    return defaultTranslate(args, i18n, 'retreat', costOperatorMap);
+  });
 
 export const lang = cc
   .commands.lang

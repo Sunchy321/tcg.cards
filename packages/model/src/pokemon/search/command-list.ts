@@ -41,6 +41,34 @@ export const attack = c
   })
   .done();
 
+export const attackCost = c
+  .all
+  .id('attack-cost')
+  .alt('ac')
+  .logical({
+    valueClass:          'custom',
+    nullSemantics:       'sql-unknown',
+    textSemantics:       'not-applicable',
+    collectionSemantics: 'not-applicable',
+    expansion:           ['card.attacks.cost'],
+  })
+  .done();
+
+export const attackDamage = c
+  .all
+  .op([':', '~:', '=', '<', '<=', '>', '>='])
+  .regex(true)
+  .id('attack-damage')
+  .alt('ad')
+  .logical({
+    valueClass:          'custom',
+    nullSemantics:       'sql-unknown',
+    textSemantics:       'not-applicable',
+    collectionSemantics: 'not-applicable',
+    expansion:           ['card.attacks.damage'],
+  })
+  .done();
+
 export const ability = c
   .text
   .alt('ab')
@@ -124,9 +152,14 @@ export const hp = c
   .done();
 
 export const retreat = c
-  .number
+  .all
+  .id('retreat')
   .logical({
-    expansion: ['card.retreat'],
+    valueClass:          'custom',
+    nullSemantics:       'handler-defined',
+    textSemantics:       'not-applicable',
+    collectionSemantics: 'not-applicable',
+    expansion:           ['card.retreat'],
   })
   .done();
 

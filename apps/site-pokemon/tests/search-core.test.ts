@@ -64,6 +64,40 @@ test('builds and parses card fact and text filters', () => {
   expect(buildAdvancedSearchDSL(parsed)).toBe(dsl);
 });
 
+test('builds and parses attack cost, attack damage, and retreat cost filters', () => {
+  const state = createAdvancedSearchState();
+  state.attack = 'Flame Rush';
+  state.attackCost = { operator: '>=', value: 'RC', negative: false };
+  state.attackDamage = { operator: ':', value: '30+', negative: true };
+  state.retreat = { operator: '=', value: 'CC', negative: false };
+
+  const dsl = buildAdvancedSearchDSL(state);
+  expect(dsl).toBe('attack:"Flame Rush" attack-cost>=RC !attack-damage:30+ retreat=CC');
+
+  const parsed = createAdvancedSearchState();
+  const result = parseAdvancedSearchDSL(dsl, parsed);
+  expect(result).toEqual({ preserved: [], complete: true });
+  expect(parsed).toEqual(state);
+  expect(buildAdvancedSearchDSL(parsed)).toBe(dsl);
+});
+
+test('parses cost and damage aliases and preserves regex damage queries', () => {
+  const state = createAdvancedSearchState();
+  const result = parseAdvancedSearchDSL(
+    'ac:{R}{C} !ad:30× ad~:^30\\+$ retreat:{C}{C}',
+    state,
+  );
+
+  expect(result).toEqual({
+    preserved: ['ad~:^30\\+$'],
+    complete:  false,
+  });
+  expect(state.attackCost).toEqual({ operator: ':', value: '{R}{C}', negative: false });
+  expect(state.attackDamage).toEqual({ operator: ':', value: '30×', negative: true });
+  expect(state.retreat).toEqual({ operator: ':', value: '{C}{C}', negative: false });
+  expect(buildAdvancedSearchDSL(state)).toBe('attack-cost:{R}{C} !attack-damage:30× retreat:{C}{C}');
+});
+
 test('parses new command aliases and numeric negation into canonical fields', () => {
   const state = createAdvancedSearchState();
   const result = parseAdvancedSearchDSL(

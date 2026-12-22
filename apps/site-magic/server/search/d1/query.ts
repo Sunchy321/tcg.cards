@@ -35,8 +35,8 @@ import { searchCostFixedSymbols } from '@tcg-cards/db/schema/shared/magic/search
 
 import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
 
-import type { CostDimensions } from '../command/cost-order';
-import { costComparison, parseCostTerm } from '../command/cost-order';
+import type { CostDimensions } from '#search/server/cost-order';
+import { costComparison, parseCostTerm } from '#search/server/cost-order';
 import type { CapabilityGap, DatasetDescriptor, LogicalQuery, QueryRequest, ResolvedCommand } from '#search/logical';
 import { describeLogicalCommand } from '#search/command/semantics';
 import type { CommonServerCommand } from '#search/server/command';

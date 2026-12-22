@@ -6,12 +6,18 @@ import { QueryError } from '#search/command/error';
 import type { CommandArgType } from '#search/command/types';
 import { parseAmbitValue } from '#search/server/ambit';
 import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
+import { costComparison } from '#search/server/cost-order';
 import { pgRegexSource } from '#search/regex';
 
 import { and, asc, not, or, sql } from 'drizzle-orm';
 import type { SQL, SQLWrapper } from 'drizzle-orm';
 
 import { model } from '@tcg-cards/model/pokemon/search';
+import {
+  parsePokemonCostExpression,
+  parsePokemonDamageExpression,
+  type PokemonCostCounts,
+} from '@tcg-cards/model/pokemon/search/cost';
 import { parsePokemonOrderValue } from '@tcg-cards/model/pokemon/search/order';
 import {
   isPokemonKindValue,
@@ -21,6 +27,13 @@ import {
 import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import { CardLocalization, Print } from '#schema/remote/pokemon';
 
+import {
+  attackCostTokensSql,
+  attackDamageModifierSql,
+  attackDamageValueSql,
+  pokemonCostDimensions,
+  retreatCostTokensSql,
+} from './cost';
 import { CardSearchView } from './schema';
 
 const cs = create
@@ -138,7 +151,7 @@ export const text = cs
     },
   ));
 
-/** Matches localized attack names on one localization record. */
+/** Matches localized attack names, using all localizations for negation. */
 export const attack = cs
   .commands.attack
   .handler((args, { table }) => textColumn(
@@ -149,7 +162,7 @@ export const attack = cs
       },
       table,
     },
-    t => t.attackNames as unknown as typeof CardSearchView.name,
+    t => (args.qualifier.includes('!') ? t.allAttackNames : t.attackName) as unknown as typeof CardSearchView.name,
     {
       value:     args.value as string | RegExp,
       operator:  args.operator as ':' | '=',
@@ -157,6 +170,177 @@ export const attack = cs
       argType:   args.argType,
     },
   ));
+
+/** Compares one normalized attack cost token array against a parsed cost term. */
+function compareAttackCost(
+  tokens: SQLWrapper,
+  operator: string,
+  parsed: PokemonCostCounts,
+): SQL {
+  return costComparison(pokemonCostDimensions(tokens), operator, {
+    genericCount: 0,
+    symbolCounts: parsed.symbolCounts,
+  });
+}
+
+/** Builds the positive per-attack cost predicate on the current attack row. */
+function attackCostRowPredicate(
+  table: typeof CardSearchView,
+  operator: string,
+  parsed: PokemonCostCounts,
+): SQL {
+  return and(
+    sql`${table.attackCost} IS NOT NULL`,
+    compareAttackCost(table.attackCost, operator, parsed),
+  )!;
+}
+
+/** Builds the card-level EXISTS predicate over every attack for negated cost conditions. */
+function attackCostCardPredicate(
+  table: typeof CardSearchView,
+  operator: string,
+  parsed: PokemonCostCounts,
+): SQL {
+  return sql`EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(${table.cardAttacks}) AS card_attack(item)
+    CROSS JOIN LATERAL (
+      SELECT ${attackCostTokensSql(sql`card_attack.item`)} AS tokens
+    ) AS card_cost
+    WHERE ${compareAttackCost(sql`card_cost.tokens`, operator, parsed)}
+  )`;
+}
+
+/** Matches any attack's energy cost with Magic-style per-symbol partial comparisons. */
+export const attackCost = cs
+  .commands.attackCost
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (typeof value !== 'string') {
+      throw new QueryError({ type: 'invalid-operator', payload: { operator } });
+    }
+
+    const groups = argType === 'id' ? splitValueGroups(value) : [[value]];
+    const parseTerm = (term: string) => {
+      const parsed = parsePokemonCostExpression(term);
+      if (parsed == null) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+      return parsed;
+    };
+
+    if (qualifier.includes('!')) {
+      return not(matchValueGroups(groups, term => (
+        attackCostCardPredicate(table, operator, parseTerm(term))
+      )));
+    }
+
+    return matchValueGroups(groups, term => (
+      attackCostRowPredicate(table, operator, parseTerm(term))
+    ));
+  });
+
+/** Maps equality-style damage operators to SQL comparison operators. */
+function damageComparisonOperator(operator: string): string {
+  if (![':', '=', '>', '>=', '<', '<='].includes(operator)) {
+    throw new QueryError({ type: 'invalid-operator', payload: { operator } });
+  }
+
+  return operator === ':' ? '=' : operator;
+}
+
+/** Builds the positive per-attack damage predicate on the current attack row. */
+function attackDamageRowPredicate(
+  table: typeof CardSearchView,
+  operator: string,
+  parsed: NonNullable<ReturnType<typeof parsePokemonDamageExpression>>,
+): SQL {
+  const comparison = sql`${table.attackDamageValue} ${sql.raw(damageComparisonOperator(operator))} ${parsed.value}`;
+  const positive = and(
+    sql`${table.attackDamageValue} IS NOT NULL`,
+    comparison,
+    ...(parsed.modifier == null
+      ? []
+      : [sql`${table.attackDamageModifier} = ${parsed.modifier}`]),
+  )!;
+
+  return positive;
+}
+
+/** Builds the card-level EXISTS predicate over every attack for negated damage conditions. */
+function attackDamageCardPredicate(
+  table: typeof CardSearchView,
+  operator: string,
+  parsed: NonNullable<ReturnType<typeof parsePokemonDamageExpression>>,
+): SQL {
+  const comparison = sql.raw(damageComparisonOperator(operator));
+
+  return sql`EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(${table.cardAttacks}) AS card_attack(item)
+    CROSS JOIN LATERAL (
+      SELECT
+        ${attackDamageValueSql(sql`card_attack.item->>'damage'`)} AS damage_value,
+        ${attackDamageModifierSql(sql`card_attack.item->>'damage'`)} AS damage_modifier
+    ) AS card_damage
+    WHERE card_damage.damage_value IS NOT NULL
+      AND card_damage.damage_value ${comparison} ${parsed.value}
+      ${parsed.modifier == null
+        ? sql``
+        : sql`AND card_damage.damage_modifier = ${parsed.modifier}`}
+  )`;
+}
+
+/** Matches attack damage numerically, with optional printed modifier equality, or by regex. */
+export const attackDamage = cs
+  .commands.attackDamage
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (value instanceof RegExp || operator === '~:') {
+      if (![':', '=', '~:'].includes(operator)) {
+        throw new QueryError({ type: 'invalid-operator', payload: { operator } });
+      }
+
+      const source = value instanceof RegExp ? value.source : pgRegexSource(String(value));
+      const effective = operator === '=' && value instanceof RegExp
+        ? (source.startsWith('^') && source.endsWith('$') ? source : `^${source}$`)
+        : source;
+      const rowMatch = sql`regexp_like(COALESCE(${table.attackDamage}, ''), ${effective}, 'i')`;
+
+      if (!qualifier.includes('!')) {
+        return rowMatch;
+      }
+
+      const cardMatch = sql`EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(${table.cardAttacks}) AS card_attack(item)
+        WHERE regexp_like(COALESCE(card_attack.item->>'damage', ''), ${effective}, 'i')
+      )`;
+
+      return not(cardMatch);
+    }
+
+    if (typeof value !== 'string') {
+      throw new QueryError({ type: 'invalid-operator', payload: { operator } });
+    }
+
+    const groups = argType === 'id' ? splitValueGroups(value) : [[value]];
+    const parseTerm = (term: string) => {
+      const parsed = parsePokemonDamageExpression(term);
+      if (parsed == null) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+      return parsed;
+    };
+
+    if (qualifier.includes('!')) {
+      return not(matchValueGroups(groups, term => (
+        attackDamageCardPredicate(table, operator, parseTerm(term))
+      )));
+    }
+
+    return matchValueGroups(groups, term => (
+      attackDamageRowPredicate(table, operator, parseTerm(term))
+    ));
+  });
 
 /** Matches localized ability names on one localization record. */
 export const ability = cs
@@ -445,10 +629,50 @@ function retreatValue(table: typeof CardSearchView): SQL {
   return sql`case when ${table.kind} = 'pokemon' then ${table.retreat} else null end`;
 }
 
-/** Matches retreat cost with nullable numeric comparison semantics. */
+/** Reports whether every retreat term uses the numeric or null form. */
+function isNumericRetreatValue(value: string, argType?: CommandArgType): boolean {
+  const groups = argType === 'id' ? splitValueGroups(value) : [[value]];
+  return groups.every(group => group.every(term => {
+    const trimmed = term.trim();
+    return /^\d+$/.test(trimmed) || trimmed.toLowerCase() === 'null';
+  }));
+}
+
+/** Matches retreat numerically or as a color-kinded cost expression. */
 export const retreat = cs
   .commands.retreat
-  .handler((args, { table }) => numericMatch(retreatValue(table), args as any));
+  .handler((args, { table }) => {
+    if (typeof args.value !== 'string') {
+      throw new QueryError({ type: 'invalid-operator', payload: { operator: args.operator } });
+    }
+
+    if (isNumericRetreatValue(args.value, args.argType)) {
+      return numericMatch(retreatValue(table), args as any);
+    }
+
+    if (![':', '=', '>', '>=', '<', '<='].includes(args.operator)) {
+      throw new QueryError({ type: 'invalid-operator', payload: { operator: args.operator } });
+    }
+
+    const groups = args.argType === 'id' ? splitValueGroups(args.value) : [[args.value]];
+    const tokens = retreatCostTokensSql(table.kind, table.retreat);
+    const matchTerm = (term: string) => {
+      const parsed = parsePokemonCostExpression(term);
+      if (parsed == null) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      const positive = costComparison(pokemonCostDimensions(tokens), args.operator, {
+        genericCount: 0,
+        symbolCounts: parsed.symbolCounts,
+      });
+
+      return and(sql`${tokens} IS NOT NULL`, positive)!;
+    };
+
+    const combined = matchValueGroups(groups, matchTerm);
+    return args.qualifier.includes('!') ? not(combined) : combined;
+  });
 
 /** Builds the normalized type-token membership predicate against one card. */
 function typeHasToken(types: SQLWrapper, token: string): SQL {

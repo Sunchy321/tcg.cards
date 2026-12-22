@@ -22,24 +22,26 @@ export type PokemonNumericFieldState = {
 
 /** Form state mirrored from and into the search DSL. */
 export type PokemonAdvancedSearchState = {
-  keyword:     string;
-  name:        string;
-  text:        string;
-  ruby:        string;
-  attack:      string;
-  ability:     string;
-  rule:        string;
-  evolvesFrom: string;
-  kind:        '' | PokemonKindValue;
-  type:        string;
-  subtype:     string;
-  marker:      string;
-  stage:       string;
-  level:       PokemonNumericFieldState;
-  hp:          PokemonNumericFieldState;
-  retreat:     PokemonNumericFieldState;
-  scope:       PokemonSearchScope;
-  lang:        string;
+  keyword:      string;
+  name:         string;
+  text:         string;
+  ruby:         string;
+  attack:       string;
+  attackCost:   PokemonNumericFieldState;
+  attackDamage: PokemonNumericFieldState;
+  ability:      string;
+  rule:         string;
+  evolvesFrom:  string;
+  kind:         '' | PokemonKindValue;
+  type:         string;
+  subtype:      string;
+  marker:       string;
+  stage:        string;
+  level:        PokemonNumericFieldState;
+  hp:           PokemonNumericFieldState;
+  retreat:      PokemonNumericFieldState;
+  scope:        PokemonSearchScope;
+  lang:         string;
 };
 
 /** Result of reverse-parsing a DSL query into the advanced form state. */
@@ -60,24 +62,26 @@ function createNumericFieldState(): PokemonNumericFieldState {
 /** Creates a blank advanced search state. */
 export function createAdvancedSearchState(): PokemonAdvancedSearchState {
   return {
-    keyword:     '',
-    name:        '',
-    text:        '',
-    ruby:        '',
-    attack:      '',
-    ability:     '',
-    rule:        '',
-    evolvesFrom: '',
-    kind:        '',
-    type:        '',
-    subtype:     '',
-    marker:      '',
-    stage:       '',
-    level:       createNumericFieldState(),
-    hp:          createNumericFieldState(),
-    retreat:     createNumericFieldState(),
-    scope:       '',
-    lang:        '',
+    keyword:      '',
+    name:         '',
+    text:         '',
+    ruby:         '',
+    attack:       '',
+    attackCost:   createNumericFieldState(),
+    attackDamage: createNumericFieldState(),
+    ability:      '',
+    rule:         '',
+    evolvesFrom:  '',
+    kind:         '',
+    type:         '',
+    subtype:      '',
+    marker:       '',
+    stage:        '',
+    level:        createNumericFieldState(),
+    hp:           createNumericFieldState(),
+    retreat:      createNumericFieldState(),
+    scope:        '',
+    lang:         '',
   };
 }
 
@@ -122,6 +126,39 @@ function buildNumericField(
   return `${prefix}${command}${field.operator}${value}`;
 }
 
+/** Builds one comparison command whose value accepts cost or damage syntax. */
+function buildComparisonField(
+  field: PokemonNumericFieldState,
+  command: string,
+): string | null {
+  const value = field.value.trim();
+  if (value === '') {
+    return null;
+  }
+
+  const prefix = field.negative ? '!' : '';
+  return `${prefix}${command}${field.operator}${quoteSearchValue(value)}`;
+}
+
+/** Builds the retreat command from either numeric or energy-cost form. */
+function buildRetreatField(field: PokemonNumericFieldState): string | null {
+  const value = field.value.trim();
+  if (value === '') {
+    return null;
+  }
+
+  const prefix = field.negative ? '!' : '';
+  if (value.toLowerCase() === 'null') {
+    return field.operator === ':' ? `${prefix}retreat:null` : null;
+  }
+
+  if (/^\d+$/.test(value)) {
+    return `${prefix}retreat${field.operator}${value}`;
+  }
+
+  return `${prefix}retreat${field.operator}${quoteSearchValue(value)}`;
+}
+
 /** Builds DSL text from the advanced form state plus preserved unrepresentable terms. */
 export function buildAdvancedSearchDSL(
   state: PokemonAdvancedSearchState,
@@ -143,6 +180,15 @@ export function buildAdvancedSearchDSL(
   addText('text', state.text);
   addText('ruby', state.ruby);
   addText('attack', state.attack);
+  for (const [command, field] of [
+    ['attack-cost', state.attackCost],
+    ['attack-damage', state.attackDamage],
+  ] as const) {
+    const built = buildComparisonField(field, command);
+    if (built != null) {
+      parts.push(built);
+    }
+  }
   addText('ability', state.ability);
   addText('rule', state.rule);
   addText('evolves-from', state.evolvesFrom);
@@ -162,12 +208,16 @@ export function buildAdvancedSearchDSL(
   for (const [command, field] of [
     ['level', state.level],
     ['hp', state.hp],
-    ['retreat', state.retreat],
   ] as const) {
     const built = buildNumericField(field, command);
     if (built != null) {
       parts.push(built);
     }
+  }
+
+  const retreat = buildRetreatField(state.retreat);
+  if (retreat != null) {
+    parts.push(retreat);
   }
 
   if (state.scope !== '') {
@@ -219,7 +269,9 @@ type CommandTarget
     | { kind: 'kind' }
     | { kind: 'type' }
     | { kind: 'identifier', field: 'subtype' | 'marker' | 'stage' }
-    | { kind: 'numeric', field: 'level' | 'hp' | 'retreat' }
+    | { kind: 'numeric', field: 'level' | 'hp' }
+    | { kind: 'retreat' }
+    | { kind: 'comparison', field: 'attackCost' | 'attackDamage' }
     | { kind: 'lang' }
     | { kind: 'scope' };
 
@@ -235,6 +287,12 @@ function resolveCommandTarget(command: string): CommandTarget | null {
   case 'attack':
   case 'atk':
     return { kind: 'text', field: 'attack' };
+  case 'attack-cost':
+  case 'ac':
+    return { kind: 'comparison', field: 'attackCost' };
+  case 'attack-damage':
+  case 'ad':
+    return { kind: 'comparison', field: 'attackDamage' };
   case 'ability':
   case 'ab':
     return { kind: 'text', field: 'ability' };
@@ -263,7 +321,7 @@ function resolveCommandTarget(command: string): CommandTarget | null {
   case 'hp':
     return { kind: 'numeric', field: 'hp' };
   case 'retreat':
-    return { kind: 'numeric', field: 'retreat' };
+    return { kind: 'retreat' };
   case 'lang':
   case 'l':
     return { kind: 'lang' };
@@ -293,11 +351,11 @@ function applySimpleExpression(
 
   const negatedQualifier = expr.qual?.includes('!') ?? false;
   const negative = negatedQualifier !== forceNegative;
-  const usedKey = target.kind === 'text' || target.kind === 'identifier' || target.kind === 'numeric'
+  const usedKey = target.kind === 'text' || target.kind === 'identifier' || target.kind === 'numeric' || target.kind === 'comparison'
     ? target.field
     : target.kind;
 
-  if (target.kind !== 'numeric' && negative) {
+  if (!['numeric', 'retreat', 'comparison'].includes(target.kind) && negative) {
     return false;
   }
   if (context.used.has(usedKey)) {
@@ -359,6 +417,49 @@ function applySimpleExpression(
     state[target.field] = {
       operator: expr.op as PokemonNumericOperator,
       value:    isNull ? 'null' : trimmed,
+      negative,
+    };
+    return true;
+  }
+
+  if (target.kind === 'retreat') {
+    if (![':', '=', '>', '>=', '<', '<='].includes(expr.op)) {
+      return false;
+    }
+
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      return false;
+    }
+
+    const isNull = trimmed.toLowerCase() === 'null';
+    if (isNull && expr.op !== ':') {
+      return false;
+    }
+
+    context.used.add('retreat');
+    state.retreat = {
+      operator: expr.op as PokemonNumericOperator,
+      value:    isNull ? 'null' : trimmed,
+      negative,
+    };
+    return true;
+  }
+
+  if (target.kind === 'comparison') {
+    if (![':', '=', '>', '>=', '<', '<='].includes(expr.op)) {
+      return false;
+    }
+
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      return false;
+    }
+
+    context.used.add(target.field);
+    state[target.field] = {
+      operator: expr.op as PokemonNumericOperator,
+      value:    trimmed,
       negative,
     };
     return true;

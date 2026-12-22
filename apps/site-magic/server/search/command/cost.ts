@@ -13,8 +13,8 @@ import { costTokensSql } from '@tcg-cards/db/search-cost';
 
 import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
 
-import type { CostDimensions, ParsedCostTerm } from './cost-order';
-import { costComparison, parseCostTerm } from './cost-order';
+import type { CostDimensions, ParsedCostTerm } from '#search/server/cost-order';
+import { costComparison, parseCostTerm } from '#search/server/cost-order';
 
 /** The `search_costs` dictionary, or a stand-in table exposing the same columns. */
 type CostDictionary = typeof SearchCost;

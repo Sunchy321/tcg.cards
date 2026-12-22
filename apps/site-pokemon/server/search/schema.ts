@@ -1,13 +1,15 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
-import { integer, pgTable, text } from 'drizzle-orm/pg-core';
+import { integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 
 import type { createDb } from '@tcg-cards/db';
 import { Card, CardLocalization, locale as localeColumn } from '#schema/remote/pokemon';
 
+import { attackCostTokensSql, attackDamageModifierSql, attackDamageValueSql } from './cost';
+
 /**
- * Shape used to compile shared search queries against one card-localization
- * pair. It is an inline subquery alias, not a database table or view.
+ * Shape used to compile shared search queries against one card, localization
+ * and attack row. It is an inline subquery alias, not a database table or view.
  */
 export const CardSearchView = pgTable('card_search_view', {
   cardId:  text('card_id').notNull(),
@@ -26,9 +28,17 @@ export const CardSearchView = pgTable('card_search_view', {
   rubyName:     text('ruby_name'),
   evolvesFrom:  text('evolves_from'),
   text:         text('text'),
-  attackNames:  text('attack_names'),
   abilityNames: text('ability_names'),
   rules:        text('rules'),
+
+  attackPosition:       integer('attack_position'),
+  attackName:           text('attack_name'),
+  attackCost:           text('attack_cost').array(),
+  attackDamage:         text('attack_damage'),
+  attackDamageValue:    integer('attack_damage_value'),
+  attackDamageModifier: text('attack_damage_modifier'),
+  allAttackNames:       text('all_attack_names'),
+  cardAttacks:          jsonb('card_attacks'),
 
   displaySet:         text('display_set'),
   displayNumber:      text('display_number'),
@@ -68,7 +78,7 @@ const allCardTextSql = sql<string | null>`nullif(concat_ws(
   nullif(${rulesTextSql}, '')
 ), '')`;
 
-/** Builds the card joined to each active localization record for search matching. */
+/** Builds the card joined to each active localization and attack row for search matching. */
 export function cardSearchViewRows(database: ReturnType<typeof createDb>) {
   return database
     .select({
@@ -88,9 +98,28 @@ export function cardSearchViewRows(database: ReturnType<typeof createDb>) {
       rubyName:     CardLocalization.rubyName,
       evolvesFrom:  CardLocalization.evolvesFrom,
       text:         allCardTextSql.as('text'),
-      attackNames:  moveNamesSql(sql`${CardLocalization.attacks}`).as('attack_names'),
       abilityNames: moveNamesSql(sql`${CardLocalization.abilities}`).as('ability_names'),
       rules:        rulesTextSql.as('rules'),
+
+      attackPosition: sql<number | null>`card_attack.ord::int`.as('attack_position'),
+      attackName:     sql<string | null>`(
+        select loc_attack.item->>'name'
+        from jsonb_array_elements(${CardLocalization.attacks}) with ordinality as loc_attack(item, ord)
+        where loc_attack.ord = card_attack.ord
+        limit 1
+      )`.as('attack_name'),
+      attackCost:           attackCostTokensSql(sql`card_attack.item`).as('attack_cost'),
+      attackDamage:         sql<string | null>`card_attack.item->>'damage'`.as('attack_damage'),
+      attackDamageValue:    attackDamageValueSql(sql`card_attack.item->>'damage'`).as('attack_damage_value'),
+      attackDamageModifier: attackDamageModifierSql(sql`card_attack.item->>'damage'`).as('attack_damage_modifier'),
+      allAttackNames:       sql<string>`COALESCE((
+        select string_agg(loc_attack.item->>'name', ${newline})
+        from ${CardLocalization} as all_card_localizations
+        cross join lateral jsonb_array_elements(all_card_localizations.attacks) as loc_attack(item)
+        where all_card_localizations.card_id = ${Card.cardId}
+          and all_card_localizations.deleted_at is null
+      ), '')`.as('all_attack_names'),
+      cardAttacks: sql`${Card.attacks}`.as('card_attacks'),
     })
     .from(Card)
     .leftJoin(
@@ -99,6 +128,10 @@ export function cardSearchViewRows(database: ReturnType<typeof createDb>) {
         eq(CardLocalization.cardId, Card.cardId),
         isNull(CardLocalization.deletedAt),
       ),
+    )
+    .leftJoinLateral(
+      sql`jsonb_array_elements(${Card.attacks}) with ordinality as card_attack(item, ord)`,
+      sql`true`,
     )
     .where(isNull(Card.deletedAt));
 }
