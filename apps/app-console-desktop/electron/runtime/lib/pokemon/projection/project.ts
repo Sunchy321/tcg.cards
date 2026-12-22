@@ -7,6 +7,8 @@ import type { PieceFormat, Print, PrintedText, PrintReference, PrintSpecies } fr
 import type { Set as PokemonSetModel } from '@tcg-cards/model/pokemon/schema/set';
 import type { Species as PokemonSpeciesModel } from '@tcg-cards/model/pokemon/schema/species';
 
+import { normalizeCardWording } from '@tcg-cards/shared/pokemon/card-symbol';
+
 import { canonicalJson } from '../cardcorpus/canonical';
 import {
   allocateNewCardIds,
@@ -856,6 +858,47 @@ function identityTextSource(body: Record<string, unknown> | null): ProjectionSou
   };
 }
 
+/** Normalize wording after identity allocation, sharing it across standard and printed text. */
+function projectWording(
+  body: Record<string, unknown> | null,
+  card: ProjectionSourceCard,
+  warnings: WarningCollector,
+): Record<string, unknown> | null {
+  if (!body) {
+    return null;
+  }
+
+  const unknown = new Set<string>();
+  const normalize = (value: unknown) => typeof value === 'string'
+    ? normalizeCardWording(value, token => unknown.add(token))
+    : value;
+  const result = { ...body };
+  for (const field of ['abilities', 'attacks', 'rules']) {
+    const entries = body[field];
+    if (!Array.isArray(entries)) {
+      continue;
+    }
+    result[field] = entries.map(entry => {
+      const item = asRecord(entry);
+      if (!item) {
+        return entry;
+      }
+      // Move labels are structural codes. Rule labels are localized prose.
+      const title = field === 'rules' ? 'label' : 'name';
+      return { ...item, [title]: normalize(item[title]), text: normalize(item.text) };
+    });
+  }
+  if (Array.isArray(body.effect)) {
+    result.effect = body.effect.map(normalize);
+  }
+  result.flavor = normalize(body.flavor);
+
+  for (const token of unknown) {
+    warnings.add('unknown_text_symbol', `${card.setId}/${card.cardId}`, `无法识别卡文符号 ${token}，已保留原文。`);
+  }
+  return result;
+}
+
 /** Maps one source text body into a localized move list. */
 function projectMoves(value: unknown): MoveLocalization[] {
   if (!Array.isArray(value)) return [];
@@ -1460,6 +1503,7 @@ function projectPrintCandidates(options: {
   kind:      CardKind;
   cards:     readonly ProjectionSourceCard[];
   textByKey: ReadonlyMap<string, ProjectionSourceTextRow>;
+  wording:   ReadonlyMap<string, Record<string, unknown> | null>;
 }): PrintCandidate[] {
   const { cardId, kind, cards, textByKey } = options;
   const candidates: PrintCandidate[] = [];
@@ -1488,7 +1532,7 @@ function projectPrintCandidates(options: {
       cardKindOf(card, textBodyOf(textRow)) ?? kind,
       card,
       textRow,
-      usableTextBody(textRow, kind),
+      options.wording.get(sourceKey) ?? null,
     );
 
     for (const [splitKey, groupVariants] of groups) {
@@ -2613,6 +2657,7 @@ export function computeProjection(snapshot: {
     );
     cards.push(buildDesiredCard(cardId, resolved.kind, standardRules));
 
+    const wording = new Map<string, Record<string, unknown> | null>();
     const localeRepresentative = new Map<MainLocale, {
       textRow: ProjectionSourceTextRow | undefined;
       card:    ProjectionSourceCard;
@@ -2624,8 +2669,10 @@ export function computeProjection(snapshot: {
         warnings.add('unsupported_language', `${card.setId}/${card.cardId}`, '来源卡牌使用了暂不支持的语言。');
         continue;
       }
-      const textRow = textByKey.get(sourceRowKey(card.setId, card.cardId));
-      const body = usableTextBody(textRow, resolved.kind);
+      const key = sourceRowKey(card.setId, card.cardId);
+      const textRow = textByKey.get(key);
+      const body = projectWording(usableTextBody(textRow, resolved.kind), card, warnings);
+      wording.set(key, body);
       const existing = localeRepresentative.get(locale);
       if (!existing) {
         localeRepresentative.set(locale, { textRow, card, body });
@@ -2648,6 +2695,7 @@ export function computeProjection(snapshot: {
       kind:  resolved.kind,
       cards: resolved.orderedCards,
       textByKey,
+      wording,
     }));
 
     for (const key of resolved.sourceKeys) {

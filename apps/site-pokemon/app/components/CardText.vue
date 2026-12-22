@@ -2,12 +2,14 @@
   <span class="whitespace-pre-line" :lang="lang">
     <template v-for="(segment, index) in segments" :key="index">
       <template v-if="segment.type === 'text'">{{ segment.text }}</template>
+      <span v-else-if="segment.type === 'separator'" class="font-mono text-transparent tracking-[-1ch]">-</span>
       <EnergySymbol v-else-if="segment.type === 'symbol'" :energy="segment.energy" variant="default" inline />
       <span
-        v-else
+        v-else-if="preview"
         class="pokemon-symbol pokemon-mark"
         :class="{ 'pokemon-mark--logo': context !== 'inline' }"
       >{{ segment.mark }}</span>
+      <template v-else>{{ segment.mark }}</template>
     </template>
   </span>
 </template>
@@ -26,5 +28,9 @@ const props = withDefaults(defineProps<{
   context: 'inline',
 });
 
-const segments = computed(() => splitCardText(props.text, import.meta.dev ? props.context : undefined));
+const preview = import.meta.dev;
+const segments = computed(() => splitCardText(
+  props.text,
+  preview || props.context === 'inline' ? props.context : undefined,
+));
 </script>

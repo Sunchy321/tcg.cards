@@ -85,7 +85,7 @@ describe('Pokémon energy symbols', () => {
 describe('Sigilora card mark preview', () => {
   test('preserves name separators and distinguishes case and compound marks', () => {
     for (const [prefix, mark] of [
-      ['Mewtwo-', 'EX'], ['皮卡丘', 'ex'], ['Lapras-', 'GX'], ['Pikachu ', 'V'],
+      ['烈空坐', 'EX'], ['皮卡丘', 'ex'], ['Pikachu ', 'V'],
       ['皮卡丘', 'VMAX'], ['Arceus ', 'VSTAR'], ['皮卡丘', 'V-UNION'],
       ['Greninja ', 'BREAK'], ['Lugia ', 'LEGEND'], ['Lucario ', 'LV.X'],
     ] as const) {
@@ -97,6 +97,20 @@ describe('Sigilora card mark preview', () => {
     for (const mark of ['TAG TEAM', 'ACE SPEC']) {
       expect(splitCardText(mark, 'badge')).toEqual([{ type: 'mark', mark }]);
     }
+  });
+
+  test('retains only the EX and GX name separator as a hidden, selectable hyphen', () => {
+    for (const [name, mark] of [['Mewtwo', 'EX'], ['Lapras', 'GX']] as const) {
+      expect(splitCardText(`${name}-${mark}`, 'name')).toEqual([
+        { type: 'text', text: name },
+        { type: 'separator' },
+        { type: 'mark', mark },
+      ]);
+    }
+    expect(splitCardText('Pokémon-{GX}', 'inline')).toEqual([
+      { type: 'text', text: 'Pokémon-' },
+      { type: 'mark', mark: 'GX' },
+    ]);
   });
 
   test('supports projected tokens and existing wording alongside energy', () => {

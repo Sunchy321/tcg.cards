@@ -100,6 +100,37 @@ function compute(overrides: Partial<Parameters<typeof computeProjection>[0]> = {
 }
 
 describe('Pokémon print and localization golden projection', () => {
+  test('normalizes both wording outputs without changing source, names, identity or costs', () => {
+    const name = 'Lapras-GX';
+    const row = text({
+      name,
+      text: {
+        evolvesFrom: 'Mewtwo-EX',
+        abilities:   [{ label: 'Ability', name: 'V-create', text: '宝可梦【ex】・【V】' }],
+        attacks:     [{ cost: ['Water'], name: 'Ice Beam-GX', text: 'Attach {Water}{Lightning}.', damage: '100' }],
+        rules:       [{ label: 'Pokémon-GX rule', text: 'Pokémon-GX and Pokémon-EX' }],
+        effect:      ['Pokémon VMAX, Pokémon VSTAR, TAG TEAM, Pikachu V-UNION', '{Rainbow}'],
+        flavor:      '{Fire}',
+      },
+    });
+    const original = structuredClone(row);
+    const computed = compute({ cards: [card({ name, englishName: name })], texts: [row] });
+    const expected = {
+      name,
+      evolvesFrom: 'Mewtwo-EX',
+      abilities:   [{ name: 'V-create', text: '宝可梦{ex}・{V}' }],
+      attacks:     [{ name: 'Ice Beam-{GX}', text: 'Attach {W}{L}.' }],
+      rules:       [{ label: 'Pokémon-{GX} rule', text: 'Pokémon-{GX} and Pokémon-{EX}' }],
+      effect:      ['Pokémon {VMAX}, Pokémon {VSTAR}, {TAG TEAM}, Pikachu {V-UNION}', '{Rainbow}'],
+    };
+    expect(computed.localizations[0]).toMatchObject(expected);
+    expect(computed.prints[0]!.printedText).toMatchObject({ ...expected, flavor: '{R}' });
+    expect(computed.prints[0]!.printedText!.attacks[0]!.cost).toEqual(['Water']);
+    expect(computed.cards[0]!.attacks[0]!.cost).toEqual(['Water']);
+    expect(computed.warnings.find(group => group.type === 'unknown_text_symbol')?.total).toBe(1);
+    expect(row).toEqual(original);
+  });
+
   test('merges finish-only variants and splits stamps into a dagger-numbered print', () => {
     const imageA = 'a'.repeat(32);
     const imageB = 'b'.repeat(32);
