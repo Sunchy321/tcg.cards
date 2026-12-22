@@ -29,6 +29,8 @@
     "./hearthstone/search": "./src/hearthstone/search/index.ts",
     "./hearthstone/search/*": "./src/hearthstone/search/*.ts",
     "./yugioh/search": "./src/yugioh/search/index.ts",
-    "./yugioh/search/*": "./src/yugioh/search/*.ts"
+    "./yugioh/search/*": "./src/yugioh/search/*.ts",
+    "./pokemon/search": "./src/pokemon/search/index.ts",
+    "./pokemon/search/*": "./src/pokemon/search/*.ts"
   }
 }

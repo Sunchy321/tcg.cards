@@ -1,8 +1,10 @@
 import { cardTrpc } from './pokemon/card';
+import { searchTrpc } from './pokemon/search';
 
 export const router = {
   pokemon: {
-    card: cardTrpc,
+    card:   cardTrpc,
+    search: searchTrpc,
   },
 };
 
