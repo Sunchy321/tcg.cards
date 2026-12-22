@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { createDb } from '@tcg-cards/db';
+import { assertDisposableTestDatabase, createDb } from '@tcg-cards/db';
 import { eq } from 'drizzle-orm';
 import {
   CardCorpusArtist,
@@ -1389,6 +1389,7 @@ function resultTables(result: Record<string, unknown> | null): TableSummary[] {
 
 beforeEach(async () => {
   if (!database) return;
+  await assertDisposableTestDatabase(database);
   await database.$client`
     TRUNCATE pokemon_data.cardcorpus_changes,
       pokemon_data.cardcorpus_imports,

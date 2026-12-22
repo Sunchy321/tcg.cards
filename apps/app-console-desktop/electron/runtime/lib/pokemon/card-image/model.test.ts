@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:tes
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { and, eq } from 'drizzle-orm';
 
-import { createDb } from '@tcg-cards/db';
+import { assertDisposableTestDatabase, createDb } from '@tcg-cards/db';
 import {
   AssetImage,
   CardImageAssociation,
@@ -102,6 +102,7 @@ describe('Pokémon card image schema classification', () => {
 
 beforeEach(async () => {
   if (!database) return;
+  await assertDisposableTestDatabase(database);
   await database.$client.unsafe(cleanTables);
   setLocalDatabaseUrlOverride(testDatabase!);
 });

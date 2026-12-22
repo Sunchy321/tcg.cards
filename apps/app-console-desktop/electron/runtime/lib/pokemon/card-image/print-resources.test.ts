@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 
-import { createDb } from '@tcg-cards/db';
+import { assertDisposableTestDatabase, createDb } from '@tcg-cards/db';
 import {
   AssetImage,
   Card,
@@ -185,6 +185,7 @@ function manualHistory(
 
 beforeEach(async () => {
   if (!database) return;
+  await assertDisposableTestDatabase(database);
   await database.$client.unsafe(cleanTables);
   setLocalDatabaseUrlOverride(testDatabase!);
 });

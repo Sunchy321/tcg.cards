@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 
-import { createDb } from '@tcg-cards/db';
+import { assertDisposableTestDatabase, createDb } from '@tcg-cards/db';
 import {
   Card,
   CardLocalization,
@@ -212,6 +212,7 @@ async function seedCardDetailSample() {
 
 beforeEach(async () => {
   if (!database) return;
+  await assertDisposableTestDatabase(database);
   await database.$client.unsafe(cleanTables);
   await seedCardDetailSample();
 });

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:tes
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDb } from '@tcg-cards/db';
+import { assertDisposableTestDatabase, createDb } from '@tcg-cards/db';
 import { and, eq } from 'drizzle-orm';
 import {
   AssetImage,
@@ -441,6 +441,7 @@ function sqlTruncate(tables: string[]): string {
 
 beforeEach(async () => {
   if (!database) return;
+  await assertDisposableTestDatabase(database);
   await database!.$client.unsafe(cleanTables);
   setLocalDatabaseUrlOverride(testDatabase!);
 });

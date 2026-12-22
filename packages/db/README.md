@@ -105,6 +105,32 @@ DATABASE_URL="postgres://user:password@localhost:5432/tcg_cards_remote_dev"
 DATABASE_URL="postgres://user:password@db.example.com:5432/tcg_cards_remote_prod"
 ```
 
+## Test Databases
+
+Destructive tests (the Pokémon search/detail/projection/card-image suites) clear tables before each case. They call
+`assertDisposableTestDatabase` from `@tcg-cards/db`, which refuses to run unless the connected PostgreSQL database name
+ends with `_test`. This prevents a test URL from accidentally clearing the local development database.
+
+Create a separate schema copy for tests:
+
+```bash
+createdb tcg_cards_test
+pg_dump --schema-only postgresql://postgres:postgres@localhost:5432/local \
+  | psql postgresql://postgres:postgres@localhost:5432/tcg_cards_test
+```
+
+Then point the test-only variables at the `_test` database, for example:
+
+```bash
+PTCG_SEARCH_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/tcg_cards_test
+PTCG_DETAIL_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/tcg_cards_test
+PTCG_PROJECTION_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/tcg_cards_test
+PTCG_CARD_IMAGE_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/tcg_cards_test
+PTCG_CARDCORPUS_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost:5432/tcg_cards_test
+```
+
+Keep these variables unset when running normal development commands; the tests skip when no test URL is configured.
+
 ## Scripts
 
 | Script | Description |

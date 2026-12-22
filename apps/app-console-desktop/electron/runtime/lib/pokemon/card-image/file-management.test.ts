@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import sharp from 'sharp';
 import { eq } from 'drizzle-orm';
 
-import { createDb } from '@tcg-cards/db';
+import { assertDisposableTestDatabase, createDb } from '@tcg-cards/db';
 import {
   AssetImage,
   CardImageAssociation,
@@ -206,6 +206,7 @@ async function exists(path: string): Promise<boolean> {
 
 beforeEach(async () => {
   if (!database) return;
+  await assertDisposableTestDatabase(database);
   await database.$client.unsafe(cleanTables);
   setLocalDatabaseUrlOverride(testDatabase!);
 });
