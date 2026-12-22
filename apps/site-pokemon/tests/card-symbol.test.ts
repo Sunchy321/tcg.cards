@@ -82,7 +82,7 @@ describe('Pokémon energy symbols', () => {
   });
 });
 
-describe('Sigilora card mark preview', () => {
+describe('Sigilora card marks', () => {
   test('preserves name separators and distinguishes case and compound marks', () => {
     for (const [prefix, mark] of [
       ['烈空坐', 'EX'], ['皮卡丘', 'ex'], ['Pikachu ', 'V'],

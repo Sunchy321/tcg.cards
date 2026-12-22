@@ -21,3 +21,28 @@ This file records the asset sources and license basis for `fonts/pokemon/`.
   the font binary, installing/embedding/redistributing, or re-licensing.
   Until that per-asset audit is completed, this font is **not** declared as
   OFL and no redistribution rights for these assets are assumed.
+
+## 2. Card marks (1.1.0)
+
+- Files: `raw/{default,orb,flat}/mark-*.svg`. The outlines for EX, ex, GX,
+  TAG TEAM, V, VMAX, VSTAR, V-UNION, BREAK, LEGEND and LV.X adapt
+  [EssentiarumTCG v1.00](https://pokemonaaah.net/art/fonts/) by Philippe
+  Van Lieu (Nick15), © 2026. Source files in the author's archive were
+  EssentiarumTCG v1-COLR.otf and v1-SVG.otf. Changes include scaling,
+  spacing, contour assembly, borders and new fills. Inline V-UNION combines
+  the text V with a resized, slanted suffix. ACE SPEC was drawn separately
+  from the side of Prime Catcher (TEF 157/162), rotated for horizontal reading.
+- Print references include Pikachu V-UNION (English SWSH139–142), Mimikyu,
+  Rayquaza EX, Pikachu ex, Greninja BREAK, Lugia LEGEND, Lucario LV.X and
+  Spiritomb from the local card viewer. Additional references from Pokémon
+  TCG API are [Lapras GX](https://images.pokemontcg.io/sm1/35_hires.png),
+  [Pikachu & Zekrom GX](https://images.pokemontcg.io/sm9/33_hires.png),
+  [Pikachu VMAX](https://images.pokemontcg.io/swsh4/44_hires.png) and
+  [Arceus VSTAR](https://images.pokemontcg.io/swsh9/123_hires.png).
+- **Local evaluation only.** The [author's terms, §6](https://pokemonaaah.net/about/legal/)
+  restrict personal use to non-commercial purposes and require permission
+  for redistribution or commercial projects. The download page mentions
+  non-commercial Creative Commons terms without specifying a grant for
+  these derived fonts. Permission for adaptation, embedding and distribution
+  of the outlines and the underlying Pokémon artwork remains unverified.
+  No OFL grant is claimed. Do not publish the SVGs or binaries pending clearance.

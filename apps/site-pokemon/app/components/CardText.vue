@@ -5,11 +5,10 @@
       <span v-else-if="segment.type === 'separator'" class="font-mono text-transparent tracking-[-1ch]">-</span>
       <EnergySymbol v-else-if="segment.type === 'symbol'" :energy="segment.energy" variant="default" inline />
       <span
-        v-else-if="preview"
+        v-else
         class="pokemon-symbol pokemon-mark"
         :class="{ 'pokemon-mark--logo': context !== 'inline' }"
       >{{ segment.mark }}</span>
-      <template v-else>{{ segment.mark }}</template>
     </template>
   </span>
 </template>
@@ -28,9 +27,5 @@ const props = withDefaults(defineProps<{
   context: 'inline',
 });
 
-const preview = import.meta.dev;
-const segments = computed(() => splitCardText(
-  props.text,
-  preview || props.context === 'inline' ? props.context : undefined,
-));
+const segments = computed(() => splitCardText(props.text, props.context));
 </script>

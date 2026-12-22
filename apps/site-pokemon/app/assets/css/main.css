@@ -43,7 +43,7 @@ header .i-i\:pokemon-logo {
 
 @font-face {
   font-family: 'Sigilora Pokemon';
-  src: url('/Sigilora-Pokemon-1.0.0-v0.woff2') format('woff2');
+  src: url('/Sigilora-Pokemon-1.1.0-v0.woff2') format('woff2');
   font-weight: normal;
   font-style: normal;
 }
@@ -51,7 +51,7 @@ header .i-i\:pokemon-logo {
 @supports font-tech(color-COLRv1) {
   @font-face {
     font-family: 'Sigilora Pokemon';
-    src: url('/Sigilora-Pokemon-1.0.0.woff2') format('woff2');
+    src: url('/Sigilora-Pokemon-1.1.0.woff2') format('woff2');
     font-weight: normal;
     font-style: normal;
   }
@@ -80,6 +80,17 @@ header .i-i\:pokemon-logo {
 /* Nudges the glyph's optical center onto the surrounding CJK text center. */
 .pokemon-symbol--inline {
   vertical-align: 0.05em;
+}
+
+.pokemon-symbol.pokemon-mark {
+  white-space: nowrap;
+  text-transform: none;
+  font-weight: normal;
+  font-feature-settings: 'dlig';
+}
+
+.pokemon-mark.pokemon-mark--logo {
+  font-feature-settings: 'dlig', 'ss01';
 }
 
 /* Centers the plus glyph's visual body on the neighboring energy icons. */
