@@ -13,6 +13,7 @@ import type {
   SourceFileRecord,
   SourceFileWrite,
 } from './pipeline';
+import { syncPrintImageResourcesForSource } from './print-resources';
 
 type TransactionDb = Parameters<Parameters<LocalDb['transaction']>[0]>[0];
 type DbExecutor = LocalDb | TransactionDb;
@@ -86,6 +87,8 @@ export function createCardImageRepository(executor: DbExecutor): Repository {
           updatedAt:    now,
         },
       });
+
+      await syncPrintImageResourcesForSource(executor, sourceFile.sourcePictureId, now);
     },
   };
 }

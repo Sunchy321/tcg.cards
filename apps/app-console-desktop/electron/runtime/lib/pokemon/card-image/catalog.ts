@@ -23,6 +23,11 @@ import {
 } from './association';
 import { resolvePokemonCardImageRoot } from './paths';
 import {
+  syncPrintImageResources,
+  targetPrintLocator,
+  type PrintImageLocator,
+} from './print-resources';
+import {
   reconcileSourceTransitions,
   type SourceTransition,
 } from './source-changes';
@@ -221,6 +226,34 @@ export async function syncCardImageCatalog(
     existingTargets: existingTargetFacts,
   });
   const reviewRepository = createSourceChangeRepository(executor);
+  const affectedPrintLocators: PrintImageLocator[] = [];
+  /** Adds one target's current Print locator when it belongs to a printable slot. */
+  const addPrintLocator = (target: DesiredTargetFacts) => {
+    const locator = targetPrintLocator(target);
+    if (locator) {
+      affectedPrintLocators.push(locator);
+    }
+  };
+  for (const target of plan.matched) {
+    if (targetMatches(target.existing, target.desired)) {
+      continue;
+    }
+    addPrintLocator(target.existing);
+    addPrintLocator(target.desired);
+  }
+  for (const target of plan.reassigned) {
+    addPrintLocator(target.existing);
+    addPrintLocator(target.desired);
+  }
+  for (const target of plan.deactivated) {
+    addPrintLocator(target);
+  }
+  for (const target of plan.ambiguous) {
+    addPrintLocator(target.existing);
+  }
+  for (const target of plan.inserted) {
+    addPrintLocator(target);
+  }
 
   // Persist the desired source variant inventory before writing target rows so
   // the materialized facts stay in lockstep with the catalog snapshot.
@@ -438,5 +471,9 @@ export async function syncCardImageCatalog(
       candidates,
       at:                       now,
     });
+  }
+
+  if (affectedPrintLocators.length > 0) {
+    await syncPrintImageResources(executor, affectedPrintLocators, now);
   }
 }

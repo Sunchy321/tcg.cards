@@ -17,6 +17,7 @@ import type {
   ManualTargetState,
   StoredAsset,
 } from './manual';
+import { syncPrintImageResourcesForTargets } from './print-resources';
 
 /** Maps one Drizzle manual-history row onto the shared entry shape. */
 function toHistoryEntry(row: typeof CardImageManualHistory.$inferSelect): ManualHistoryEntry {
@@ -172,6 +173,8 @@ export function createManualCardImageRepository(executor: LocalDb): ManualReposi
             eq(CardImageReview.targetId, input.targetId),
             eq(CardImageReview.status, 'pending'),
           ));
+
+        await syncPrintImageResourcesForTargets(tx, [input.targetId], input.history.createdAt);
       });
     },
 
@@ -200,6 +203,8 @@ export function createManualCardImageRepository(executor: LocalDb): ManualReposi
             eq(CardImageReview.targetId, input.targetId),
             eq(CardImageReview.status, 'pending'),
           ));
+
+        await syncPrintImageResourcesForTargets(tx, [input.targetId], input.history.createdAt);
       });
     },
 
@@ -230,6 +235,8 @@ export function createManualCardImageRepository(executor: LocalDb): ManualReposi
             eq(CardImageReview.targetId, input.targetId),
             eq(CardImageReview.status, 'pending'),
           ));
+
+        await syncPrintImageResourcesForTargets(tx, [input.targetId], input.history.createdAt);
       });
     },
   };

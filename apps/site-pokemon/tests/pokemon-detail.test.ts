@@ -2,11 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 
 import { createDb } from '@tcg-cards/db';
 import {
-  AssetImage,
   Card,
-  CardImageAssociation,
-  CardImageSourceFile,
-  CardImageTarget,
   CardLocalization,
   Print,
   Set as PokemonSet,
@@ -47,8 +43,6 @@ const defaultKey = cardImageKey(defaultSha, 'avif');
 const finishKey = cardImageKey(finishSha, 'avif');
 const defaultSourcePictureId = '1'.repeat(32);
 const finishSourcePictureId = '2'.repeat(32);
-const defaultTargetId = '00000000-0000-4000-8000-000000000001';
-const finishTargetId = '00000000-0000-4000-8000-000000000002';
 
 /** Truncates every table touched by the isolated detail samples. */
 const cleanTables = `TRUNCATE
@@ -59,12 +53,7 @@ const cleanTables = `TRUNCATE
   pokemon.sets,
   pokemon.prints,
   pokemon.card_localizations,
-  pokemon.cards,
-  pokemon_data.card_image_targets,
-  pokemon_data.card_image_source_files,
-  pokemon_data.asset_images,
-  pokemon_data.card_image_source_variants,
-  pokemon_app.card_image_associations
+  pokemon.cards
   CASCADE`;
 
 /** Seeds an isolated sample card with two prints, both characters, species and image resources. */
@@ -157,6 +146,15 @@ async function seedCardDetailSample() {
       finishes:       ['non_holo', 'reverse_holo'],
       image:          defaultSourcePictureId,
       finishImages:   { reverse_holo: finishSourcePictureId },
+      imageResources: {
+        defaultKey,
+        finishKeys:        { non_holo: null, reverse_holo: finishKey },
+        defaultDimensions: { width: 600, height: 825 },
+        finishDimensions:  {
+          non_holo:     null,
+          reverse_holo: { width: 600, height: 825 },
+        },
+      },
     },
     {
       cardId,
@@ -182,6 +180,12 @@ async function seedCardDetailSample() {
       finishes:       ['non_holo'],
       image:          null,
       finishImages:   {},
+      imageResources: {
+        defaultKey:        null,
+        finishKeys:        { non_holo: null },
+        defaultDimensions: null,
+        finishDimensions:  { non_holo: null },
+      },
     },
   ]);
 
@@ -203,73 +207,6 @@ async function seedCardDetailSample() {
   await db.insert(SpeciesLocalization).values([
     { dex: 25, locale: 'en', name: 'Pikachu' },
     { dex: 25, locale: 'ja', name: 'ピカチュウ' },
-  ]);
-
-  await db.insert(AssetImage).values([
-    {
-      key:      defaultKey,
-      format:   'avif',
-      source:   'cardcorpus',
-      sha256:   defaultSha,
-      width:    600,
-      height:   825,
-      byteSize: 12345,
-    },
-    {
-      key:      finishKey,
-      format:   'avif',
-      source:   'cardcorpus',
-      sha256:   finishSha,
-      width:    600,
-      height:   825,
-      byteSize: 23456,
-    },
-  ]);
-  await db.insert(CardImageSourceFile).values([
-    {
-      sourcePictureId: defaultSourcePictureId,
-      assetKey:        defaultKey,
-      sourceUrl:       'https://img.example/default.avif',
-    },
-    {
-      sourcePictureId: finishSourcePictureId,
-      assetKey:        finishKey,
-      sourceUrl:       'https://img.example/finish.avif',
-    },
-  ]);
-  await db.insert(CardImageTarget).values([
-    {
-      id:              defaultTargetId,
-      sourceSetId:     'english/test-set',
-      sourceCardId:    '001',
-      sourceVariantId: 'non-holo',
-      slotKind:        'default',
-      finish:          null,
-      printCardId:     cardId,
-      printSet:        'english/test-set',
-      printNumber:     '001/010',
-      printLang:       'en',
-      sourcePictureId: defaultSourcePictureId,
-      active:          true,
-    },
-    {
-      id:              finishTargetId,
-      sourceSetId:     'english/test-set',
-      sourceCardId:    '001',
-      sourceVariantId: 'reverse-holo',
-      slotKind:        'finish',
-      finish:          'reverse_holo',
-      printCardId:     cardId,
-      printSet:        'english/test-set',
-      printNumber:     '001/010',
-      printLang:       'en',
-      sourcePictureId: finishSourcePictureId,
-      active:          true,
-    },
-  ]);
-  await db.insert(CardImageAssociation).values([
-    { targetId: defaultTargetId, manualAssetKey: null, sourcePictureId: defaultSourcePictureId },
-    { targetId: finishTargetId, manualAssetKey: null, sourcePictureId: finishSourcePictureId },
   ]);
 }
 
@@ -627,6 +564,12 @@ describe('Pokémon detail queries', () => {
       finishes:       ['non_holo'],
       image:          null,
       finishImages:   {},
+      imageResources: {
+        defaultKey:        null,
+        finishKeys:        { non_holo: null },
+        defaultDimensions: null,
+        finishDimensions:  { non_holo: null },
+      },
     });
 
     const printOnly = await readPokemonCardFuzzy(db, { cardId, locale: 'fr' });
@@ -718,14 +661,26 @@ describe('Pokémon detail queries', () => {
       finishes:       ['holo'],
       image:          null,
       finishImages:   {},
+      imageResources: {
+        defaultKey:        defaultKey,
+        finishKeys:        { holo: null },
+        defaultDimensions: { width: 600, height: 825 },
+        finishDimensions:  { holo: null },
+      },
     };
     await db.insert(Print).values([
       {
         ...basePiecePrint,
-        number:        '102/200',
-        pieceGroupId:  'piece-group-test',
-        pieceFormat:   'legend',
-        piecePosition: 2,
+        number:         '102/200',
+        pieceGroupId:   'piece-group-test',
+        pieceFormat:    'legend',
+        piecePosition:  2,
+        imageResources: {
+          defaultKey:        finishKey,
+          finishKeys:        { holo: null },
+          defaultDimensions: { width: 600, height: 825 },
+          finishDimensions:  { holo: null },
+        },
       },
       {
         ...basePiecePrint,
@@ -739,60 +694,6 @@ describe('Pokémon detail queries', () => {
         number:   '101/200†',
         material: 'jumbo',
       },
-    ]);
-    const pieceTargetIds = {
-      101:  '00000000-0000-4000-8000-000000000011',
-      102:  '00000000-0000-4000-8000-000000000012',
-      1011: '00000000-0000-4000-8000-000000000013',
-    };
-    await db.insert(CardImageTarget).values([
-      {
-        id:              pieceTargetIds[101],
-        sourceSetId:     'english/test-set',
-        sourceCardId:    '101',
-        sourceVariantId: 'holo',
-        slotKind:        'default',
-        finish:          null,
-        printCardId:     pieceCardId,
-        printSet:        'english/test-set',
-        printNumber:     '101/200',
-        printLang:       'en',
-        sourcePictureId: defaultSourcePictureId,
-        active:          true,
-      },
-      {
-        id:              pieceTargetIds[102],
-        sourceSetId:     'english/test-set',
-        sourceCardId:    '102',
-        sourceVariantId: 'holo',
-        slotKind:        'default',
-        finish:          null,
-        printCardId:     pieceCardId,
-        printSet:        'english/test-set',
-        printNumber:     '102/200',
-        printLang:       'en',
-        sourcePictureId: finishSourcePictureId,
-        active:          true,
-      },
-      {
-        id:              pieceTargetIds[1011],
-        sourceSetId:     'english/test-set',
-        sourceCardId:    '101',
-        sourceVariantId: 'jumbo',
-        slotKind:        'default',
-        finish:          null,
-        printCardId:     pieceCardId,
-        printSet:        'english/test-set',
-        printNumber:     '101/200†',
-        printLang:       'en',
-        sourcePictureId: defaultSourcePictureId,
-        active:          true,
-      },
-    ]);
-    await db.insert(CardImageAssociation).values([
-      { targetId: pieceTargetIds[101], manualAssetKey: null, sourcePictureId: defaultSourcePictureId },
-      { targetId: pieceTargetIds[102], manualAssetKey: null, sourcePictureId: finishSourcePictureId },
-      { targetId: pieceTargetIds[1011], manualAssetKey: null, sourcePictureId: defaultSourcePictureId },
     ]);
 
     const aggregate = await readPokemonCardFuzzy(db, {

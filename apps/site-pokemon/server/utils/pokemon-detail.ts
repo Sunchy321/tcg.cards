@@ -2,10 +2,6 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import type { createDb } from '@tcg-cards/db';
 import {
-  AssetImage,
-  CardImageAssociation,
-  CardImageSourceFile,
-  CardImageTarget,
   CardLocalization,
   Card,
   Print,
@@ -203,73 +199,9 @@ function compareVersionSummary(
   return localeSortIndex(left.lang) - localeSortIndex(right.lang);
 }
 
-/** Resolves self-hosted resource keys for one print's default and finish images. */
-async function readPrintImageResources(
-  database: Database,
-  print: Pick<PrintRow, 'cardId' | 'set' | 'number' | 'lang' | 'finishes'>,
-): Promise<CardImageResources> {
-  const rows = await database.select({
-    slotKind:           CardImageTarget.slotKind,
-    finish:             CardImageTarget.finish,
-    manualAssetKey:     CardImageAssociation.manualAssetKey,
-    sourceFileAssetKey: CardImageSourceFile.assetKey,
-  }).from(CardImageTarget)
-    .leftJoin(CardImageAssociation, eq(CardImageAssociation.targetId, CardImageTarget.id))
-    .leftJoin(CardImageSourceFile, eq(CardImageSourceFile.sourcePictureId, CardImageAssociation.sourcePictureId))
-    .where(and(
-      eq(CardImageTarget.active, true),
-      eq(CardImageTarget.printCardId, print.cardId),
-      eq(CardImageTarget.printSet, print.set),
-      eq(CardImageTarget.printNumber, print.number),
-      eq(CardImageTarget.printLang, print.lang),
-    ));
-
-  const keys = [...new Set(rows
-    .map(row => row.manualAssetKey ?? row.sourceFileAssetKey ?? null)
-    .filter((key): key is string => key != null))];
-  const assetRows = keys.length > 0
-    ? await database.select({
-      key:    AssetImage.key,
-      width:  AssetImage.width,
-      height: AssetImage.height,
-    }).from(AssetImage).where(inArray(AssetImage.key, keys))
-    : [];
-  const dimensionsByKey = new Map(assetRows.map(row => [row.key, {
-    width:  row.width,
-    height: row.height,
-  }]));
-
-  let defaultKey: string | null = null;
-  let defaultDimensions: CardImageDimensions | null = null;
-  const finishKeyBySlot = new Map<string, string | null>();
-  const finishDimensionsBySlot = new Map<string, CardImageDimensions | null>();
-  for (const row of rows) {
-    const key = row.manualAssetKey ?? row.sourceFileAssetKey ?? null;
-    const dimensions = key != null ? dimensionsByKey.get(key) ?? null : null;
-    if (row.slotKind === 'default') {
-      defaultKey = key;
-      defaultDimensions = dimensions;
-    } else if (row.slotKind === 'finish' && row.finish != null) {
-      finishKeyBySlot.set(row.finish, key);
-      finishDimensionsBySlot.set(row.finish, dimensions);
-    }
-  }
-
-  const finishKeys: Record<string, string | null> = {};
-  const finishDimensions: Record<string, CardImageDimensions | null> = {};
-  for (const finish of print.finishes) {
-    finishKeys[finish] = finishKeyBySlot.get(finish) ?? null;
-    finishDimensions[finish] = finishKeys[finish] != null
-      ? finishDimensionsBySlot.get(finish) ?? null
-      : null;
-  }
-  for (const [finish, key] of finishKeyBySlot) {
-    finishKeys[finish] = key;
-    finishDimensions[finish] = key != null
-      ? finishDimensionsBySlot.get(finish) ?? null
-      : null;
-  }
-  return { defaultKey, finishKeys, defaultDimensions, finishDimensions };
+/** Reads one Print row's stored self-hosted image resources. */
+function printImageResources(row: Pick<PrintRow, 'imageResources'>): CardImageResources {
+  return row.imageResources;
 }
 
 /** Locates the other pieces of a print's explicit piece group in reading order. */
@@ -295,10 +227,10 @@ async function readPrintPieceGroup(
       || left.lang.localeCompare(right.lang),
     );
   if (matched.length < 2) return [];
-  return Promise.all(matched.map(async row => ({
+  return matched.map(row => ({
     row,
-    images: await readPrintImageResources(database, row),
-  })));
+    images: printImageResources(row),
+  }));
 }
 
 /** Maps a piece group into aggregate resources for the page. */
@@ -530,13 +462,10 @@ export async function readPokemonPrintDetail(
     isNull(Print.deletedAt),
   )).limit(1);
   if (!printRow) throw new PokemonDetailNotFoundError('print');
-  const [resources, pieceGroup] = await Promise.all([
-    readPrintImageResources(database, printRow),
-    readPrintPieceGroup(database, printRow),
-  ]);
+  const pieceGroup = await readPrintPieceGroup(database, printRow);
   return {
     print:  toPrintModel(printRow),
-    images: toFullImageResources(options.assetBaseUrl, resources),
+    images: toFullImageResources(options.assetBaseUrl, printImageResources(printRow)),
     pieces: toPrintPieces(options.assetBaseUrl, pieceGroup),
   };
 }
@@ -559,7 +488,7 @@ export async function readPokemonCardFuzzy(
   const printRow = selectPrint(printRows, input);
   if (!printRow) throw new PokemonDetailNotFoundError('print');
 
-  const [localizationRows, setRow, imageResources, pieceGroup, species, versions] = await Promise.all([
+  const [localizationRows, setRow, pieceGroup, species, versions] = await Promise.all([
     database.select().from(CardLocalization).where(and(
       eq(CardLocalization.cardId, input.cardId),
       isNull(CardLocalization.deletedAt),
@@ -568,7 +497,6 @@ export async function readPokemonCardFuzzy(
       eq(PokemonSet.setId, printRow.set),
       isNull(PokemonSet.deletedAt),
     )).then(rows => rows[0] ?? null),
-    readPrintImageResources(database, printRow),
     readPrintPieceGroup(database, printRow),
     readSpeciesDetails(database, printRow.species),
     readVersionSummaries(database, input.cardId, input.locale),
@@ -604,7 +532,7 @@ export async function readPokemonCardFuzzy(
     localization: localizationRow ? toCardLocalizationModel(localizationRow) : null,
     print:        toPrintModel(printRow),
     set,
-    images:       imageResources,
+    images:       printImageResources(printRow),
     pieces:       toCardPieces(pieceGroup),
     species,
     versions,

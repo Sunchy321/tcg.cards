@@ -23,6 +23,7 @@ import {
   isCardImageFileReady,
   resolvePokemonCardImageRoot,
 } from './paths';
+import { syncPrintImageResources } from './print-resources';
 import { readCardImageDataUrl } from './source';
 import type {
   AssignImageInput,
@@ -379,6 +380,10 @@ export function createSourceChangeRepository(executor: DbExecutor): SourceChange
             eq(CardImageReview.status, 'pending'),
           ));
       }
+    },
+
+    async syncPrintImages(locators, at): Promise<void> {
+      await syncPrintImageResources(executor, locators, at);
     },
   };
   return repository;

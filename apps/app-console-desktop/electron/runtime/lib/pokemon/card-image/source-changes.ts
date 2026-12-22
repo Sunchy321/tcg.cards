@@ -9,6 +9,7 @@ import type {
 
 import type { ManualHistoryWrite } from './manual';
 import { isCardImageFileReady } from './paths';
+import type { PrintImageLocator } from './print-resources';
 
 /** Structured card-image review failure with one stable diagnostic code. */
 export class CardImageReviewError extends Error {
@@ -104,6 +105,8 @@ export interface SourceChangeRepository {
   setAssociationManualSource(input: AssociationWrite): Promise<void>;
   insertManualHistory(write: ManualHistoryWrite): Promise<void>;
   assignImageToTarget(input: AssignImageInput): Promise<void>;
+  /** Refreshes derived Print image resources for the given Print locators. */
+  syncPrintImages?(locators: readonly PrintImageLocator[], at: Date): Promise<void>;
 }
 
 /** Runtime context shared by source-change operations and deterministic tests. */
@@ -125,6 +128,24 @@ export interface SourceTransition {
 /** Returns the current time from the injected clock. */
 function currentTime(context: SourceChangeContext): Date {
   return (context.now ?? (() => new Date()))();
+}
+
+/** Maps one source-change target's Print coordinates into a locator, or null for source-only targets. */
+function printLocatorOfTarget(target: SourceTargetState): PrintImageLocator | null {
+  if (
+    target.printCardId == null
+    || target.printSet == null
+    || target.printNumber == null
+    || target.printLang == null
+  ) {
+    return null;
+  }
+  return {
+    cardId: target.printCardId,
+    set:    target.printSet,
+    number: target.printNumber,
+    lang:   target.printLang,
+  };
 }
 
 /** Reports whether one stored source asset file is locally usable. */
@@ -292,6 +313,14 @@ export async function reconcileSourceTransitions(
   for (const binding of associationBindings) {
     await context.repository.setAssociationSource(binding.targetId, binding.sourcePictureId, now);
   }
+  if (associationBindings.length > 0) {
+    const locators = associationBindings
+      .map(binding => targetById.get(binding.targetId))
+      .filter((target): target is SourceTargetState => target != null)
+      .map(printLocatorOfTarget)
+      .filter((locator): locator is PrintImageLocator => locator != null);
+    await context.repository.syncPrintImages?.(locators, now);
+  }
 }
 
 /**
@@ -379,6 +408,14 @@ export async function bindDownloadedSource(
   for (const targetId of bindings) {
     await context.repository.setAssociationSource(targetId, sourceId, now);
   }
+  if (bindings.length > 0) {
+    const locators = bindings
+      .map(targetId => targetById.get(targetId))
+      .filter((target): target is SourceTargetState => target != null)
+      .map(printLocatorOfTarget)
+      .filter((locator): locator is PrintImageLocator => locator != null);
+    await context.repository.syncPrintImages?.(locators, now);
+  }
   return bindings.length;
 }
 
@@ -446,6 +483,10 @@ export async function resolveReview(
         buildRestoreSourceHistory(target, manualAssetKey, candidateSourceId, now),
       );
     }
+    const targetLocator = printLocatorOfTarget(target);
+    if (targetLocator) {
+      await context.repository.syncPrintImages?.([targetLocator], now);
+    }
     return await context.repository.updateReview(review.id, {
       status:     'resolved',
       resolution: input.resolution,
@@ -509,6 +550,9 @@ export async function resolveReview(
       reviewId:     review.id,
       at:           now,
     });
+    const locators = [printLocatorOfTarget(target), printLocatorOfTarget(chosen)]
+      .filter((locator): locator is PrintImageLocator => locator != null);
+    await context.repository.syncPrintImages?.(locators, now);
     return await context.repository.updateReview(review.id, {
       status:           'resolved',
       resolution:       'assign_target',
