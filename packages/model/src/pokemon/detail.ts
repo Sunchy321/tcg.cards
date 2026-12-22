@@ -3,23 +3,12 @@ import { z } from 'zod';
 import { locale } from './schema/basic';
 import { card, cardLocalization } from './schema/card';
 import { externalLinkPlatform } from './schema/external-link';
-import { pieceFormat, print } from './schema/print';
+import { cardImageDimensions, cardImageResources, pieceFormat, print } from './schema/print';
+import type { CardImageDimensions, CardImageResources } from './schema/print';
 import { set } from './schema/set';
 import { species, speciesLocalization } from './schema/species';
 
-/** Pixel dimensions of one stored card image. */
-export const cardImageDimensions = z.strictObject({
-  width:  z.int().min(1),
-  height: z.int().min(1),
-});
-
-/** Content-addressed self-hosted resource keys for one print's front images. */
-export const cardImageResources = z.strictObject({
-  defaultKey:        z.string().nullable(),
-  finishKeys:        z.record(z.string(), z.string().nullable()),
-  defaultDimensions: cardImageDimensions.nullable(),
-  finishDimensions:  z.record(z.string(), cardImageDimensions.nullable()),
-});
+export { cardImageDimensions, cardImageResources };
 
 /** Complete self-hosted image URLs returned by the standalone JSON endpoints. */
 export const fullCardImageResources = z.strictObject({
@@ -130,8 +119,7 @@ export const printDetail = z.strictObject({
   pieces: printPiece.array(),
 });
 
-export type CardImageDimensions = z.infer<typeof cardImageDimensions>;
-export type CardImageResources = z.infer<typeof cardImageResources>;
+export type { CardImageDimensions, CardImageResources };
 export type FullCardImageResources = z.infer<typeof fullCardImageResources>;
 export type CardLink = z.infer<typeof cardLink>;
 export type SpeciesDetail = z.infer<typeof speciesDetail>;

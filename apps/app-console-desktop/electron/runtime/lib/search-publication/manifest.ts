@@ -28,6 +28,7 @@ export type SearchPublicationInput = {
   | { game: 'magic', typeSymbols: string[], tagOwners: Record<string, 'card-only' | 'print-only' | 'overlap'> }
   | { game: 'hearthstone', buildNumber: number }
   | { game: 'yugioh' }
+  | { game: 'pokemon' }
 );
 
 /** Hashes a canonical release description whose identity is independent of its display timestamp. */

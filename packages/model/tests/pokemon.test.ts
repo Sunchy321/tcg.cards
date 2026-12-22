@@ -86,12 +86,22 @@ describe('Physical Pokémon TCG', () => {
       finishes:       ['normal', 'reverse'],
       image:          'front',
       finishImages:   { reverse: 'alternate' },
+      imageResources: {
+        defaultKey:        'aa/' + 'a'.repeat(64) + '.avif',
+        finishKeys:        { reverse: 'bb/' + 'b'.repeat(64) + '.avif' },
+        defaultDimensions: { width: 745, height: 1040 },
+        finishDimensions:  { reverse: { width: 745, height: 1040 } },
+      },
+      pieceGroupId:  null,
+      pieceFormat:   null,
+      piecePosition: null,
     };
     const original = print.parse(base);
     const alternate = print.parse({ ...base, number: '002', species: [{ id: 26, forms: [] }] });
     expect(original.cardId).toBe(alternate.cardId);
     expect(original.species).not.toEqual(alternate.species);
     expect(original.finishImages.reverse).toBe('alternate');
+    expect(original.imageResources.finishKeys.reverse).toBe('bb/' + 'b'.repeat(64) + '.avif');
     expect(original.counterparts[0]?.number).toBe('012');
   });
 

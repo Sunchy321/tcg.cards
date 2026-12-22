@@ -230,6 +230,12 @@ The static, database-free classification of one search request against a backend
 Each game's domain-table PostgreSQL search that existed before acceleration. It is kept permanently as the fallback behind every accelerated or local backend and never changes because a planner exists; any request that is unsupported, unverified, or whose data version does not match lands here.
 _Avoid_: legacy path (it is not scheduled for removal)
 
+### print condition (印刷条件)
+A search condition over a Print's own facts, such as set, collector number, rarity, regulation mark, or artist. Positive print conditions in one logical branch must be satisfied by the same Print; a Print that satisfies the request is preferred as the displayed Print.
+
+### localization condition (本地化条件)
+A search condition over one language's wording of a Card, such as its name, effect, or move names. Positive localization conditions in one logical branch must be satisfied by the same localization record. Without an explicit language condition, a request matches every language; an explicit language condition matches when either the wording language or a Print language is that language.
+
 ## Card Ambit (收录范围)
 
 ### card ambit (收录范围)

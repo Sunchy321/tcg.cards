@@ -1,5 +1,6 @@
 import { locale as hearthstoneLocale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { locale as magicLocale } from '@tcg-cards/model/magic/schema/basic';
+import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import { yugiohLocale } from '@tcg-cards/model/user-config';
 import type { SearchPublicationManifest } from '@tcg-cards/model/search/publication';
 
@@ -11,7 +12,9 @@ export function validateSearchPublicationLocales(
     ? magicLocale.options
     : manifest.game === 'hearthstone'
       ? hearthstoneLocale.options
-      : yugiohLocale.options;
+      : manifest.game === 'yugioh'
+        ? yugiohLocale.options
+        : pokemonLocale.options;
   const actual = manifest.packages
     .filter((item): item is Extract<typeof item, { role: 'locale' }> => item.role === 'locale')
     .map(item => item.locale);

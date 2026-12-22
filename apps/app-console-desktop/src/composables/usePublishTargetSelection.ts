@@ -1,9 +1,7 @@
 import { computed, onMounted, ref } from 'vue';
+import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
 
 import { useDesktopSettings } from '~/composables/useDesktopSettings';
-
-/** Games whose remembered publish target is stored in settings. */
-export type PublishSelectionGame = 'magic' | 'hearthstone' | 'yugioh';
 
 /** One publish destination presented to a publish page. */
 export interface PublishTargetOption {
@@ -18,7 +16,7 @@ export interface PublishTargetOption {
  * Exposes the user's publish destinations and the target remembered for one game.
  * Pages only select a destination; resolving its connection stays in the main process.
  */
-export function usePublishTargetSelection(game: PublishSelectionGame) {
+export function usePublishTargetSelection(game: SearchPublicationGame) {
   const { snapshot, load, update } = useDesktopSettings();
   const error = ref('');
 

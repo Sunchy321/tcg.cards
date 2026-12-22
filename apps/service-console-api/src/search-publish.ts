@@ -1,6 +1,8 @@
 import { AwsClient } from 'aws4fetch';
 import { z } from 'zod';
 import { gameDataPermission } from '@tcg-cards/auth';
+import { searchPublicationGame } from '@tcg-cards/console-api';
+import type { SearchPublicationGame } from '@tcg-cards/console-api';
 
 import { getAuth } from './auth';
 
@@ -15,7 +17,6 @@ const MAX_OBJECT_BYTES = 512 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
-const searchGame = z.enum(['magic', 'hearthstone', 'yugioh']);
 
 /** One object a publication wants to write into the search bucket. */
 const publishObject = z.strictObject({
@@ -25,7 +26,7 @@ const publishObject = z.strictObject({
 });
 
 export const searchPublishRequest = z.strictObject({
-  game:    searchGame,
+  game:    searchPublicationGame,
   objects: z.array(publishObject).min(1).max(MAX_OBJECTS),
 });
 
@@ -50,7 +51,7 @@ export function normalizeObjectKey(key: string): string {
  * Package objects must be content addressed; the two manifest locations are
  * the only writable keys that are not.
  */
-export function isAllowedSearchKey(game: 'magic' | 'hearthstone' | 'yugioh', object: SearchPublishObject): boolean {
+export function isAllowedSearchKey(game: SearchPublicationGame, object: SearchPublishObject): boolean {
   const key = normalizeObjectKey(object.key);
   const prefix = `search/${game}/`;
   if (key === `${prefix}manifest.json`) return true;
@@ -98,7 +99,7 @@ async function signUpload(
 async function admission(
   env: ConsoleApiEnv,
   headers: Headers,
-  game: 'magic' | 'hearthstone' | 'yugioh',
+  game: SearchPublicationGame,
   origin: string,
 ) {
   const auth = getAuth(env, { baseURL: origin });

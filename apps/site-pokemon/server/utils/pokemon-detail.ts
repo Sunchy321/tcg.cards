@@ -118,6 +118,7 @@ function toPrintModel(row: PrintRow): PokemonPrintModel {
     finishes:       row.finishes,
     image:          row.image,
     finishImages:   row.finishImages,
+    imageResources: row.imageResources,
     pieceGroupId:   row.pieceGroupId,
     pieceFormat:    row.pieceFormat,
     piecePosition:  row.piecePosition,

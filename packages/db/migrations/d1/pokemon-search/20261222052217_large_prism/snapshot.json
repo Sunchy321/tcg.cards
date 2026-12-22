@@ -1,0 +1,1431 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "id": "cb913739-61e7-4da3-bee2-982cdfa47a1e",
+  "prevIds": [
+    "00000000-0000-0000-0000-000000000000"
+  ],
+  "ddl": [
+    {
+      "name": "pokemon_search_cards",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_card_attacks",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_card_candidates",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_card_localizations",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_card_localization_moves",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_card_localization_texts",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_card_modifiers",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_card_values",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_costs",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_cost_specials",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_meta",
+      "entityType": "tables"
+    },
+    {
+      "name": "pokemon_search_text_rows",
+      "entityType": "tables"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "ambit",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "kind",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "subtype",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "stage",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "level",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "hp",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "retreat",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "retreat_cost",
+      "entityType": "columns",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "cost",
+      "entityType": "columns",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "damage",
+      "entityType": "columns",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "damage_value",
+      "entityType": "columns",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "damage_modifier",
+      "entityType": "columns",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "request_locale",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "set",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "set_code",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "set_name",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "number",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "lang",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "rarity",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "regulation_mark",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "stamp",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "edition",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "release_date",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "piece_format",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "image_key",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "image_width",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "image_height",
+      "entityType": "columns",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localizations"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "locale",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localizations"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "name",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localizations"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "ruby_name",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localizations"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "evolves_from",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localizations"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "locale",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "kind",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "name",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "text",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "locale",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "kind",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "label",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "text",
+      "entityType": "columns",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "kind",
+      "entityType": "columns",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "type",
+      "entityType": "columns",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "value_kind",
+      "entityType": "columns",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "value_text",
+      "entityType": "columns",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "value_amount",
+      "entityType": "columns",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "field",
+      "entityType": "columns",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "value",
+      "entityType": "columns",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "cost",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "g",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "r",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "w",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "l",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "p",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "f",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "d",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "m",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "y",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "n",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "c",
+      "entityType": "columns",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "cost",
+      "entityType": "columns",
+      "table": "pokemon_search_cost_specials"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "symbol",
+      "entityType": "columns",
+      "table": "pokemon_search_cost_specials"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "count",
+      "entityType": "columns",
+      "table": "pokemon_search_cost_specials"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "key",
+      "entityType": "columns",
+      "table": "pokemon_search_meta"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "value",
+      "entityType": "columns",
+      "table": "pokemon_search_meta"
+    },
+    {
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "text_id",
+      "entityType": "columns",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "card_id",
+      "entityType": "columns",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "locale",
+      "entityType": "columns",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "kind",
+      "entityType": "columns",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": "0",
+      "generated": null,
+      "name": "position",
+      "entityType": "columns",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "name": "body",
+      "entityType": "columns",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "columns": [
+        "card_id"
+      ],
+      "tableTo": "pokemon_search_cards",
+      "columnsTo": [
+        "card_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "name": "fk_pokemon_search_card_attacks_card_id_pokemon_search_cards_card_id_fk",
+      "entityType": "fks",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "columns": [
+        "card_id"
+      ],
+      "tableTo": "pokemon_search_cards",
+      "columnsTo": [
+        "card_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "name": "fk_pokemon_search_card_candidates_card_id_pokemon_search_cards_card_id_fk",
+      "entityType": "fks",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "columns": [
+        "card_id",
+        "locale"
+      ],
+      "tableTo": "pokemon_search_card_localizations",
+      "columnsTo": [
+        "card_id",
+        "locale"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "name": "fk_pokemon_search_card_localization_moves_card_id_locale_pokemon_search_card_localizations_card_id_locale_fk",
+      "entityType": "fks",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "columns": [
+        "card_id",
+        "locale"
+      ],
+      "tableTo": "pokemon_search_card_localizations",
+      "columnsTo": [
+        "card_id",
+        "locale"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "name": "fk_pokemon_search_card_localization_texts_card_id_locale_pokemon_search_card_localizations_card_id_locale_fk",
+      "entityType": "fks",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "columns": [
+        "card_id"
+      ],
+      "tableTo": "pokemon_search_cards",
+      "columnsTo": [
+        "card_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "name": "fk_pokemon_search_card_modifiers_card_id_pokemon_search_cards_card_id_fk",
+      "entityType": "fks",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "columns": [
+        "card_id"
+      ],
+      "tableTo": "pokemon_search_cards",
+      "columnsTo": [
+        "card_id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "name": "fk_pokemon_search_card_values_card_id_pokemon_search_cards_card_id_fk",
+      "entityType": "fks",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "columns": [
+        "cost"
+      ],
+      "tableTo": "pokemon_search_costs",
+      "columnsTo": [
+        "cost"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "name": "fk_pokemon_search_cost_specials_cost_pokemon_search_costs_cost_fk",
+      "entityType": "fks",
+      "table": "pokemon_search_cost_specials"
+    },
+    {
+      "columns": [
+        "card_id",
+        "locale"
+      ],
+      "tableTo": "pokemon_search_card_localizations",
+      "columnsTo": [
+        "card_id",
+        "locale"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "NO ACTION",
+      "nameExplicit": false,
+      "name": "fk_pokemon_search_text_rows_card_id_locale_pokemon_search_card_localizations_card_id_locale_fk",
+      "entityType": "fks",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "columns": [
+        "card_id",
+        "position"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_card_attacks_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "columns": [
+        "card_id",
+        "request_locale"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_card_candidates_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "columns": [
+        "card_id",
+        "locale"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_card_localizations_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_card_localizations"
+    },
+    {
+      "columns": [
+        "card_id",
+        "locale",
+        "kind",
+        "position"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_card_localization_moves_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "columns": [
+        "card_id",
+        "locale",
+        "kind",
+        "position"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_card_localization_texts_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "columns": [
+        "card_id",
+        "kind",
+        "position"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_card_modifiers_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "columns": [
+        "card_id",
+        "field",
+        "position"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_card_values_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "columns": [
+        "cost"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_costs_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "columns": [
+        "cost",
+        "symbol"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_cost_specials_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_cost_specials"
+    },
+    {
+      "columns": [
+        "key"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_meta_pk",
+      "entityType": "pks",
+      "table": "pokemon_search_meta"
+    },
+    {
+      "columns": [
+        "card_id"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_cards_pk",
+      "table": "pokemon_search_cards",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "text_id"
+      ],
+      "nameExplicit": false,
+      "name": "pokemon_search_text_rows_pk",
+      "table": "pokemon_search_text_rows",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        {
+          "value": "kind",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_cards_kind_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "columns": [
+        {
+          "value": "hp",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_cards_hp_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "columns": [
+        {
+          "value": "card_id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_card_attacks_card_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "columns": [
+        {
+          "value": "request_locale",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_card_candidates_locale_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "columns": [
+        {
+          "value": "locale",
+          "isExpression": false
+        },
+        {
+          "value": "name",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_card_localizations_locale_name_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_card_localizations"
+    },
+    {
+      "columns": [
+        {
+          "value": "card_id",
+          "isExpression": false
+        },
+        {
+          "value": "locale",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_card_localization_moves_card_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "columns": [
+        {
+          "value": "card_id",
+          "isExpression": false
+        },
+        {
+          "value": "locale",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_card_localization_texts_card_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "columns": [
+        {
+          "value": "card_id",
+          "isExpression": false
+        },
+        {
+          "value": "kind",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_card_modifiers_card_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "columns": [
+        {
+          "value": "field",
+          "isExpression": false
+        },
+        {
+          "value": "value",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_card_values_lookup_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "columns": [
+        {
+          "value": "card_id",
+          "isExpression": false
+        },
+        {
+          "value": "locale",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_text_rows_card_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "columns": [
+        {
+          "value": "kind",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "name": "pokemon_search_text_rows_kind_idx",
+      "entityType": "indexes",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "value": "\"hp\" is null or \"hp\" >= 0",
+      "name": "pokemon_search_cards_hp_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "value": "\"retreat\" is null or \"retreat\" >= 0",
+      "name": "pokemon_search_cards_retreat_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_cards"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "pokemon_search_card_attacks_position_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "value": "length(\"cost\") > 0",
+      "name": "pokemon_search_card_attacks_cost_nonempty_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "value": "\"damage_value\" is null or \"damage_value\" >= 0",
+      "name": "pokemon_search_card_attacks_damage_value_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_attacks"
+    },
+    {
+      "value": "length(\"number\") > 0",
+      "name": "pokemon_search_card_candidates_number_nonempty_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "value": "(\"image_key\" is null and \"image_width\" is null and \"image_height\" is null)\n      or (\"image_key\" is not null\n        and length(\"image_key\") > 0\n        and \"image_width\" is not null\n        and \"image_width\" > 0\n        and \"image_height\" is not null\n        and \"image_height\" > 0)",
+      "name": "pokemon_search_card_candidates_image_shape_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_candidates"
+    },
+    {
+      "value": "\"kind\" in ('attack', 'ability')",
+      "name": "pokemon_search_card_localization_moves_kind_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "pokemon_search_card_localization_moves_position_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_localization_moves"
+    },
+    {
+      "value": "\"kind\" in ('effect', 'rule')",
+      "name": "pokemon_search_card_localization_texts_kind_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "pokemon_search_card_localization_texts_position_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_localization_texts"
+    },
+    {
+      "value": "\"kind\" in ('weakness', 'resistance')",
+      "name": "pokemon_search_card_modifiers_kind_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "pokemon_search_card_modifiers_position_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "value": "length(\"type\") > 0",
+      "name": "pokemon_search_card_modifiers_type_nonempty_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "value": "(\"value_kind\" is null and \"value_amount\" is null)\n      or (\"value_kind\" in ('×', '+', '-') and \"value_amount\" is not null and \"value_amount\" >= 0)",
+      "name": "pokemon_search_card_modifiers_value_shape_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_modifiers"
+    },
+    {
+      "value": "\"field\" in ('type', 'marker', 'print-lang')",
+      "name": "pokemon_search_card_values_field_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "pokemon_search_card_values_position_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_card_values"
+    },
+    {
+      "value": "\"g\" >= 0 and \"r\" >= 0 and \"w\" >= 0 and \"l\" >= 0\n      and \"p\" >= 0 and \"f\" >= 0 and \"d\" >= 0 and \"m\" >= 0\n      and \"y\" >= 0 and \"n\" >= 0 and \"c\" >= 0",
+      "name": "pokemon_search_costs_counts_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_costs"
+    },
+    {
+      "value": "\"count\" > 0",
+      "name": "pokemon_search_cost_specials_count_positive_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_cost_specials"
+    },
+    {
+      "value": "\"kind\" in ('name', 'ruby', 'evolves-from', 'text', 'attack', 'ability', 'rule')",
+      "name": "pokemon_search_text_rows_kind_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_text_rows"
+    },
+    {
+      "value": "\"position\" >= 0",
+      "name": "pokemon_search_text_rows_position_nonnegative_chk",
+      "entityType": "checks",
+      "table": "pokemon_search_text_rows"
+    }
+  ],
+  "renames": []
+}

@@ -22,6 +22,20 @@ export const printSpecies = z.strictObject({
 
 export const finish = z.string().min(1);
 
+/** Pixel dimensions of one stored card image. */
+export const cardImageDimensions = z.strictObject({
+  width:  z.int().min(1),
+  height: z.int().min(1),
+});
+
+/** Content-addressed self-hosted resource keys for one print's front images. */
+export const cardImageResources = z.strictObject({
+  defaultKey:        z.string().nullable(),
+  finishKeys:        z.record(finish, z.string().nullable()),
+  defaultDimensions: cardImageDimensions.nullable(),
+  finishDimensions:  z.record(finish, cardImageDimensions.nullable()),
+});
+
 export const pieceFormat = z.enum(['legend', 'v_union']);
 
 // Counterparts stay within one Card but can cross sets and collector numbers.
@@ -53,10 +67,11 @@ export const print = printReference.extend({
   printedText:  printedText.nullable(),
   counterparts: printReference.array(),
 
-  finishes:     finish.array(),
+  finishes:       finish.array(),
   // A finish can share the default picture or supply its own.
-  image:        z.string().nullable(),
-  finishImages: z.record(finish, z.string()),
+  image:          z.string().nullable(),
+  finishImages:   z.record(finish, z.string()),
+  imageResources: cardImageResources,
 
   pieceGroupId:  z.string().min(1).nullable(),
   pieceFormat:   pieceFormat.nullable(),
@@ -69,6 +84,10 @@ export type PrintedText = z.infer<typeof printedText>;
 export type PrintSpecies = z.infer<typeof printSpecies>;
 /** A surface treatment available on a print. */
 export type Finish = z.infer<typeof finish>;
+/** Pixel dimensions of one stored card image. */
+export type CardImageDimensions = z.infer<typeof cardImageDimensions>;
+/** Content-addressed self-hosted resource keys for one print's front images. */
+export type CardImageResources = z.infer<typeof cardImageResources>;
 /** Format of a card printed in pieces. */
 export type PieceFormat = z.infer<typeof pieceFormat>;
 /** A print locator within a card. */

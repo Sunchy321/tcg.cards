@@ -1,5 +1,6 @@
 import { findNodeAtLocation, parseTree } from 'jsonc-parser';
 import { z } from 'zod';
+import { searchPublicationGame } from '@tcg-cards/model/search/publication';
 
 export const pathGroups = {
   magic: {
@@ -23,6 +24,11 @@ export const pathGroups = {
   yugioh:      { label: '游戏王', data: {}, image: {} },
   pokemon:     { label: '宝可梦', data: {}, image: { card: '卡牌图片' } },
 } as const;
+
+/** Games whose desktop data and image directories are configurable. */
+export type PathGame = keyof typeof pathGroups;
+/** Runtime schema for one configurable directory game. */
+export const pathGame = z.enum(Object.keys(pathGroups) as [PathGame, ...PathGame[]]);
 
 export const pathKeys = [
   'data',
@@ -68,7 +74,7 @@ export const publishTargetConfig = z.strictObject({
   targetFingerprint: z.string().optional(),
 });
 /** Games whose publish target selection is remembered between publishes. */
-export const publishGames = z.enum(['magic', 'hearthstone', 'yugioh']);
+export const publishGames = searchPublicationGame;
 /** Public configuration accepted identically by forms, JSON and the main process. */
 export const configuration = z.strictObject({
   version:  z.literal(1),

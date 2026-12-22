@@ -166,7 +166,7 @@ export interface DesiredCardLocalization extends Omit<CardLocalization, 'locale'
 }
 
 /** One desired active print row produced by the projection. */
-export interface DesiredPrint extends Omit<Print, 'lang'> {
+export interface DesiredPrint extends Omit<Print, 'lang' | 'imageResources'> {
   lang: MainLocale;
 }
 

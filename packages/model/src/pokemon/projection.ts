@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { ambit } from '../ambit';
+
 /** Row-level changes produced by one projection run. */
 export const pokemonProjectionCounts = z.strictObject({
   inserted:  z.int().nonnegative(),
@@ -202,6 +204,39 @@ export const pokemonProjectionHistoryTask = z.strictObject({
   error:      z.string().nullable(),
 });
 
+/** Card ambit values a maintainer may assign in the Pokémon ambit decision table. */
+export const pokemonAmbitDecisionValue = ambit.refine(
+  value => value === 'primary' || value === 'full',
+  { message: 'Pokémon ambit decisions support only primary and full.' },
+);
+
+const pokemonAmbitDecisionTargetShape = {
+  cardId:     z.string().min(1).nullable(),
+  sourceKeys: z.array(pokemonSourceKey).min(1).nullable(),
+};
+
+/** Editable fields of one card ambit decision before creation or update. */
+export const pokemonAmbitDecisionDraft = z.strictObject({
+  ...pokemonAmbitDecisionTargetShape,
+  value:   pokemonAmbitDecisionValue,
+  enabled: z.boolean().default(true),
+  note:    z.string().nullable(),
+}).refine(
+  value => (value.cardId != null) !== (value.sourceKeys != null),
+  { message: 'Ambit decisions target either a cardId or source cards, not both.' },
+);
+
+/** One persisted card ambit decision shown in the desktop page. */
+export const pokemonAmbitDecision = z.strictObject({
+  id:        z.uuid(),
+  ...pokemonAmbitDecisionTargetShape,
+  value:     pokemonAmbitDecisionValue,
+  enabled:   z.boolean(),
+  note:      z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
 export type PokemonProjectionCounts = z.infer<typeof pokemonProjectionCounts>;
 export type PokemonProjectionWarningSample = z.infer<typeof pokemonProjectionWarningSample>;
 export type PokemonProjectionWarningGroup = z.infer<typeof pokemonProjectionWarningGroup>;
@@ -223,3 +258,9 @@ export type PokemonProjectionIdentityHistoryEntry = z.infer<typeof pokemonProjec
 export type PokemonIdentityDecisionDraft = z.infer<typeof pokemonIdentityDecisionDraft>;
 export type PokemonIdentityDecision = z.infer<typeof pokemonIdentityDecision>;
 export type PokemonProjectionHistoryTask = z.infer<typeof pokemonProjectionHistoryTask>;
+/** Ambit value accepted by one manual Pokémon ambit decision. */
+export type PokemonAmbitDecisionValue = z.infer<typeof pokemonAmbitDecisionValue>;
+/** Editable fields of one Pokémon ambit decision before persistence. */
+export type PokemonAmbitDecisionDraft = z.infer<typeof pokemonAmbitDecisionDraft>;
+/** One persisted Pokémon card ambit decision. */
+export type PokemonAmbitDecision = z.infer<typeof pokemonAmbitDecision>;

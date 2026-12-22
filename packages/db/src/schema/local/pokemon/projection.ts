@@ -13,6 +13,7 @@ import {
 } from 'drizzle-orm/pg-core';
 
 import { dataSchema } from '../../shared/pokemon/schema';
+import { ambit } from '../../shared/ambit';
 
 /** Terminal states recorded for one Pokémon projection task run. */
 export const cardProjectionRunStatus = dataSchema.enum('card_projection_run_status', [
@@ -328,4 +329,44 @@ export const CardRuleConflict = dataSchema.table('card_rule_conflicts', {
   index('card_rule_conflicts_deleted_at_idx').on(table.deletedAt),
   check('card_rule_conflicts_card_id_nonempty_chk', sql`length(${table.cardId}) > 0`),
   check('card_rule_conflicts_field_nonempty_chk', sql`length(${table.field}) > 0`),
+]);
+
+/**
+ * Editable manual card ambit decisions. Rows are import-side configuration:
+ * projection reads them but never rewrites or deletes them, so decisions
+ * survive full rebuilds until a maintainer edits or disables them. Every card
+ * without an applicable decision is projected as `primary`.
+ */
+export const CardAmbitDecision = dataSchema.table('card_ambit_decisions', {
+  id:         uuid('id').primaryKey().defaultRandom(),
+  cardId:     text('card_id'),
+  sourceKeys: jsonb('source_keys').$type<CardIdentitySourceKey[] | null>(),
+  value:      ambit('value').notNull(),
+  enabled:    boolean('enabled').notNull().default(true),
+  note:       text('note'),
+
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .defaultNow()
+    .$onUpdate(() => new Date())
+    .notNull(),
+}, table => [
+  index('card_ambit_decisions_card_id_idx').on(table.cardId),
+  index('card_ambit_decisions_enabled_idx').on(table.enabled),
+  check(
+    'card_ambit_decisions_value_chk',
+    sql`${table.value} in ('primary', 'full')`,
+  ),
+  check(
+    'card_ambit_decisions_target_chk',
+    sql`(
+      (${table.cardId} is not null
+        and length(btrim(${table.cardId})) > 0
+        and ${table.sourceKeys} is null)
+      or (${table.cardId} is null
+        and ${table.sourceKeys} is not null
+        and jsonb_typeof(${table.sourceKeys}) = 'array'
+        and jsonb_array_length(${table.sourceKeys}) > 0)
+    )`,
+  ),
 ]);

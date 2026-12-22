@@ -43,7 +43,8 @@
 <script setup lang="ts">
 import { useDesktopSettings, settingsError } from '~/composables/useDesktopSettings';
 import type { GamePaths } from '../../electron/contract';
-const props = defineProps<{ game: 'magic' | 'hearthstone' | 'yugioh' | 'pokemon' }>();
+import type { PathGame } from '../../shared/settings';
+const props = defineProps<{ game: PathGame }>();
 const label = { magic: '万智牌', hearthstone: '炉石传说', yugioh: '游戏王', pokemon: '宝可梦' }[props.game];
 const rootLabel = computed(() => props.game === 'pokemon' ? '资料根目录' : '根目录');
 const kinds = computed(() => props.game === 'pokemon'

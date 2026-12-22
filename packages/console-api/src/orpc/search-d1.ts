@@ -2,25 +2,45 @@ import { gameDataPermission } from '@tcg-cards/auth';
 import { ORPCError, os as create } from '@orpc/server';
 import { z } from 'zod';
 import type { D1Database } from '@cloudflare/workers-types';
+import { SEARCH_PUBLICATION_GAMES, searchMetaTable, searchPublicationGame } from '@tcg-cards/model/search/publication';
+import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
+
+export { searchPublicationGame, type SearchPublicationGame };
 
 /** Authenticated account supplied by the service after checking its session. */
 type SearchD1Account = { id: string, role?: string | null };
 
 /** One verified release attributed to the authenticated account. */
 export type SearchD1PublicationAudit = {
-  game:        'magic' | 'hearthstone' | 'yugioh';
+  game:        SearchPublicationGame;
   taskRunId:   string;
   userId:      string;
   dataVersion: string;
   releaseHash: string;
 };
 
+/** D1 binding name derived from one search publication game. */
+export type SearchD1BindingName = `${Uppercase<SearchPublicationGame>}_SEARCH_DB`;
+
 /** Bound D1 search databases available to the internal console service. */
-type SearchD1Env = {
-  MAGIC_SEARCH_DB:       D1Database;
-  HEARTHSTONE_SEARCH_DB: D1Database;
-  YUGIOH_SEARCH_DB:      D1Database;
+export type SearchD1Env = {
+  [G in SearchPublicationGame as SearchD1BindingName]: D1Database;
 };
+
+/** Derives the D1 binding name required for one search publication game. */
+export function searchD1BindingName(game: SearchPublicationGame): SearchD1BindingName {
+  return `${game.toUpperCase()}_SEARCH_DB` as SearchD1BindingName;
+}
+
+/** Selects every search D1 binding from a superset Worker environment. */
+export function pickSearchD1Bindings(env: SearchD1Env): SearchD1Env {
+  const bindings = {} as Record<string, D1Database>;
+  for (const game of SEARCH_PUBLICATION_GAMES) {
+    const key = searchD1BindingName(game);
+    bindings[key] = env[key];
+  }
+  return bindings as SearchD1Env;
+}
 
 const os = create.$context<{
   account:     SearchD1Account | null;
@@ -28,10 +48,8 @@ const os = create.$context<{
   env:         SearchD1Env;
 }>();
 
-const searchD1GameInput = z.enum(['magic', 'hearthstone', 'yugioh']);
-
 const searchD1ExecuteInput = z.object({
-  game:       searchD1GameInput,
+  game:       searchPublicationGame,
   statements: z.array(z.string().min(1)).min(1).max(2000),
 });
 
@@ -47,32 +65,19 @@ const searchD1ExecuteOutput = z.object({
   results: z.array(searchD1StatementResult),
 });
 
-const searchD1MetaInput = z.object({ game: searchD1GameInput });
+const searchD1MetaInput = z.object({ game: searchPublicationGame });
 
 const searchD1MetaOutput = z.object({
   values: z.record(z.string(), z.string()),
 });
 
-const SEARCH_META_TABLES = {
-  magic:       'magic_search_meta',
-  hearthstone: 'hearthstone_search_meta',
-  yugioh:      'yugioh_search_meta',
-} as const;
-
 /** Selects the D1 binding bound to one game's search database. */
-function searchDatabase(env: SearchD1Env, game: z.infer<typeof searchD1GameInput>): D1Database {
-  switch (game) {
-  case 'magic':
-    return env.MAGIC_SEARCH_DB;
-  case 'hearthstone':
-    return env.HEARTHSTONE_SEARCH_DB;
-  case 'yugioh':
-    return env.YUGIOH_SEARCH_DB;
-  }
+function searchDatabase(env: SearchD1Env, game: SearchPublicationGame): D1Database {
+  return env[searchD1BindingName(game)];
 }
 
 /** Rejects calls before they reach either search database binding. */
-function requireSearchD1Permission(account: SearchD1Account | null, game: z.infer<typeof searchD1GameInput>) {
+function requireSearchD1Permission(account: SearchD1Account | null, game: SearchPublicationGame) {
   if (!account) {
     throw new ORPCError('UNAUTHORIZED', { message: '请先登录控制台服务。' });
   }
@@ -83,9 +88,9 @@ function requireSearchD1Permission(account: SearchD1Account | null, game: z.infe
 }
 
 /** Reads the release identity from the bound search database. */
-async function readSearchD1Meta(database: D1Database, game: z.infer<typeof searchD1GameInput>) {
+async function readSearchD1Meta(database: D1Database, game: SearchPublicationGame) {
   try {
-    const rows = await database.prepare(`SELECT key, value FROM ${SEARCH_META_TABLES[game]}`).all<{ key: string, value: string }>();
+    const rows = await database.prepare(`SELECT key, value FROM ${searchMetaTable(game)}`).all<{ key: string, value: string }>();
     return Object.fromEntries(rows.results.map(row => [row.key, row.value]));
   } catch (error) {
     throw new ORPCError('INTERNAL_SERVER_ERROR', {
@@ -132,7 +137,7 @@ const searchD1Meta = os
 
 const searchD1RecordPublication = os
   .input(z.object({
-    game:          searchD1GameInput,
+    game:          searchPublicationGame,
     taskRunId:     z.uuid(),
     dataVersion:   z.string().min(1),
     releaseHash:   z.string().regex(/^[a-f0-9]{64}$/),

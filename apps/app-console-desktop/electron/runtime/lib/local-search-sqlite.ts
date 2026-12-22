@@ -1,15 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { LOCAL_SEARCH_SCHEMA_VERSIONS } from '@tcg-cards/model/search/publication';
-
-/** Identifies a game whose local search files share a versioned SQLite projection. */
-export type LocalSearchGame = 'magic' | 'hearthstone' | 'yugioh';
+import { LOCAL_SEARCH_SCHEMA_VERSIONS, searchMetaTable } from '@tcg-cards/model/search/publication';
+import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
 
 /** Carries the attached files and their shared data version for one read-only session. */
 export type LocalSearchSession = {
   database:      DatabaseSync;
-  game:          LocalSearchGame;
+  game:          SearchPublicationGame;
   dataVersion:   string;
   schemaVersion: number;
   releaseHash:   string | null;
@@ -17,7 +15,7 @@ export type LocalSearchSession = {
 };
 
 export type LocalSearchPackageMetadata = {
-  game:          LocalSearchGame;
+  game:          SearchPublicationGame;
   packageRole:   'base' | 'locale';
   locale:        string | null;
   dataVersion:   string;
@@ -25,7 +23,7 @@ export type LocalSearchPackageMetadata = {
   buildNumber:   number | null;
 };
 
-const packageTables: Record<LocalSearchGame, { base: string[], locale: string[] }> = {
+const packageTables: Record<SearchPublicationGame, { base: string[], locale: string[] }> = {
   magic: {
     base: [
       'magic_search_cards',
@@ -74,23 +72,37 @@ const packageTables: Record<LocalSearchGame, { base: string[], locale: string[] 
       'yugioh_search_meta',
     ],
   },
-};
-
-const metadataTables: Record<LocalSearchGame, string> = {
-  magic:       'magic_search_meta',
-  hearthstone: 'hearthstone_search_meta',
-  yugioh:      'yugioh_search_meta',
+  pokemon: {
+    base: [
+      'pokemon_search_cards',
+      'pokemon_search_card_values',
+      'pokemon_search_card_attacks',
+      'pokemon_search_card_modifiers',
+      'pokemon_search_costs',
+      'pokemon_search_cost_specials',
+      'pokemon_search_meta',
+    ],
+    locale: [
+      'pokemon_search_card_localizations',
+      'pokemon_search_card_localization_moves',
+      'pokemon_search_card_localization_texts',
+      'pokemon_search_card_candidates',
+      'pokemon_search_text_rows',
+      'pokemon_search_text_fts',
+      'pokemon_search_meta',
+    ],
+  },
 };
 
 /** Inspects one downloaded package through a read-only attached SQLite connection. */
 export function inspectLocalSearchPackage(input: {
-  game: LocalSearchGame;
+  game: SearchPublicationGame;
   path: string;
 }): LocalSearchPackageMetadata {
   const database = new DatabaseSync(':memory:');
   try {
     database.prepare('ATTACH DATABASE ? AS inspected').run(readOnlyUri(input.path));
-    const metadataTable = metadataTables[input.game];
+    const metadataTable = searchMetaTable(input.game);
     const role = readMetadataValue(database, 'inspected', metadataTable, 'package_role');
     if (role !== 'base' && role !== 'locale') {
       throw new Error('The local search file does not declare a supported package role.');
@@ -121,7 +133,7 @@ export function inspectLocalSearchPackage(input: {
 
 /** Attaches matching base and locale packages without copying either file. */
 export function openLocalSearchSession(input: {
-  game:                 LocalSearchGame;
+  game:                 SearchPublicationGame;
   locale:               string;
   basePath:             string;
   localePath:           string;
@@ -135,7 +147,7 @@ export function openLocalSearchSession(input: {
     assertPackageTables(database, 'search_base', packageTables[input.game].base);
     assertPackageTables(database, 'search_locale', packageTables[input.game].locale);
 
-    const metadataTable = metadataTables[input.game];
+    const metadataTable = searchMetaTable(input.game);
     const baseVersion = readDataVersion(database, 'search_base', metadataTable);
     const localeVersion = readDataVersion(database, 'search_locale', metadataTable);
     if (baseVersion !== localeVersion) {
@@ -178,10 +190,10 @@ export function openLocalSearchSession(input: {
 /** Combines package metadata while keeping single-locale safety keys truthful. */
 function createMetadataView(
   database: DatabaseSync,
-  game: LocalSearchGame,
+  game: SearchPublicationGame,
   table: string,
 ): void {
-  const sharedKeys = game === 'magic' || game === 'yugioh'
+  const sharedKeys = game === 'magic' || game === 'yugioh' || game === 'pokemon'
     ? '\'data_version\', \'schema_version\', \'ready\', \'package_role\''
     : '\'data_version\', \'schema_version\', \'build_number\', \'ready\', \'sort_version\', \'package_role\'';
   database.exec(`

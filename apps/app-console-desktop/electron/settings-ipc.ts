@@ -4,13 +4,19 @@ import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import type { Settings } from './settings';
 import { SETTINGS_CHANNEL, CLOSE_CHANNEL, type SettingsRequest, type CloseRequest } from './contract';
-import { getGameImageDirectory, pathGroups } from '../shared/settings';
+import { getGameImageDirectory, pathGame, pathGroups } from '../shared/settings';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 
 /** Strict request validation prevents arbitrary filesystem and credential access. */
 const request = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('read') }),
-  z.strictObject({ action: z.literal('update'), key: z.string(), value: z.unknown() }),
+  z.strictObject({
+    action: z.literal('read'),
+  }),
+  z.strictObject({
+    action: z.literal('update'),
+    key:    z.string(),
+    value:  z.unknown(),
+  }),
   z.strictObject({
     action:   z.literal('json'),
     text:     z.string().max(1_000_000),
@@ -21,9 +27,17 @@ const request = z.discriminatedUnion('action', [
     key:    z.string().regex(/^(ai|remote-session)$/),
     value:  z.string().max(65_536).nullable(),
   }),
-  z.strictObject({ action: z.literal('directory'), current: z.string().nullable() }),
-  z.strictObject({ action: z.literal('openDirectory') }),
-  z.strictObject({ action: z.literal('paths'), game: z.enum(['magic', 'hearthstone', 'yugioh', 'pokemon']) }),
+  z.strictObject({
+    action:  z.literal('directory'),
+    current: z.string().nullable(),
+  }),
+  z.strictObject({
+    action: z.literal('openDirectory'),
+  }),
+  z.strictObject({
+    action: z.literal('paths'),
+    game:   pathGame,
+  }),
 ]);
 /** Registers the restricted settings gateway after the app and stores are ready. */
 export function registerSettings(

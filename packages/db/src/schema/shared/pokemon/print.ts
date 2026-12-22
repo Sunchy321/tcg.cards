@@ -9,7 +9,7 @@ import {
   timestamp,
 } from 'drizzle-orm/pg-core';
 
-import type { PrintedText, PrintReference, PrintSpecies } from '#model/pokemon/schema/print';
+import type { CardImageResources, PrintedText, PrintReference, PrintSpecies } from '#model/pokemon/schema/print';
 
 import { Card, locale } from './card';
 import { schema } from './schema';
@@ -44,9 +44,13 @@ export const Print = schema.table('prints', {
   printedText:  jsonb('printed_text').$type<PrintedText | null>(),
   counterparts: jsonb('counterparts').$type<PrintReference[]>().notNull().default([]),
 
-  finishes:     text('finishes').array().notNull().default([]),
-  image:        text('image'),
-  finishImages: jsonb('finish_images').$type<Record<string, string>>().notNull().default({}),
+  finishes:       text('finishes').array().notNull().default([]),
+  image:          text('image'),
+  finishImages:   jsonb('finish_images').$type<Record<string, string>>().notNull().default({}),
+  imageResources: jsonb('image_resources')
+    .$type<CardImageResources>()
+    .notNull()
+    .default(sql`'{"defaultKey":null,"finishKeys":{},"defaultDimensions":null,"finishDimensions":{}}'::jsonb`),
 
   pieceGroupId:  text('piece_group_id'),
   pieceFormat:   pieceFormat('piece_format'),

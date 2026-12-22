@@ -4,6 +4,7 @@ import { onError } from '@orpc/server';
 import { z } from 'zod';
 import { createDb, db, runWithDb } from '@tcg-cards/db';
 import { SearchD1PublicationAudit } from '@tcg-cards/db/schema/remote/search-d1-audit';
+import { pickSearchD1Bindings } from '@tcg-cards/console-api';
 import type { ConsoleApiRequestMeta } from '@tcg-cards/console-api/request-meta';
 
 import { getAuth } from './auth';
@@ -192,11 +193,7 @@ hono.all('/search-d1/rpc/*', async c => {
         async recordAudit(audit: import('@tcg-cards/console-api').SearchD1PublicationAudit) {
           await db.insert(SearchD1PublicationAudit).values(audit).onConflictDoNothing();
         },
-        env: {
-          MAGIC_SEARCH_DB:       c.env.MAGIC_SEARCH_DB,
-          HEARTHSTONE_SEARCH_DB: c.env.HEARTHSTONE_SEARCH_DB,
-          YUGIOH_SEARCH_DB:      c.env.YUGIOH_SEARCH_DB,
-        },
+        env: pickSearchD1Bindings(c.env),
       },
     });
     return response ?? c.notFound();

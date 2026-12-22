@@ -2,8 +2,20 @@ import { z } from 'zod';
 
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
 
+/** Games with search publication manifests, D1 snapshots, and local package groups. */
+export const SEARCH_PUBLICATION_GAMES = ['magic', 'hearthstone', 'yugioh', 'pokemon'] as const;
+/** One game with a search publication model. */
+export type SearchPublicationGame = typeof SEARCH_PUBLICATION_GAMES[number];
+/** Runtime schema for one search publication game identifier. */
+export const searchPublicationGame = z.enum(SEARCH_PUBLICATION_GAMES);
+
+/** SQLite meta table name shared by one game's local search packages. */
+export function searchMetaTable(game: SearchPublicationGame): `${SearchPublicationGame}_search_meta` {
+  return `${game}_search_meta`;
+}
+
 /** Increment only the affected game's version when its exported SQLite layout or projection contract changes. */
-export const LOCAL_SEARCH_SCHEMA_VERSIONS = { magic: 2, hearthstone: 3, yugioh: 1 } as const;
+export const LOCAL_SEARCH_SCHEMA_VERSIONS = { magic: 2, hearthstone: 3, yugioh: 1, pokemon: 1 } as const;
 
 const objectDescriptor = z.strictObject({
   role:  z.literal('base'),
@@ -61,8 +73,11 @@ export const searchPublicationManifest = z.discriminatedUnion('game', [
     ...releaseIdentity,
     game: z.literal('yugioh'),
   }),
+  z.strictObject({
+    ...releaseIdentity,
+    game: z.literal('pokemon'),
+  }),
 ]);
 
 export type SearchPublicationManifest = z.infer<typeof searchPublicationManifest>;
 export type SearchPublicationPackage = SearchPublicationManifest['packages'][number];
-export type SearchPublicationGame = SearchPublicationManifest['game'];

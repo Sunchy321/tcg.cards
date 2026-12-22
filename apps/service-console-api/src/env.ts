@@ -1,3 +1,5 @@
+import type { SearchD1Env } from '@tcg-cards/console-api';
+
 export interface R2Bucket {
   get(key: string): Promise<{ text(): Promise<string> } | null>;
   head(key: string): Promise<{ size: number } | null>;
@@ -12,7 +14,7 @@ export interface R2Bucket {
 /** Bound Cloudflare D1 search database the publisher may address. */
 export type D1SearchDatabase = import('@cloudflare/workers-types').D1Database;
 
-export interface ConsoleApiEnv {
+export type ConsoleApiEnv = SearchD1Env & {
   BETTER_AUTH_SECRET: string;
   HYPERDRIVE: {
     connectionString: string;
@@ -20,9 +22,6 @@ export interface ConsoleApiEnv {
   R2_DATA:                          R2Bucket;
   R2_ASSET:                         R2Bucket;
   R2_ASSET_BUCKET:                  string;
-  MAGIC_SEARCH_DB:                  D1SearchDatabase;
-  HEARTHSTONE_SEARCH_DB:            D1SearchDatabase;
-  YUGIOH_SEARCH_DB:                 D1SearchDatabase;
   /** Privileged direct database connection used only to issue publish credentials. */
   PUBLISH_ADMIN_CONNECTION_STRING?: string;
   /** Role whose granted privileges a publish account receives. Defaults to `publish_writer`. */
@@ -34,4 +33,4 @@ export interface ConsoleApiEnv {
   /** R2 S3 credentials used only to sign short-lived upload URLs. */
   R2_S3_ACCESS_KEY_ID?:             string;
   R2_S3_SECRET_ACCESS_KEY?:         string;
-}
+};
