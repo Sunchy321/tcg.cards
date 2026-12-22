@@ -8,10 +8,9 @@ export const pokemonProjectionTaskDefinition: TaskDefinition = {
     return [{
       key:          'project',
       label:        '生成卡牌、印刷、系列与物种资料',
-      total:        3,
-      progressMode: 'bounded',
+      total:        null,
+      progressMode: 'unbound',
       resumeMode:   'none',
-      prepare:      () => ({ total: 3 }),
       async run(context) {
         try {
           const result = await runPokemonProjection({

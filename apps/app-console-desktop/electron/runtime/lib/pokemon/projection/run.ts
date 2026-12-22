@@ -52,6 +52,10 @@ import {
 } from './drift';
 import { ProjectionIdentityError } from './identity';
 import {
+  createPokemonProjectionProgress,
+  type PokemonProjectionProgress,
+} from '../../../../../shared/pokemon-projection-progress';
+import {
   computeProjection,
   type DesiredCard,
   type DesiredCardLocalization,
@@ -83,17 +87,21 @@ import {
 /** Drizzle transaction or database shape shared by projection reads and writes. */
 type TransactionDb = Parameters<Parameters<LocalDb['transaction']>[0]>[0];
 type DbExecutor = LocalDb | TransactionDb;
+type LoadProgress = (done: number, total: number) => void;
 
 /** Inputs required to execute one Pokémon projection task. */
 export interface PokemonProjectionRunOptions {
   db:          LocalDb;
   taskRunId:   string;
   dryRun:      boolean;
-  onProgress?: (update: { done: number, total: number }) => Promise<void> | void;
+  onProgress?: (update: PokemonProjectionProgress) => Promise<void> | void;
 }
 
 const batchSize = 500;
-const progressTotal = 3;
+const sourceTableCount = 10;
+const stateTableCount = 6;
+const domainTableCount = 10;
+const diffSectionCount = 10;
 
 /** Splits rows into bounded insert batches. */
 function batches<T>(rows: readonly T[], size = batchSize): T[][] {
@@ -105,7 +113,7 @@ function batches<T>(rows: readonly T[], size = batchSize): T[][] {
 }
 
 /** Reads all current source rows needed by the projection. */
-export async function loadSourceRows(executor: DbExecutor): Promise<{
+export async function loadSourceRows(executor: DbExecutor, onProgress?: LoadProgress): Promise<{
   cards:           ProjectionSourceCard[];
   texts:           ProjectionSourceTextRow[];
   sets:            ProjectionSourceSet[];
@@ -117,6 +125,12 @@ export async function loadSourceRows(executor: DbExecutor): Promise<{
   counterparts:    ProjectionSourceCounterpart[];
   moved:           ProjectionSourceMoved[];
 }> {
+  let done = 0;
+  const track = <T>(query: PromiseLike<T>): Promise<T> => Promise.resolve(query).then(result => {
+    done += 1;
+    onProgress?.(done, sourceTableCount);
+    return result;
+  });
   const [
     cards,
     texts,
@@ -129,7 +143,7 @@ export async function loadSourceRows(executor: DbExecutor): Promise<{
     counterparts,
     moved,
   ] = await Promise.all([
-    executor.select({
+    track(executor.select({
       setId:       CardCorpusCard.setId,
       cardId:      CardCorpusCard.cardId,
       language:    CardCorpusCard.language,
@@ -137,54 +151,54 @@ export async function loadSourceRows(executor: DbExecutor): Promise<{
       englishName: CardCorpusCard.englishName,
       cardType:    CardCorpusCard.cardType,
       data:        CardCorpusCard.data,
-    }).from(CardCorpusCard),
-    executor.select({
+    }).from(CardCorpusCard)),
+    track(executor.select({
       setId:  CardCorpusText.setId,
       cardId: CardCorpusText.cardId,
       data:   CardCorpusText.data,
-    }).from(CardCorpusText),
-    executor.select({
+    }).from(CardCorpusText)),
+    track(executor.select({
       setId:       CardCorpusSet.setId,
       language:    CardCorpusSet.language,
       name:        CardCorpusSet.name,
       englishName: CardCorpusSet.englishName,
       code:        CardCorpusSet.code,
       data:        CardCorpusSet.data,
-    }).from(CardCorpusSet),
-    executor.select({
+    }).from(CardCorpusSet)),
+    track(executor.select({
       dex:        CardCorpusSpecies.dex,
       name:       CardCorpusSpecies.name,
       generation: CardCorpusSpecies.generation,
       familyId:   CardCorpusSpecies.familyId,
       data:       CardCorpusSpecies.data,
-    }).from(CardCorpusSpecies),
-    executor.select({
+    }).from(CardCorpusSpecies)),
+    track(executor.select({
       familyId: CardCorpusFamily.familyId,
       data:     CardCorpusFamily.data,
-    }).from(CardCorpusFamily),
-    executor.select({
+    }).from(CardCorpusFamily)),
+    track(executor.select({
       playId: CardCorpusPlay.playId,
       name:   CardCorpusPlay.name,
-    }).from(CardCorpusPlay),
-    executor.select({
+    }).from(CardCorpusPlay)),
+    track(executor.select({
       playId: CardCorpusPlayMember.playId,
       setId:  CardCorpusPlayMember.setId,
       cardId: CardCorpusPlayMember.cardId,
       basis:  CardCorpusPlayMember.basis,
-    }).from(CardCorpusPlayMember),
-    executor.select({
+    }).from(CardCorpusPlayMember)),
+    track(executor.select({
       paintingId: CardCorpusPaintingMember.paintingId,
       groupIndex: CardCorpusPaintingMember.groupIndex,
       setId:      CardCorpusPaintingMember.setId,
       cardId:     CardCorpusPaintingMember.cardId,
-    }).from(CardCorpusPaintingMember),
-    executor.select({
+    }).from(CardCorpusPaintingMember)),
+    track(executor.select({
       setId:        CardCorpusCounterpart.setId,
       cardId:       CardCorpusCounterpart.cardId,
       targetSetId:  CardCorpusCounterpart.targetSetId,
       targetCardId: CardCorpusCounterpart.targetCardId,
-    }).from(CardCorpusCounterpart),
-    executor.select({
+    }).from(CardCorpusCounterpart)),
+    track(executor.select({
       kind:            CardCorpusMoved.kind,
       setId:           CardCorpusMoved.setId,
       cardId:          CardCorpusMoved.cardId,
@@ -195,13 +209,13 @@ export async function loadSourceRows(executor: DbExecutor): Promise<{
       targetCardId:    CardCorpusMoved.targetCardId,
       targetAddressId: CardCorpusMoved.targetAddressId,
       targets:         CardCorpusMoved.targets,
-    }).from(CardCorpusMoved),
+    }).from(CardCorpusMoved)),
   ]);
   return { cards, texts, sets, species, families, plays, playMembers, paintingMembers, counterparts, moved };
 }
 
 /** Reads persisted source mappings, first-allocation identities, manual decisions, corrections and baselines. */
-export async function loadProjectionState(executor: DbExecutor): Promise<{
+export async function loadProjectionState(executor: DbExecutor, onProgress?: LoadProgress): Promise<{
   mappings:       ProjectionExistingMapping[];
   identities:     ProjectionExistingIdentity[];
   decisions:      ProjectionSourceDecision[];
@@ -209,14 +223,20 @@ export async function loadProjectionState(executor: DbExecutor): Promise<{
   corrections:    ProjectionSourceCorrection[];
   baselines:      Array<typeof CardIdentityBaseline.$inferSelect>;
 }> {
+  let done = 0;
+  const track = <T>(query: PromiseLike<T>): Promise<T> => Promise.resolve(query).then(result => {
+    done += 1;
+    onProgress?.(done, stateTableCount);
+    return result;
+  });
   const [mappings, identities, decisions, ambitDecisions, corrections, baselines] = await Promise.all([
-    executor.select({
+    track(executor.select({
       sourceSetId:  CardSourceMapping.sourceSetId,
       sourceCardId: CardSourceMapping.sourceCardId,
       cardId:       CardSourceMapping.cardId,
       active:       CardSourceMapping.active,
-    }).from(CardSourceMapping),
-    executor.select({
+    }).from(CardSourceMapping)),
+    track(executor.select({
       cardId:               CardIdentityAllocation.cardId,
       slug:                 CardIdentityAllocation.slug,
       kind:                 CardIdentityAllocation.kind,
@@ -224,8 +244,8 @@ export async function loadProjectionState(executor: DbExecutor): Promise<{
       representativeSetId:  CardIdentityAllocation.representativeSetId,
       representativeCardId: CardIdentityAllocation.representativeCardId,
       sourceKeys:           CardIdentityAllocation.sourceKeys,
-    }).from(CardIdentityAllocation),
-    executor.select({
+    }).from(CardIdentityAllocation)),
+    track(executor.select({
       id:         CardIdentityDecision.id,
       kind:       CardIdentityDecision.kind,
       sourceKeys: CardIdentityDecision.sourceKeys,
@@ -233,24 +253,24 @@ export async function loadProjectionState(executor: DbExecutor): Promise<{
       targetKey:  CardIdentityDecision.targetKey,
       enabled:    CardIdentityDecision.enabled,
       note:       CardIdentityDecision.note,
-    }).from(CardIdentityDecision),
-    executor.select({
+    }).from(CardIdentityDecision)),
+    track(executor.select({
       id:         CardAmbitDecision.id,
       cardId:     CardAmbitDecision.cardId,
       sourceKeys: CardAmbitDecision.sourceKeys,
       value:      CardAmbitDecision.value,
       enabled:    CardAmbitDecision.enabled,
       note:       CardAmbitDecision.note,
-    }).from(CardAmbitDecision),
-    executor.select({
+    }).from(CardAmbitDecision)),
+    track(executor.select({
       id:           CardContentCorrection.id,
       sourceSetId:  CardContentCorrection.sourceSetId,
       sourceCardId: CardContentCorrection.sourceCardId,
       field:        CardContentCorrection.field,
       value:        CardContentCorrection.value,
       enabled:      CardContentCorrection.enabled,
-    }).from(CardContentCorrection),
-    executor.select().from(CardIdentityBaseline),
+    }).from(CardContentCorrection)),
+    track(executor.select().from(CardIdentityBaseline)),
   ]);
   return {
     mappings,
@@ -266,7 +286,7 @@ export async function loadProjectionState(executor: DbExecutor): Promise<{
 }
 
 /** Reads all current domain rows, including soft-deleted ones needed for restoration. */
-async function loadDomainRows(executor: DbExecutor): Promise<{
+async function loadDomainRows(executor: DbExecutor, onProgress?: LoadProgress): Promise<{
   cards:                Array<typeof Card.$inferSelect>;
   localizations:        Array<typeof CardLocalization.$inferSelect>;
   prints:               Array<typeof PokemonPrint.$inferSelect>;
@@ -278,6 +298,12 @@ async function loadDomainRows(executor: DbExecutor): Promise<{
   speciesLocalizations: Array<typeof PokemonSpeciesLocalization.$inferSelect>;
   ruleConflicts:        Array<typeof CardRuleConflict.$inferSelect>;
 }> {
+  let done = 0;
+  const track = <T>(query: PromiseLike<T>): Promise<T> => Promise.resolve(query).then(result => {
+    done += 1;
+    onProgress?.(done, domainTableCount);
+    return result;
+  });
   const [
     cards,
     localizations,
@@ -290,16 +316,16 @@ async function loadDomainRows(executor: DbExecutor): Promise<{
     speciesLocalizations,
     ruleConflicts,
   ] = await Promise.all([
-    executor.select().from(Card),
-    executor.select().from(CardLocalization),
-    executor.select().from(PokemonPrint),
-    executor.select().from(CardSourceMapping),
-    executor.select().from(PokemonSet),
-    executor.select().from(PokemonSetLocalization),
-    executor.select().from(PokemonSpecies),
-    executor.select().from(PokemonSpeciesForm),
-    executor.select().from(PokemonSpeciesLocalization),
-    executor.select().from(CardRuleConflict),
+    track(executor.select().from(Card)),
+    track(executor.select().from(CardLocalization)),
+    track(executor.select().from(PokemonPrint)),
+    track(executor.select().from(CardSourceMapping)),
+    track(executor.select().from(PokemonSet)),
+    track(executor.select().from(PokemonSetLocalization)),
+    track(executor.select().from(PokemonSpecies)),
+    track(executor.select().from(PokemonSpeciesForm)),
+    track(executor.select().from(PokemonSpeciesLocalization)),
+    track(executor.select().from(CardRuleConflict)),
   ]);
   return {
     cards,
@@ -545,7 +571,13 @@ function buildDiff(
     speciesLocalizations: Array<typeof PokemonSpeciesLocalization.$inferSelect>;
     ruleConflicts:        Array<typeof CardRuleConflict.$inferSelect>;
   },
+  onProgress?: LoadProgress,
 ): ProjectionDiff {
+  let progressDone = 0;
+  const reportSection = () => {
+    progressDone += 1;
+    onProgress?.(progressDone, diffSectionCount);
+  };
   const cardCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
   const cardsToInsert: DesiredCard[] = [];
   const cardsToUpdate: DesiredCard[] = [];
@@ -571,6 +603,7 @@ function buildDiff(
       cardCounts.deleted++;
     }
   }
+  reportSection();
 
   const localizationCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
   const localizationsToInsert: DesiredCardLocalization[] = [];
@@ -602,6 +635,7 @@ function buildDiff(
       localizationCounts.deleted++;
     }
   }
+  reportSection();
 
   const printCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
   const printsToInsert: DesiredPrint[] = [];
@@ -638,6 +672,7 @@ function buildDiff(
       printCounts.deleted++;
     }
   }
+  reportSection();
 
   const mappingsToInsert: ProjectionDiff['mappingsToInsert'] = [];
   const mappingsToUpdate: ProjectionDiff['mappingsToUpdate'] = [];
@@ -667,6 +702,7 @@ function buildDiff(
       });
     }
   }
+  reportSection();
 
   const ruleConflictsToInsert: DesiredRuleConflict[] = [];
   const ruleConflictsToUpdate: DesiredRuleConflict[] = [];
@@ -692,6 +728,7 @@ function buildDiff(
       ruleConflictKeysToDelete.push({ cardId: existing.cardId, field: existing.field });
     }
   }
+  reportSection();
 
   const setCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
   const setsToInsert: DesiredSet[] = [];
@@ -718,6 +755,7 @@ function buildDiff(
       setCounts.deleted++;
     }
   }
+  reportSection();
 
   const setLocalizationCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
   const setLocalizationsToInsert: DesiredSetLocalization[] = [];
@@ -749,6 +787,7 @@ function buildDiff(
       setLocalizationCounts.deleted++;
     }
   }
+  reportSection();
 
   const speciesCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
   const speciesToInsert: DesiredSpecies[] = [];
@@ -776,6 +815,7 @@ function buildDiff(
       speciesCounts.deleted++;
     }
   }
+  reportSection();
 
   const speciesFormCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
   const speciesFormsToInsert: DesiredSpeciesForm[] = [];
@@ -807,6 +847,7 @@ function buildDiff(
       speciesFormCounts.deleted++;
     }
   }
+  reportSection();
 
   const speciesLocalizationCounts: PokemonProjectionCounts = { inserted: 0, updated: 0, deleted: 0, unchanged: 0 };
   const speciesLocalizationsToInsert: DesiredSpeciesLocalization[] = [];
@@ -841,6 +882,7 @@ function buildDiff(
       speciesLocalizationCounts.deleted++;
     }
   }
+  reportSection();
 
   return {
     cardCounts,
@@ -1127,9 +1169,56 @@ async function applyDiff(
   computed: ProjectionComputation,
   diff:     ProjectionDiff,
   now:      Date,
+  onProgress?: LoadProgress,
 ): Promise<void> {
+  const writeTotal = [
+    diff.cardsToInsert,
+    diff.cardsToUpdate,
+    diff.cardIdsToDelete,
+    diff.localizationsToInsert,
+    diff.localizationsToUpdate,
+    diff.localizationsToDelete,
+    diff.printsToInsert,
+    diff.printsToUpdate,
+    diff.printKeysToDelete,
+    diff.mappingsToInsert,
+    diff.mappingsToUpdate,
+    diff.ruleConflictsToInsert,
+    diff.ruleConflictsToUpdate,
+    diff.ruleConflictKeysToDelete,
+    computed.newIdentities,
+    diff.setsToInsert,
+    diff.setsToUpdate,
+    diff.setIdsToDelete,
+    diff.setLocalizationsToInsert,
+    diff.setLocalizationsToUpdate,
+    diff.setLocalizationsToDelete,
+    diff.speciesToInsert,
+    diff.speciesToUpdate,
+    diff.speciesDexesToDelete,
+    diff.speciesFormsToInsert,
+    diff.speciesFormsToUpdate,
+    diff.speciesFormsToDelete,
+    diff.speciesLocalizationsToInsert,
+    diff.speciesLocalizationsToUpdate,
+    diff.speciesLocalizationsToDelete,
+  ].reduce((sum, rows) => sum + rows.length, 0) + 1;
+  let writeDone = 0;
+  let lastPublished = 0;
+  const step = (count = 1) => {
+    writeDone += count;
+    if (!onProgress) return;
+    const threshold = Math.max(1, Math.ceil(writeTotal / 100));
+    if (writeDone === writeTotal || writeDone - lastPublished >= threshold) {
+      lastPublished = writeDone;
+      onProgress(writeDone, writeTotal);
+    }
+  };
+  onProgress?.(0, writeTotal);
+
   for (const batch of batches(diff.cardsToInsert)) {
     await executor.insert(Card).values(batch);
+    step(batch.length);
   }
   for (const card of diff.cardsToUpdate) {
     await executor.update(Card)
@@ -1151,21 +1240,25 @@ async function applyDiff(
         deletedAt:  null,
       })
       .where(eq(Card.cardId, card.cardId));
+    step();
   }
   for (const batch of batches(diff.cardIdsToDelete)) {
     await executor.update(Card)
       .set({ deletedAt: now, updatedAt: now })
       .where(inArray(Card.cardId, batch));
+    step(batch.length);
   }
 
   for (const batch of batches(diff.localizationsToInsert)) {
     await executor.insert(CardLocalization).values(batch);
+    step(batch.length);
   }
   for (const localization of diff.localizationsToUpdate) {
     const { cardId, locale, ...values } = localization;
     await executor.update(CardLocalization)
       .set({ ...values, updatedAt: now, deletedAt: null })
       .where(and(eq(CardLocalization.cardId, cardId), eq(CardLocalization.locale, locale)));
+    step();
   }
   for (const localization of diff.localizationsToDelete) {
     await executor.update(CardLocalization)
@@ -1174,10 +1267,12 @@ async function applyDiff(
         eq(CardLocalization.cardId, localization.cardId),
         eq(CardLocalization.locale, localization.locale),
       ));
+    step();
   }
 
   for (const batch of batches(diff.printsToInsert)) {
     await executor.insert(PokemonPrint).values(batch);
+    step(batch.length);
   }
   for (const print of diff.printsToUpdate) {
     const { cardId, set, number, lang, ...values } = print;
@@ -1189,6 +1284,7 @@ async function applyDiff(
         eq(PokemonPrint.number, number),
         eq(PokemonPrint.lang, lang),
       ));
+    step();
   }
   for (const key of diff.printKeysToDelete) {
     await executor.update(PokemonPrint)
@@ -1199,10 +1295,12 @@ async function applyDiff(
         eq(PokemonPrint.number, key.number),
         eq(PokemonPrint.lang, key.lang),
       ));
+    step();
   }
 
   for (const batch of batches(diff.mappingsToInsert)) {
     await executor.insert(CardSourceMapping).values(batch);
+    step(batch.length);
   }
   for (const mapping of diff.mappingsToUpdate) {
     await executor.update(CardSourceMapping)
@@ -1211,29 +1309,35 @@ async function applyDiff(
         eq(CardSourceMapping.sourceSetId, mapping.sourceSetId),
         eq(CardSourceMapping.sourceCardId, mapping.sourceCardId),
       ));
+    step();
   }
 
   for (const batch of batches(diff.ruleConflictsToInsert)) {
     await executor.insert(CardRuleConflict).values(batch);
+    step(batch.length);
   }
   for (const conflict of diff.ruleConflictsToUpdate) {
     const { cardId, field, ...values } = conflict;
     await executor.update(CardRuleConflict)
       .set({ ...values, updatedAt: now, deletedAt: null })
       .where(and(eq(CardRuleConflict.cardId, cardId), eq(CardRuleConflict.field, field)));
+    step();
   }
   for (const key of diff.ruleConflictKeysToDelete) {
     await executor.update(CardRuleConflict)
       .set({ deletedAt: now, updatedAt: now })
       .where(and(eq(CardRuleConflict.cardId, key.cardId), eq(CardRuleConflict.field, key.field)));
+    step();
   }
 
   for (const batch of batches(computed.newIdentities)) {
     await executor.insert(CardIdentityAllocation).values(batch);
+    step(batch.length);
   }
 
   for (const batch of batches(diff.setsToInsert)) {
     await executor.insert(PokemonSet).values(batch);
+    step(batch.length);
   }
   for (const set of diff.setsToUpdate) {
     await executor.update(PokemonSet)
@@ -1249,20 +1353,24 @@ async function applyDiff(
         deletedAt:   null,
       })
       .where(eq(PokemonSet.setId, set.setId));
+    step();
   }
   for (const batch of batches(diff.setIdsToDelete)) {
     await executor.update(PokemonSet)
       .set({ deletedAt: now, updatedAt: now })
       .where(inArray(PokemonSet.setId, batch));
+    step(batch.length);
   }
   for (const batch of batches(diff.setLocalizationsToInsert)) {
     await executor.insert(PokemonSetLocalization).values(batch);
+    step(batch.length);
   }
   for (const localization of diff.setLocalizationsToUpdate) {
     const { setId, lang, ...values } = localization;
     await executor.update(PokemonSetLocalization)
       .set({ ...values, updatedAt: now, deletedAt: null })
       .where(and(eq(PokemonSetLocalization.setId, setId), eq(PokemonSetLocalization.lang, lang)));
+    step();
   }
   for (const localization of diff.setLocalizationsToDelete) {
     await executor.update(PokemonSetLocalization)
@@ -1271,10 +1379,12 @@ async function applyDiff(
         eq(PokemonSetLocalization.setId, localization.setId),
         eq(PokemonSetLocalization.lang, localization.lang),
       ));
+    step();
   }
 
   for (const batch of batches(diff.speciesToInsert)) {
     await executor.insert(PokemonSpecies).values(batch);
+    step(batch.length);
   }
   for (const species of diff.speciesToUpdate) {
     await executor.update(PokemonSpecies)
@@ -1288,14 +1398,17 @@ async function applyDiff(
         deletedAt:  null,
       })
       .where(eq(PokemonSpecies.dex, species.dex));
+    step();
   }
   for (const batch of batches(diff.speciesDexesToDelete)) {
     await executor.update(PokemonSpecies)
       .set({ deletedAt: now, updatedAt: now })
       .where(inArray(PokemonSpecies.dex, batch));
+    step(batch.length);
   }
   for (const batch of batches(diff.speciesFormsToInsert)) {
     await executor.insert(PokemonSpeciesForm).values(batch);
+    step(batch.length);
   }
   for (const form of diff.speciesFormsToUpdate) {
     await executor.update(PokemonSpeciesForm)
@@ -1307,14 +1420,17 @@ async function applyDiff(
         deletedAt:  null,
       })
       .where(and(eq(PokemonSpeciesForm.dex, form.dex), eq(PokemonSpeciesForm.id, form.id)));
+    step();
   }
   for (const form of diff.speciesFormsToDelete) {
     await executor.update(PokemonSpeciesForm)
       .set({ deletedAt: now, updatedAt: now })
       .where(and(eq(PokemonSpeciesForm.dex, form.dex), eq(PokemonSpeciesForm.id, form.id)));
+    step();
   }
   for (const batch of batches(diff.speciesLocalizationsToInsert)) {
     await executor.insert(PokemonSpeciesLocalization).values(batch);
+    step(batch.length);
   }
   for (const localization of diff.speciesLocalizationsToUpdate) {
     const { dex, locale, ...values } = localization;
@@ -1324,6 +1440,7 @@ async function applyDiff(
         eq(PokemonSpeciesLocalization.dex, dex),
         eq(PokemonSpeciesLocalization.locale, locale),
       ));
+    step();
   }
   for (const localization of diff.speciesLocalizationsToDelete) {
     await executor.update(PokemonSpeciesLocalization)
@@ -1332,6 +1449,7 @@ async function applyDiff(
         eq(PokemonSpeciesLocalization.dex, localization.dex),
         eq(PokemonSpeciesLocalization.locale, localization.locale),
       ));
+    step();
   }
 
   await syncCardImageCatalog(
@@ -1340,6 +1458,7 @@ async function applyDiff(
     computed.cardImagePrintTargets,
     now,
   );
+  step();
 }
 
 /** Builds the persisted task result for one completed or blocked run. */
@@ -1448,9 +1567,63 @@ export async function listPokemonProjectionHistory(database: LocalDb): Promise<P
 /** Runs one preview or formal projection and records its task history. */
 export async function runPokemonProjection(options: PokemonProjectionRunOptions): Promise<PokemonProjectionResult> {
   const startedAt = new Date();
-  const progress = async (done: number) => {
-    await options.onProgress?.({ done, total: progressTotal });
-  };
+  const progress = createPokemonProjectionProgress(options.onProgress);
+  const readTotal = sourceTableCount + stateTableCount;
+  const compareTotal = domainTableCount + diffSectionCount;
+
+  /** Loads source tables and persisted projection state under the read progress step. */
+  async function loadAll(executor: DbExecutor) {
+    const source = await loadSourceRows(executor, done => progress.report('read', done, readTotal));
+    const state = await loadProjectionState(
+      executor,
+      done => progress.report('read', sourceTableCount + done, readTotal),
+    );
+    return { source, state };
+  }
+
+  /** Computes desired domain rows and baseline drift under the compute progress step. */
+  function computeAll(
+    source: Awaited<ReturnType<typeof loadSourceRows>>,
+    state: Awaited<ReturnType<typeof loadProjectionState>>,
+  ) {
+    let computeDone = 0;
+    let computeTotal = 0;
+    const computed = computeProjection({
+      ...source,
+      mappings:       state.mappings,
+      identities:     state.identities,
+      decisions:      state.decisions,
+      ambitDecisions: state.ambitDecisions,
+      corrections:    state.corrections,
+    }, (done, total) => {
+      computeDone = done;
+      computeTotal = total + 1;
+      progress.report('compute', computeDone, computeTotal);
+    });
+    const drift = analyzeBaselineDrift({
+      identities:               computed.cardIdentities,
+      baselines:                state.baselines,
+      manualDecisionSourceKeys: computed.manualDecisionSourceKeys,
+      movedSourceKeys:          computed.movedSourceKeys,
+    });
+    computeDone += 1;
+    progress.report('compute', computeDone, computeTotal);
+    return { computed, drift };
+  }
+
+  /** Reads current domain rows and builds the row diff under the compare progress step. */
+  async function compareAll(executor: DbExecutor, computed: ProjectionComputation) {
+    const current = await loadDomainRows(
+      executor,
+      done => progress.report('compare', done, compareTotal),
+    );
+    const diff = buildDiff(
+      computed,
+      current,
+      done => progress.report('compare', domainTableCount + done, compareTotal),
+    );
+    return { current, diff };
+  }
 
   const recordFailure = async (error: unknown) => {
     const finishedAt = new Date();
@@ -1473,28 +1646,12 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
 
   try {
     if (options.dryRun) {
-      const source = await loadSourceRows(options.db);
-      await progress(1);
-      const state = await loadProjectionState(options.db);
-      const computed = computeProjection({
-        ...source,
-        mappings:       state.mappings,
-        identities:     state.identities,
-        decisions:      state.decisions,
-        ambitDecisions: state.ambitDecisions,
-        corrections:    state.corrections,
-      });
-      const drift = analyzeBaselineDrift({
-        identities:               computed.cardIdentities,
-        baselines:                state.baselines,
-        manualDecisionSourceKeys: computed.manualDecisionSourceKeys,
-        movedSourceKeys:          computed.movedSourceKeys,
-      });
-      await progress(2);
-      const current = await loadDomainRows(options.db);
-      const diff = buildDiff(computed, current);
+      const { source, state } = await loadAll(options.db);
+      const { computed, drift } = computeAll(source, state);
+      const { diff } = await compareAll(options.db, computed);
+      progress.report('write', 0, 0);
       const result = buildResult(computed, diff, true, buildDriftSummary(drift.events));
-      await progress(3);
+      progress.report('save', 0, 1);
       const finishedAt = new Date();
       await saveRun(options.db, {
         taskRunId: options.taskRunId,
@@ -1506,33 +1663,22 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
         finishedAt,
         ...runTiming(startedAt, finishedAt),
       });
+      progress.report('save', 1, 1);
+      await progress.flush();
       return result;
     }
 
     return await options.db.transaction(async tx => {
-      const source = await loadSourceRows(tx);
-      await progress(1);
-      const state = await loadProjectionState(tx);
-      const computed = computeProjection({
-        ...source,
-        mappings:       state.mappings,
-        identities:     state.identities,
-        decisions:      state.decisions,
-        ambitDecisions: state.ambitDecisions,
-        corrections:    state.corrections,
-      });
-      const drift = analyzeBaselineDrift({
-        identities:               computed.cardIdentities,
-        baselines:                state.baselines,
-        manualDecisionSourceKeys: computed.manualDecisionSourceKeys,
-        movedSourceKeys:          computed.movedSourceKeys,
-      });
-      await progress(2);
-      const current = await loadDomainRows(tx);
-      const diff = buildDiff(computed, current);
+      const { source, state } = await loadAll(tx);
+      const { computed, drift } = computeAll(source, state);
+      const { current, diff } = await compareAll(tx, computed);
       const driftSummary = buildDriftSummary(drift.events);
       const now = new Date();
-      await applyDiff(tx, computed, diff, now);
+      let writeTotal = 1;
+      await applyDiff(tx, computed, diff, now, (done, total) => {
+        writeTotal = total + 1;
+        progress.report('write', done, writeTotal);
+      });
       if (drift.blocking) {
         const result = buildResult(computed, diff, false, driftSummary);
         throw new ProjectionDriftBlockedError(
@@ -1551,8 +1697,10 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
         options.taskRunId,
         now,
       );
+      progress.report('write', writeTotal, writeTotal);
       await supersedePendingDriftEvents(tx, now);
       const result = buildResult(computed, diff, false, driftSummary);
+      progress.report('save', 0, 1);
       const finishedAt = new Date();
       await saveRun(tx, {
         taskRunId: options.taskRunId,
@@ -1564,10 +1712,12 @@ export async function runPokemonProjection(options: PokemonProjectionRunOptions)
         finishedAt,
         ...runTiming(startedAt, finishedAt),
       });
-      await progress(3);
+      progress.report('save', 1, 1);
+      await progress.flush();
       return result;
     });
   } catch (error) {
+    await progress.flush().catch(() => {});
     if (error instanceof ProjectionDriftBlockedError) {
       const finishedAt = new Date();
       try {

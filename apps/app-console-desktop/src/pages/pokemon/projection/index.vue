@@ -33,6 +33,20 @@
         </p>
         <span v-if="disabled" class="sr-only">任务执行中，暂时不能发起新的投影。</span>
       </template>
+      <template #progress="{ stage, status, timeLabel }">
+        <TaskProgressBar v-if="!stage?.segments?.length && status === 'completed'" :stage="stage" :status="status" :time-label="timeLabel" />
+        <div v-else class="space-y-3 px-4 py-3">
+          <div v-for="step in projectionSteps(stage?.segments)" :key="step.name" class="space-y-1.5">
+            <div class="flex items-baseline justify-between gap-3 text-sm">
+              <span>{{ step.name }}</span>
+              <span class="text-xs text-muted tabular-nums">
+                {{ step.total === undefined ? '未开始' : step.total === 0 ? '无需处理' : `${step.done} / ${step.total}` }}
+              </span>
+            </div>
+            <UProgress :aria-label="step.name" :model-value="step.done ?? 0" :max="Math.max(step.total ?? 0, 1)" size="sm" />
+          </div>
+        </div>
+      </template>
     </TaskController>
 
     <UCard v-if="selectedTask">
@@ -82,6 +96,7 @@
 <script setup lang="ts">
 import type { PokemonProjectionHistoryTask } from '@tcg-cards/model/pokemon/projection';
 import type { TaskPageSnapshot } from '@tcg-cards/model/task';
+import { pokemonProjectionPhases, type PokemonProjectionProgress } from '../../../../shared/pokemon-projection-progress';
 import PokemonProjectionHistory from '~/components/pokemon/PokemonProjectionHistory.vue';
 import PokemonProjectionReport from '~/components/pokemon/PokemonProjectionReport.vue';
 import type { TaskOperation } from '~/components/task/TaskController.vue';
@@ -112,6 +127,14 @@ let lastSnapshotKey = '';
 const selectedTask = computed(() => (
   historyTasks.value.find(task => task.taskRunId === selectedTaskRunId.value) ?? null
 ));
+
+/** Preserves the display order and includes steps whose work has not started. */
+function projectionSteps(segments?: PokemonProjectionProgress['segments']) {
+  return Object.values(pokemonProjectionPhases).map(name => {
+    const segment = segments?.find(segment => segment.name === name);
+    return { name, done: segment?.done, total: segment?.total };
+  });
+}
 
 /** Loads persisted projection history, ignoring superseded responses. */
 async function refreshHistory(selectTaskRunId?: string | null): Promise<void> {

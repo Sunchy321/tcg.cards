@@ -48,6 +48,7 @@ import type {
 import { getTask } from '../../../../task/registry';
 import type { TaskStageContext } from '../../../../task/registry';
 import '../../../../task/pokemon.task';
+import type { PokemonProjectionProgress } from '../../../../../shared/pokemon-projection-progress';
 import { closeLocalDb } from '../../local-db';
 import { setLocalDatabaseUrlOverride } from '../../../runtime-config';
 import { pokemonProjectionTaskType } from './constants';
@@ -355,7 +356,7 @@ async function runProjectionTask(params: { dryRun: boolean }) {
   const taskRunId = crypto.randomUUID();
   const prepared = await stage.prepare?.({ taskRunId, params });
   if (prepared) stage.total = prepared.total;
-  const progress: Array<{ done: number, total: number }> = [];
+  const progress: PokemonProjectionProgress[] = [];
   let savedResult: Record<string, unknown> | null = null;
   let failure: unknown = null;
   const context: TaskStageContext = {
@@ -364,7 +365,11 @@ async function runProjectionTask(params: { dryRun: boolean }) {
     signal: new AbortController().signal,
     async progress(update) {
       if (typeof update !== 'number') {
-        progress.push({ done: update.done ?? 0, total: update.total ?? 0 });
+        progress.push({
+          done:     update.done ?? 0,
+          total:    update.total ?? 0,
+          segments: update.segments ?? [],
+        });
       }
     },
     async checkpoint() {},
@@ -457,11 +462,17 @@ describe('Pokémon projection task', () => {
 
     const run = await runProjectionTask({ dryRun: true });
     expect(run.error).toBeNull();
-    expect(run.progress).toEqual([
-      { done: 1, total: 3 },
-      { done: 2, total: 3 },
-      { done: 3, total: 3 },
-    ]);
+    expect(run.progress.at(-1)).toEqual({
+      done:     5,
+      total:    5,
+      segments: [
+        { name: '读取资料', done: 16, total: 16 },
+        { name: '计算卡牌资料', done: 6, total: 6 },
+        { name: '对比本地数据', done: 20, total: 20 },
+        { name: '写入本地数据', done: 0, total: 0 },
+        { name: '保存结果', done: 1, total: 1 },
+      ],
+    });
     expect(run.result).toMatchObject({
       dryRun:        true,
       sourceCards:   1,

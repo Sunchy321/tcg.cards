@@ -2017,7 +2017,7 @@ export function computeProjection(snapshot: {
   decisions?:      readonly ProjectionSourceDecision[];
   corrections?:    readonly ProjectionSourceCorrection[];
   ambitDecisions?: readonly ProjectionSourceAmbitDecision[];
-}): ProjectionComputation {
+}, onProgress?: (done: number, total: number) => void): ProjectionComputation {
   const warnings = new WarningCollector();
   const conflicts = new ConflictCollector();
   const corrected = applySourceCorrections(
@@ -2449,6 +2449,14 @@ export function computeProjection(snapshot: {
 
   const existingIdentityByCardId = new Map(snapshot.identities.map(identity => [identity.cardId, identity]));
 
+  const progressTotal = sourceKeysByRoot.size * 3 + snapshot.sets.length + 2;
+  let progressDone = 0;
+  const reportProgress = () => {
+    progressDone += 1;
+    onProgress?.(progressDone, progressTotal);
+  };
+  onProgress?.(0, progressTotal);
+
   const groups = [...sourceKeysByRoot.entries()].map(([root, keys]) => {
     const cards = keys.map(key => cardByKey.get(key)!);
     const sortedSourceKeys = cards
@@ -2463,6 +2471,7 @@ export function computeProjection(snapshot: {
     const playNames = new Set(sortedPlayIds
       .map(playId => playById.get(playId)?.name)
       .filter((name): name is string => typeof name === 'string' && name.length > 0));
+    reportProgress();
     return {
       key: sortedPlayIds.length > 0
         ? `play:${sortedPlayIds.join('+')}`
@@ -2551,6 +2560,7 @@ export function computeProjection(snapshot: {
       );
     }
 
+    reportProgress();
     return {
       group,
       orderedCards,
@@ -2860,6 +2870,7 @@ export function computeProjection(snapshot: {
         cardId,
       });
     }
+    reportProgress();
   }
 
   const { prints, cardImagePrintTargets } = finalizePrintCandidates(printCandidates, snapshot.counterparts);
@@ -2873,6 +2884,7 @@ export function computeProjection(snapshot: {
     const desired = desiredSetFromSource(row, warnings);
     sets.push(desired.set);
     setLocalizations.push(...desired.localizations);
+    reportProgress();
   }
   sets.sort((left, right) => compareCodePoints(left.setId, right.setId));
   setLocalizations.sort((left, right) => (
@@ -2884,6 +2896,7 @@ export function computeProjection(snapshot: {
     speciesForms,
     speciesLocalizations,
   } = desiredSpeciesFromSource(snapshot.species, snapshot.families, warnings);
+  reportProgress();
 
   cards.sort((left, right) => compareCodePoints(left.cardId, right.cardId));
   localizations.sort((left, right) => (
@@ -2896,6 +2909,7 @@ export function computeProjection(snapshot: {
     )
   ));
   newIdentities.sort((left, right) => compareCodePoints(left.cardId, right.cardId));
+  reportProgress();
 
   return {
     sourceCards:   snapshot.cards.length,
