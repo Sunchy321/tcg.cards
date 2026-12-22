@@ -155,9 +155,19 @@ export interface ProjectionSourceDecision {
   note:       string | null;
 }
 
+/** One editable card ambit decision loaded from pokemon_data. */
+export interface ProjectionSourceAmbitDecision {
+  id:         string;
+  cardId:     string | null;
+  sourceKeys: ProjectionSourceKey[] | null;
+  value:      string;
+  enabled:    boolean;
+  note:       string | null;
+}
+
 /** One desired active card row produced by the projection. */
 export interface DesiredCard extends Omit<Card, 'ambit'> {
-  ambit: 'full';
+  ambit: 'primary' | 'full';
 }
 
 /** One desired active card localization row produced by the projection. */
@@ -1196,15 +1206,16 @@ function mergeStandardRules(
   return result;
 }
 
-/** Builds one desired Card row from merged standard-rule fields. */
+/** Builds one desired Card row from merged standard-rule fields and its resolved ambit. */
 function buildDesiredCard(
   cardId: string,
   kind:   CardKind,
   rules:  StandardRuleFields,
+  ambit:  DesiredCard['ambit'] = 'primary',
 ): DesiredCard {
   return {
     cardId,
-    ambit:      'full',
+    ambit,
     kind,
     subtype:    rules.subtype,
     markers:    rules.markers,
@@ -1797,6 +1808,11 @@ function sourceKeyLabel(key: ProjectionSourceKey): string {
   return `${key.setId}/${key.cardId}`;
 }
 
+/** Maps one selected card ambit value to maintainer-facing copy. */
+function ambitValueLabel(value: 'primary' | 'full'): string {
+  return value === 'full' ? '全部' : '常规';
+}
+
 /** Formats one internal source row key for maintainer-facing error messages. */
 function sourceRowKeyLabel(key: string): string {
   return key.replace('\u0000', '/');
@@ -2000,6 +2016,7 @@ export function computeProjection(snapshot: {
   identities:      readonly ProjectionExistingIdentity[];
   decisions?:      readonly ProjectionSourceDecision[];
   corrections?:    readonly ProjectionSourceCorrection[];
+  ambitDecisions?: readonly ProjectionSourceAmbitDecision[];
 }): ProjectionComputation {
   const warnings = new WarningCollector();
   const conflicts = new ConflictCollector();
@@ -2637,6 +2654,139 @@ export function computeProjection(snapshot: {
   });
   cardIdentities.sort((left, right) => compareCodePoints(left.cardId, right.cardId));
 
+  const projectedCardIdBySourceKey = new Map<string, string>();
+  const projectedCardIds = new Set<string>();
+  for (const resolved of resolvedGroups) {
+    const cardId = cardIdByGroupKey.get(resolved.group.key)!;
+    projectedCardIds.add(cardId);
+    for (const key of resolved.sourceKeys) {
+      projectedCardIdBySourceKey.set(sourceRowKey(key.setId, key.cardId), cardId);
+    }
+  }
+
+  // Ambit decisions are import-side configuration: validate every active row
+  // against the cards and source groups present in this projection so invalid
+  // rows block projection and surface as drift instead of being ignored.
+  const ambitIssues: Array<{ message: string, cardId: string | null, sourceKeys: ProjectionSourceKey[] }> = [];
+  const addAmbitIssue = (
+    message: string,
+    details: { cardId?: string | null, sourceKeys?: ProjectionSourceKey[] } = {},
+  ) => {
+    ambitIssues.push({
+      message,
+      cardId:     details.cardId ?? null,
+      sourceKeys: details.sourceKeys ?? [],
+    });
+  };
+  const ambitByCardId = new Map<string, 'primary' | 'full'>();
+  const activeAmbitDecisions = [...(snapshot.ambitDecisions ?? [])]
+    .filter(decision => decision.enabled)
+    .sort((left, right) => compareCodePoints(left.id, right.id));
+
+  for (const decision of activeAmbitDecisions) {
+    if (decision.value !== 'primary' && decision.value !== 'full') {
+      addAmbitIssue('收录范围决定只能设置为常规或全部。', {
+        cardId:     decision.cardId,
+        sourceKeys: decision.sourceKeys ?? [],
+      });
+      continue;
+    }
+    const value: 'primary' | 'full' = decision.value;
+    const hasCardId = decision.cardId != null;
+    const hasSourceKeys = decision.sourceKeys != null;
+    if (hasCardId === hasSourceKeys) {
+      addAmbitIssue('收录范围决定必须且只能指定卡牌或来源卡中的一种目标。', {
+        cardId:     decision.cardId,
+        sourceKeys: Array.isArray(decision.sourceKeys) ? decision.sourceKeys : [],
+      });
+      continue;
+    }
+
+    let cardId: string;
+    if (hasCardId) {
+      const rawCardId = typeof decision.cardId === 'string' ? decision.cardId.trim() : '';
+      if (!rawCardId) {
+        addAmbitIssue('收录范围决定的卡牌标识为空。');
+        continue;
+      }
+      if (!projectedCardIds.has(rawCardId)) {
+        addAmbitIssue(`收录范围决定指定的卡牌不存在：${rawCardId}。`, { cardId: rawCardId });
+        continue;
+      }
+      cardId = rawCardId;
+    } else {
+      const rawSourceKeys: unknown = decision.sourceKeys;
+      if (!Array.isArray(rawSourceKeys) || rawSourceKeys.length === 0) {
+        addAmbitIssue('收录范围决定缺少来源卡。');
+        continue;
+      }
+      const sourceKeys: ProjectionSourceKey[] = [];
+      let malformed = false;
+      for (const raw of rawSourceKeys) {
+        if (raw == null || typeof raw !== 'object') {
+          malformed = true;
+          break;
+        }
+        const record = raw as Record<string, unknown>;
+        const setId = typeof record.setId === 'string' ? record.setId.trim() : '';
+        const keyCardId = typeof record.cardId === 'string' ? record.cardId.trim() : '';
+        if (!setId || !keyCardId) {
+          malformed = true;
+          break;
+        }
+        sourceKeys.push({ setId, cardId: keyCardId });
+      }
+      if (malformed) {
+        addAmbitIssue('收录范围决定的来源卡内容无法识别。');
+        continue;
+      }
+      const missingKeys = sourceKeys.filter(key => (
+        !projectedCardIdBySourceKey.has(sourceRowKey(key.setId, key.cardId))
+      ));
+      if (missingKeys.length > 0) {
+        addAmbitIssue(`收录范围决定引用的来源卡不存在：${missingKeys.map(sourceKeyLabel).join('、')}。`, {
+          sourceKeys: missingKeys,
+        });
+        continue;
+      }
+      const resolvedCardIds = new Set(sourceKeys.map(key => (
+        projectedCardIdBySourceKey.get(sourceRowKey(key.setId, key.cardId))!
+      )));
+      if (resolvedCardIds.size > 1) {
+        addAmbitIssue(`收录范围决定的来源卡指向了多张不同卡牌：${sourceKeys.map(sourceKeyLabel).join('、')}。`, {
+          sourceKeys,
+        });
+        continue;
+      }
+      cardId = [...resolvedCardIds][0]!;
+    }
+
+    const existing = ambitByCardId.get(cardId);
+    if (existing != null && existing !== value) {
+      addAmbitIssue(
+        `收录范围决定互相冲突：卡牌 ${cardId} 同时被设置为“${ambitValueLabel(existing)}”与“${ambitValueLabel(value)}”。`,
+        { cardId },
+      );
+      continue;
+    }
+    if (existing == null) {
+      ambitByCardId.set(cardId, value);
+    }
+  }
+
+  if (ambitIssues.length > 0) {
+    throw new ProjectionIdentityError(
+      'manual_decision_conflict',
+      `收录范围决定无法应用：\n${ambitIssues.map(issue => `- ${issue.message}`).join('\n')}`,
+      ambitIssues.map(issue => ({
+        type:       'manual_decision_invalid' as const,
+        message:    issue.message,
+        cardId:     issue.cardId,
+        sourceKeys: issue.sourceKeys,
+      })),
+    );
+  }
+
   const cards: DesiredCard[] = [];
   const localizations: DesiredCardLocalization[] = [];
   const printCandidates: PrintCandidate[] = [];
@@ -2655,7 +2805,12 @@ export function computeProjection(snapshot: {
       cardId,
       conflicts,
     );
-    cards.push(buildDesiredCard(cardId, resolved.kind, standardRules));
+    cards.push(buildDesiredCard(
+      cardId,
+      resolved.kind,
+      standardRules,
+      ambitByCardId.get(cardId) ?? 'primary',
+    ));
 
     const wording = new Map<string, Record<string, unknown> | null>();
     const localeRepresentative = new Map<MainLocale, {

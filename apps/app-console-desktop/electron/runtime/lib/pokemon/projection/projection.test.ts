@@ -39,7 +39,11 @@ import {
   SpeciesLocalization as PokemonSpeciesLocalization,
 } from '@tcg-cards/db/schema/local/pokemon';
 import type { PokemonContentCorrectionDraft } from '@tcg-cards/model/pokemon/content-correction';
-import type { PokemonIdentityDecisionDraft, PokemonProjectionResult } from '@tcg-cards/model/pokemon/projection';
+import type {
+  PokemonAmbitDecisionDraft,
+  PokemonIdentityDecisionDraft,
+  PokemonProjectionResult,
+} from '@tcg-cards/model/pokemon/projection';
 
 import { getTask } from '../../../../task/registry';
 import type { TaskStageContext } from '../../../../task/registry';
@@ -47,6 +51,13 @@ import '../../../../task/pokemon.task';
 import { closeLocalDb } from '../../local-db';
 import { setLocalDatabaseUrlOverride } from '../../../runtime-config';
 import { pokemonProjectionTaskType } from './constants';
+import {
+  createAmbitDecision,
+  deleteAmbitDecision,
+  listAmbitDecisions,
+  setAmbitDecisionEnabled,
+  updateAmbitDecision,
+} from './ambit-decisions';
 import {
   confirmDriftEvents,
   listIdentityHistory,
@@ -64,7 +75,8 @@ import {
   updateIdentityDecision,
 } from './decisions';
 import { buildPokemonHashInput, encodePokemonHashInput, shortHash, slugifyPokemonName } from './identity';
-import { listPokemonProjectionHistory } from './run';
+import { computeProjection } from './project';
+import { listPokemonProjectionHistory, loadProjectionState, loadSourceRows } from './run';
 
 const testDatabase = process.env.PTCG_PROJECTION_TEST_DATABASE_URL ?? process.env.PTCG_CARDCORPUS_TEST_DATABASE_URL;
 const database = testDatabase ? createDb(testDatabase) : null;
@@ -385,6 +397,7 @@ const cleanTables = sqlTruncate([
   'pokemon_data.card_rule_conflicts',
   'pokemon_data.card_content_corrections',
   'pokemon_data.card_identity_decisions',
+  'pokemon_data.card_ambit_decisions',
   'pokemon_data.card_source_mappings',
   'pokemon_data.card_identity_allocations',
   'pokemon_data.card_identity_baselines',
@@ -530,7 +543,7 @@ describe('Pokémon projection task', () => {
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({
       cardId:    expectedCardId,
-      ambit:     'full',
+      ambit:     'primary',
       kind:      'pokemon',
       hp:        60,
       types:     ['Water'],
@@ -3125,5 +3138,290 @@ describe('Pokémon manual content corrections', () => {
     expect(existsSync(pagesRoot)).toBe(true);
     expect(existsSync(join(pagesRoot, 'content-corrections'))).toBe(false);
     expect(existsSync(join(pagesRoot, 'content-corrections/index.vue'))).toBe(false);
+  });
+});
+
+describe('Pokémon card ambit decisions', () => {
+  test.skipIf(!testDatabase)('maintains ambit decisions and projects only affected card rows', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '004', name: 'Charmander', englishName: 'Charmander' }),
+      ],
+      texts: [
+        sourceText({ cardId: '007', name: 'Squirtle' }),
+        sourceText({ cardId: '004', name: 'Charmander' }),
+      ],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+
+    const cards = await database!.select().from(Card);
+    expect(cards).toHaveLength(2);
+    expect(cards.every(card => card.ambit === 'primary')).toBe(true);
+    const mappings = await database!.select().from(CardSourceMapping);
+    const squirtleCardId = mappings.find(row => row.sourceCardId === '007')!.cardId;
+    const charmanderCardId = mappings.find(row => row.sourceCardId === '004')!.cardId;
+    const charmanderBefore = cards.find(card => card.cardId === charmanderCardId)!;
+
+    await expect(createAmbitDecision(database!, {
+      cardId:     squirtleCardId,
+      sourceKeys: [{ setId: 'english/base-set', cardId: '007' }],
+      value:      'full',
+      enabled:    true,
+      note:       null,
+    })).rejects.toThrow('决定目标只能填写卡牌标识或来源卡，不能同时填写。');
+    await expect(createAmbitDecision(database!, {
+      cardId:     squirtleCardId,
+      sourceKeys: null,
+      value:      'additional' as PokemonAmbitDecisionDraft['value'],
+      enabled:    true,
+      note:       null,
+    })).rejects.toThrow('收录范围只能设置为常规或全部。');
+
+    const created = await createAmbitDecision(database!, {
+      cardId:     squirtleCardId,
+      sourceKeys: null,
+      value:      'full',
+      enabled:    true,
+      note:       ' 奖品卡 ',
+    });
+    expect(created).toMatchObject({
+      cardId:     squirtleCardId,
+      sourceKeys: null,
+      value:      'full',
+      enabled:    true,
+      note:       '奖品卡',
+    });
+    expect(await listAmbitDecisions(database!)).toHaveLength(1);
+
+    const applied = await runProjectionTask({ dryRun: false });
+    expect(applied.error).toBeNull();
+    expect(applied.result?.cards).toEqual({ inserted: 0, updated: 1, deleted: 0, unchanged: 1 });
+    const cardsAfterApply = await database!.select().from(Card);
+    expect(cardsAfterApply.find(card => card.cardId === squirtleCardId)?.ambit).toBe('full');
+    expect(cardsAfterApply.find(card => card.cardId === charmanderCardId)).toMatchObject({
+      ambit:     'primary',
+      updatedAt: charmanderBefore.updatedAt,
+    });
+
+    const squirtleAfterApply = cardsAfterApply.find(card => card.cardId === squirtleCardId)!;
+    const unchanged = await runProjectionTask({ dryRun: false });
+    expect(unchanged.error).toBeNull();
+    expect(unchanged.result?.cards).toEqual({ inserted: 0, updated: 0, deleted: 0, unchanged: 2 });
+    expect((await database!.select().from(Card)).find(card => card.cardId === squirtleCardId)!.updatedAt)
+      .toEqual(squirtleAfterApply.updatedAt);
+
+    const updated = await updateAmbitDecision(database!, created.id, {
+      cardId:     null,
+      sourceKeys: [{ setId: ' english/base-set ', cardId: ' 004 ' }],
+      value:      'full',
+      enabled:    true,
+      note:       '按来源卡指定',
+    });
+    expect(updated).toMatchObject({
+      cardId:     null,
+      sourceKeys: [{ setId: 'english/base-set', cardId: '004' }],
+      value:      'full',
+      enabled:    true,
+      note:       '按来源卡指定',
+    });
+
+    const moved = await runProjectionTask({ dryRun: false });
+    expect(moved.error).toBeNull();
+    expect(moved.result?.cards).toEqual({ inserted: 0, updated: 2, deleted: 0, unchanged: 0 });
+    const cardsAfterMove = await database!.select().from(Card);
+    expect(cardsAfterMove.find(card => card.cardId === squirtleCardId)?.ambit).toBe('primary');
+    expect(cardsAfterMove.find(card => card.cardId === charmanderCardId)?.ambit).toBe('full');
+
+    const disabled = await setAmbitDecisionEnabled(database!, created.id, false);
+    expect(disabled.enabled).toBe(false);
+    const restored = await runProjectionTask({ dryRun: false });
+    expect(restored.error).toBeNull();
+    expect(restored.result?.cards).toEqual({ inserted: 0, updated: 1, deleted: 0, unchanged: 1 });
+    expect((await database!.select().from(Card)).every(card => card.ambit === 'primary')).toBe(true);
+
+    await setAmbitDecisionEnabled(database!, created.id, true);
+    const reenabled = await runProjectionTask({ dryRun: false });
+    expect(reenabled.error).toBeNull();
+    expect(reenabled.result?.cards).toEqual({ inserted: 0, updated: 1, deleted: 0, unchanged: 1 });
+    expect((await database!.select().from(Card)).find(card => card.cardId === charmanderCardId)?.ambit)
+      .toBe('full');
+
+    await deleteAmbitDecision(database!, created.id);
+    expect(await listAmbitDecisions(database!)).toEqual([]);
+    const afterDelete = await runProjectionTask({ dryRun: false });
+    expect(afterDelete.error).toBeNull();
+    expect(afterDelete.result?.cards).toEqual({ inserted: 0, updated: 1, deleted: 0, unchanged: 1 });
+    expect((await database!.select().from(Card)).find(card => card.cardId === charmanderCardId)?.ambit)
+      .toBe('primary');
+    await expect(deleteAmbitDecision(database!, created.id)).rejects.toThrow('收录范围决定不存在。');
+  });
+
+  test.skipIf(!testDatabase)('reports invalid and conflicting targets as pending drift instead of ignoring them', async () => {
+    await seedSource({
+      cards: [
+        sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' }),
+        sourceCard({ cardId: '004', name: 'Charmander', englishName: 'Charmander' }),
+      ],
+      texts: [
+        sourceText({ cardId: '007', name: 'Squirtle' }),
+        sourceText({ cardId: '004', name: 'Charmander' }),
+      ],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+
+    const missingCard = await createAmbitDecision(database!, {
+      cardId:     'missing--card',
+      sourceKeys: null,
+      value:      'full',
+      enabled:    true,
+      note:       null,
+    });
+    const missingRun = await runProjectionTask({ dryRun: false });
+    expect(missingRun.error).not.toBeNull();
+    expect(missingRun.error!.message).toContain('收录范围决定无法应用');
+    expect(missingRun.error!.message).toContain('收录范围决定指定的卡牌不存在：missing--card。');
+    const missingEvents = await listPendingDriftEvents(database!);
+    expect(missingEvents).toHaveLength(1);
+    expect(missingEvents[0]).toMatchObject({ type: 'manual_decision_invalid', status: 'pending' });
+    expect(missingEvents[0]!.message).toContain('指定的卡牌不存在');
+
+    await setAmbitDecisionEnabled(database!, missingCard.id, false);
+    const spanning = await createAmbitDecision(database!, {
+      cardId:     null,
+      sourceKeys: [
+        { setId: 'english/base-set', cardId: '007' },
+        { setId: 'english/base-set', cardId: '004' },
+      ],
+      value:   'full',
+      enabled: true,
+      note:    null,
+    });
+    const spanningRun = await runProjectionTask({ dryRun: false });
+    expect(spanningRun.error).not.toBeNull();
+    expect(spanningRun.error!.message).toContain('多张不同卡牌');
+    expect((await listPendingDriftEvents(database!)).some(event => event.message.includes('多张不同卡牌')))
+      .toBe(true);
+
+    await setAmbitDecisionEnabled(database!, spanning.id, false);
+    await createAmbitDecision(database!, {
+      cardId:     null,
+      sourceKeys: [{ setId: 'english/base-set', cardId: '999' }],
+      value:      'full',
+      enabled:    true,
+      note:       null,
+    });
+    const missingSourceRun = await runProjectionTask({ dryRun: false });
+    expect(missingSourceRun.error).not.toBeNull();
+    expect(missingSourceRun.error!.message).toContain('引用的来源卡不存在：english/base-set/999');
+
+    await setAmbitDecisionEnabled(database!, missingCard.id, false);
+    await createAmbitDecision(database!, {
+      cardId:     'missing--other',
+      sourceKeys: null,
+      value:      'primary',
+      enabled:    false,
+      note:       null,
+    });
+    const disabledOnly = await listAmbitDecisions(database!);
+    for (const decision of disabledOnly) {
+      if (decision.enabled) {
+        await setAmbitDecisionEnabled(database!, decision.id, false);
+      }
+    }
+    const recovered = await runProjectionTask({ dryRun: false });
+    expect(recovered.error).toBeNull();
+    expect(recovered.result?.cards).toEqual({ inserted: 0, updated: 0, deleted: 0, unchanged: 2 });
+    expect(await listPendingDriftEvents(database!)).toEqual([]);
+  });
+
+  test.skipIf(!testDatabase)('reports conflicting values for one card and ignores disabled decisions', async () => {
+    await seedSource({
+      cards: [sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' })],
+      texts: [sourceText({ cardId: '007', name: 'Squirtle' })],
+    });
+    const initial = await runProjectionTask({ dryRun: false });
+    expect(initial.error).toBeNull();
+    const cardId = (await database!.select().from(Card))[0]!.cardId;
+
+    await createAmbitDecision(database!, {
+      cardId,
+      sourceKeys: null,
+      value:      'full',
+      enabled:    true,
+      note:       null,
+    });
+    const conflicting = await createAmbitDecision(database!, {
+      cardId:     null,
+      sourceKeys: [{ setId: 'english/base-set', cardId: '007' }],
+      value:      'primary',
+      enabled:    true,
+      note:       null,
+    });
+    const conflictRun = await runProjectionTask({ dryRun: false });
+    expect(conflictRun.error).not.toBeNull();
+    expect(conflictRun.error!.message).toContain('收录范围决定互相冲突');
+    expect(conflictRun.error!.message).toContain('常规');
+    expect(conflictRun.error!.message).toContain('全部');
+
+    await setAmbitDecisionEnabled(database!, conflicting.id, false);
+    const applied = await runProjectionTask({ dryRun: false });
+    expect(applied.error).toBeNull();
+    expect((await database!.select().from(Card))[0]!.ambit).toBe('full');
+    expect(await listPendingDriftEvents(database!)).toEqual([]);
+  });
+
+  test.skipIf(!testDatabase)('rejects unreadable ambit decision rows during computation', async () => {
+    await seedSource({
+      cards: [sourceCard({ cardId: '007', name: 'Squirtle', englishName: 'Squirtle' })],
+      texts: [sourceText({ cardId: '007', name: 'Squirtle' })],
+    });
+    const source = await loadSourceRows(database!);
+    const state = await loadProjectionState(database!);
+    const base = {
+      ...source,
+      mappings:    state.mappings,
+      identities:  state.identities,
+      decisions:   state.decisions,
+      corrections: state.corrections,
+    };
+
+    expect(() => computeProjection({
+      ...base,
+      ambitDecisions: [{
+        id:         '11111111-1111-4111-8111-111111111111',
+        cardId:     'squirtle--aaaa',
+        sourceKeys: null,
+        value:      'additional',
+        enabled:    true,
+        note:       null,
+      }],
+    })).toThrow('收录范围决定只能设置为常规或全部。');
+
+    expect(() => computeProjection({
+      ...base,
+      ambitDecisions: [{
+        id:         '22222222-2222-4222-8222-222222222222',
+        cardId:     'squirtle--aaaa',
+        sourceKeys: [{ setId: 'english/base-set', cardId: '007' }],
+        value:      'full',
+        enabled:    true,
+        note:       null,
+      }],
+    })).toThrow('收录范围决定必须且只能指定卡牌或来源卡中的一种目标。');
+
+    expect(() => computeProjection({
+      ...base,
+      ambitDecisions: [{
+        id:         '33333333-3333-4333-8333-333333333333',
+        cardId:     null,
+        sourceKeys: [{ setId: '', cardId: '007' }],
+        value:      'full',
+        enabled:    true,
+        note:       null,
+      }],
+    })).toThrow('收录范围决定的来源卡内容无法识别。');
   });
 });

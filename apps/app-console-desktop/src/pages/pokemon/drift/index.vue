@@ -103,7 +103,7 @@
                 <td class="px-3 py-2 align-top text-xs">
                   <div>{{ event.message }}</div>
                   <div v-if="!isDriftEventConfirmable(event)" class="mt-1 text-warning">
-                    需要先修正来源资料或人工身份决定，暂不能直接确认。
+                    需要先修正来源资料或人工决定，暂不能直接确认。
                   </div>
                 </td>
                 <td class="whitespace-nowrap px-3 py-2 align-top">
@@ -236,7 +236,7 @@
             v-if="!isDriftEventConfirmable(detailEvent)"
             color="warning"
             variant="soft"
-            description="该变化需要先修正来源资料或人工身份决定，暂不能直接确认。"
+            description="该变化需要先修正来源资料或人工决定，暂不能直接确认。"
           />
         </div>
       </template>

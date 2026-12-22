@@ -68,7 +68,7 @@ export function pokemonProjectionDriftLabel(type: PokemonProjectionDriftType): s
   case 'member_removed': return '来源成员移除';
   case 'members_merged': return '已有卡牌合并';
   case 'members_split': return '已有卡牌拆分';
-  case 'manual_decision_invalid': return '人工身份决定无法应用';
+  case 'manual_decision_invalid': return '人工决定无法应用';
   case 'allocation_order_changed': return '首次分配顺序变化';
   case 'short_code_collision_changed': return '标识碰撞顺序变化';
   case 'missing_required_data': return '必要资料缺失';

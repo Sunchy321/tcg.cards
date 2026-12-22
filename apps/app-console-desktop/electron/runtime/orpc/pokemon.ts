@@ -31,6 +31,8 @@ import {
   pokemonContentCorrectionDraft as pokemonContentCorrectionDraftSchema,
 } from '@tcg-cards/model/pokemon/content-correction';
 import {
+  pokemonAmbitDecision as pokemonAmbitDecisionSchema,
+  pokemonAmbitDecisionDraft as pokemonAmbitDecisionDraftSchema,
   pokemonIdentityDecision as pokemonIdentityDecisionSchema,
   pokemonIdentityDecisionDraft as pokemonIdentityDecisionDraftSchema,
   pokemonProjectionDriftConfirmation as pokemonProjectionDriftConfirmationSchema,
@@ -75,6 +77,13 @@ import {
 } from '../lib/pokemon/card-image/source-changes-repository';
 import { downloadCardImageForTarget, readCardImageWorkspace } from '../lib/pokemon/card-image/workspace';
 import { listCardCorpusImportHistory } from '../lib/pokemon/cardcorpus/history';
+import {
+  createAmbitDecision,
+  deleteAmbitDecision,
+  listAmbitDecisions,
+  setAmbitDecisionEnabled,
+  updateAmbitDecision,
+} from '../lib/pokemon/projection/ambit-decisions';
 import {
   createContentCorrection,
   listContentCorrections,
@@ -154,6 +163,42 @@ const setIdentityDecisionEnabledProcedure = os
   .input(z.strictObject({ id: z.uuid(), enabled: z.boolean() }))
   .output(pokemonIdentityDecisionSchema)
   .handler(async ({ input }) => setIdentityDecisionEnabled(getLocalDb(), input.id, input.enabled));
+
+/** Lists manual card ambit decisions for the desktop editing page. */
+const listAmbitDecisionsProcedure = os.output(z.array(pokemonAmbitDecisionSchema)).handler(async () => {
+  if (!readLocalDatabaseUrl()) return [];
+  return listAmbitDecisions(getLocalDb());
+});
+
+/** Creates one manual card ambit decision. */
+const createAmbitDecisionProcedure = os
+  .input(pokemonAmbitDecisionDraftSchema)
+  .output(pokemonAmbitDecisionSchema)
+  .handler(async ({ input }) => createAmbitDecision(getLocalDb(), input));
+
+/** Updates one manual card ambit decision while preserving its enabled state. */
+const updateAmbitDecisionProcedure = os
+  .input(z.strictObject({ id: z.uuid(), ...pokemonAmbitDecisionDraftSchema.shape }))
+  .output(pokemonAmbitDecisionSchema)
+  .handler(async ({ input }) => {
+    const { id, ...draft } = input;
+    return updateAmbitDecision(getLocalDb(), id, draft);
+  });
+
+/** Enables or disables one manual card ambit decision. */
+const setAmbitDecisionEnabledProcedure = os
+  .input(z.strictObject({ id: z.uuid(), enabled: z.boolean() }))
+  .output(pokemonAmbitDecisionSchema)
+  .handler(async ({ input }) => setAmbitDecisionEnabled(getLocalDb(), input.id, input.enabled));
+
+/** Deletes one manual card ambit decision. */
+const deleteAmbitDecisionProcedure = os
+  .input(z.strictObject({ id: z.uuid() }))
+  .output(z.strictObject({ deleted: z.boolean() }))
+  .handler(async ({ input }) => {
+    await deleteAmbitDecision(getLocalDb(), input.id);
+    return { deleted: true };
+  });
 
 /** Lists manual content corrections for service consumers. */
 const listContentCorrectionsProcedure = os.output(z.array(pokemonContentCorrectionSchema)).handler(async () => {
@@ -462,6 +507,11 @@ export const pokemonRouter = {
   createIdentityDecision:          createIdentityDecisionProcedure,
   updateIdentityDecision:          updateIdentityDecisionProcedure,
   setIdentityDecisionEnabled:      setIdentityDecisionEnabledProcedure,
+  listAmbitDecisions:              listAmbitDecisionsProcedure,
+  createAmbitDecision:             createAmbitDecisionProcedure,
+  updateAmbitDecision:             updateAmbitDecisionProcedure,
+  setAmbitDecisionEnabled:         setAmbitDecisionEnabledProcedure,
+  deleteAmbitDecision:             deleteAmbitDecisionProcedure,
   listContentCorrections:          listContentCorrectionsProcedure,
   createContentCorrection:         createContentCorrectionProcedure,
   updateContentCorrection:         updateContentCorrectionProcedure,
