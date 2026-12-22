@@ -1,18 +1,30 @@
 <template>
-  <span class="whitespace-pre-line" :lang="lang"><template v-for="(segment, index) in segments" :key="index"><template v-if="segment.type === 'text'">{{ segment.text }}</template><EnergySymbol v-else :energy="segment.energy" variant="default" inline /></template></span>
+  <span class="whitespace-pre-line" :lang="lang">
+    <template v-for="(segment, index) in segments" :key="index">
+      <template v-if="segment.type === 'text'">{{ segment.text }}</template>
+      <EnergySymbol v-else-if="segment.type === 'symbol'" :energy="segment.energy" variant="default" inline />
+      <span
+        v-else
+        class="pokemon-symbol pokemon-mark"
+        :class="{ 'pokemon-mark--logo': context !== 'inline' }"
+      >{{ segment.mark }}</span>
+    </template>
+  </span>
 </template>
 
 <script setup lang="ts">
-import { splitCardText } from '~/utils/card-symbol';
+import { splitCardText, type MarkContext } from '~/utils/card-symbol';
 
 defineOptions({ name: 'CardText' });
 
 const props = withDefaults(defineProps<{
-  text:  string;
-  lang?: string | null;
+  text:     string;
+  lang?:    string | null;
+  context?: MarkContext;
 }>(), {
-  lang: null,
+  lang:    null,
+  context: 'inline',
 });
 
-const segments = computed(() => splitCardText(props.text));
+const segments = computed(() => splitCardText(props.text, import.meta.dev ? props.context : undefined));
 </script>

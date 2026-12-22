@@ -137,7 +137,7 @@
                 class="text-3xl font-bold"
                 :lang="cardText.lang ?? undefined"
               >
-                {{ cardText.name }}
+                <CardText :text="cardText.name" context="name" />
               </h1>
             </div>
             <div class="flex shrink-0 items-center gap-3">
@@ -192,7 +192,7 @@
                   color="neutral"
                   variant="subtle"
                 >
-                  {{ marker }}
+                  <CardText :text="marker" context="badge" />
                 </UBadge>
               </dd>
             </div>
@@ -209,7 +209,7 @@
                 {{ $t('pokemon.detail.evolvesFrom') }}
               </dt>
               <dd class="mt-1 font-semibold" :lang="cardText.lang ?? undefined">
-                {{ cardText.evolvesFrom }}
+                <CardText :text="cardText.evolvesFrom" context="name" />
               </dd>
             </div>
             <div v-if="cardText.level !== null">
@@ -240,13 +240,13 @@
                 class="rounded-lg bg-elevated p-4"
               >
                 <p v-if="ability.label" class="text-xs font-semibold uppercase tracking-wide text-muted">
-                  {{ cardLabel('move', ability.label) }}
+                  <CardText :text="cardLabel('move', ability.label)" />
                 </p>
                 <h3
                   class="font-semibold"
                   :lang="cardText.lang ?? undefined"
                 >
-                  {{ ability.name }}
+                  <CardText :text="ability.name" />
                 </h3>
                 <p
                   v-if="ability.text"
@@ -282,14 +282,14 @@
                 class="rounded-lg border-l-2 border-primary bg-elevated p-4"
               >
                 <p v-if="attack.label" class="text-xs font-semibold uppercase tracking-wide text-muted">
-                  {{ cardLabel('move', attack.label) }}
+                  <CardText :text="cardLabel('move', attack.label)" />
                 </p>
                 <div class="flex items-start justify-between gap-3">
                   <h3
                     class="min-w-0 font-semibold"
                     :lang="cardText.lang ?? undefined"
                   >
-                    {{ attack.name }}
+                    <CardText :text="attack.name" />
                   </h3>
                   <div class="flex shrink-0 items-center gap-2">
                     <div v-if="attack.cost.length > 0" class="flex items-center gap-0.5">
@@ -324,7 +324,7 @@
                 class="rounded-lg bg-elevated p-4"
               >
                 <p v-if="rule.label" class="text-xs font-semibold uppercase tracking-wide text-muted">
-                  {{ rule.label }}
+                  <CardText :text="rule.label" />
                 </p>
                 <p
                   class="leading-relaxed"
@@ -540,6 +540,7 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from '#imports';
 import type { LocationQueryRaw } from 'vue-router';
 import { locale as localeSchema, type Locale } from '#model/pokemon/schema/basic';
 import type { CardLink, CardPiece, PrintVersionSummary } from '@tcg-cards/model/pokemon/detail';
@@ -586,6 +587,7 @@ definePageMeta({
 setActions([actions.random]);
 
 const { $orpc } = useNuxtApp();
+
 const route = useRoute('card-id');
 const router = useRouter();
 const gameLocale = useGameLocale();

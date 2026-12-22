@@ -81,3 +81,45 @@ describe('Pokémon energy symbols', () => {
     expect(splitCardText('plain text')).toEqual([{ type: 'text', text: 'plain text' }]);
   });
 });
+
+describe('Sigilora card mark preview', () => {
+  test('preserves name separators and distinguishes case and compound marks', () => {
+    for (const [prefix, mark] of [
+      ['Mewtwo-', 'EX'], ['皮卡丘', 'ex'], ['Lapras-', 'GX'], ['Pikachu ', 'V'],
+      ['皮卡丘', 'VMAX'], ['Arceus ', 'VSTAR'], ['皮卡丘', 'V-UNION'],
+      ['Greninja ', 'BREAK'], ['Lugia ', 'LEGEND'], ['Lucario ', 'LV.X'],
+    ] as const) {
+      expect(splitCardText(prefix + mark, 'name')).toEqual([
+        { type: 'text', text: prefix },
+        { type: 'mark', mark },
+      ]);
+    }
+    for (const mark of ['TAG TEAM', 'ACE SPEC']) {
+      expect(splitCardText(mark, 'badge')).toEqual([{ type: 'mark', mark }]);
+    }
+  });
+
+  test('supports projected tokens and existing wording alongside energy', () => {
+    expect(splitCardText('宝可梦【ex】・【V】{Water}', 'inline')).toEqual([
+      { type: 'text', text: '宝可梦' },
+      { type: 'mark', mark: 'ex' },
+      { type: 'text', text: '・' },
+      { type: 'mark', mark: 'V' },
+      { type: 'symbol', energy: 'Water', token: '{W}' },
+    ]);
+    for (const text of ['Pikachu V-UNION', 'Pikachu {V-UNION}']) {
+      expect(splitCardText(text, 'inline')).toEqual([
+        { type: 'text', text: 'Pikachu ' },
+        { type: 'mark', mark: 'V-UNION' },
+      ]);
+    }
+  });
+
+  test('keeps ordinary words and name-only marks in prose', () => {
+    for (const text of ['Victini', 'Calyrex', 'Pokédex', 'V-create']) {
+      expect(splitCardText(text, 'name')).toEqual([{ type: 'text', text }]);
+    }
+    const text = 'Pokémon BREAK, Lugia LEGEND, Lucario LV.X, ACE SPEC cards and V-create';
+    expect(splitCardText(text, 'inline')).toEqual([{ type: 'text', text }]);
+  });
+});

@@ -23,11 +23,15 @@ export interface EnergySymbolInfo {
   token:  string;
 }
 
-/** One segment of card text split around recognized inline energy symbols. */
+/** One segment of card text split around recognized energy symbols and card marks. */
 export type CardTextSegment
   = | {
     type: 'text';
     text: string;
+  }
+  | {
+    type: 'mark';
+    mark: string;
   }
   | {
     type:   'symbol';
@@ -100,24 +104,60 @@ export function resolveCostSymbol(value: string): CostSymbol | null {
   return { type: 'text', text: value };
 }
 
-/** Splits card text into plain text and recognized energy symbol segments. */
-export function splitCardText(text: string): CardTextSegment[] {
+/** Rendering contexts distinguish name suffixes from inline and standalone marks. */
+export type MarkContext = 'name' | 'inline' | 'badge';
+
+const inlineMarks = new Set(['EX', 'ex', 'GX', 'TAG TEAM', 'V', 'VMAX', 'VSTAR', 'V-UNION']);
+
+/** Match localized suffixes without treating English words such as Calyrex as marked names. */
+const nameSuffix = /(?<![a-zA-Z])(V-UNION|VMAX|VSTAR|V|EX|ex|GX|BREAK|LEGEND|LV\.X)$/u;
+
+/** Recognize existing unprojected wording only where the surrounding text identifies a mechanic. */
+function previewInlineMarks(text: string): string {
+  return text
+    .replace(/【(EX|ex|GX|TAG TEAM|V|VMAX|VSTAR|V-UNION)】/g, '{$1}')
+    .replace(/(?<![a-zA-Z{])(V-UNION|VMAX|VSTAR|TAG TEAM)(?![a-zA-Z}])/gu, '{$1}')
+    .replace(/(?<=Pokémon[ -]|宝可梦|寶可夢|ポケモン|GX・|[a-zA-Z]-)(EX|GX)(?![a-zA-Z])/gu, '{$1}')
+    .replace(/(?<=Pokémon[ -]|宝可梦|寶可夢|ポケモン)(V|ex)(?![a-zA-Z-])/gu, '{$1}')
+    .replace(/^(V-UNION|VMAX|VSTAR|V|EX|ex|GX)(?= rule|规则|規則)/u, '{$1}');
+}
+
+/** Split text for display without modifying stored names or printed wording. */
+export function splitCardText(text: string, context?: MarkContext): CardTextSegment[] {
   const segments: CardTextSegment[] = [];
+  if (context === 'name' || context === 'badge') {
+    const match = context === 'name' ? nameSuffix.exec(text) : /^(ACE SPEC|TAG TEAM)$/.exec(text);
+    if (!match) {
+      return [{ type: 'text', text }];
+    }
+    if (match.index > 0) {
+      segments.push({ type: 'text', text: text.slice(0, match.index) });
+    }
+    segments.push({ type: 'mark', mark: match[0] });
+    return segments;
+  }
+
+  const source = context === 'inline' ? previewInlineMarks(text) : text;
   let cursor = 0;
   const pattern = /\{([^{}]+)\}|\[([^[\]]+)\]/g;
-  for (const match of text.matchAll(pattern)) {
+  for (const match of source.matchAll(pattern)) {
     const start = match.index;
     const content = match[1] ?? match[2] ?? '';
     const info = findEnergySymbol(content);
-    if (info == null) continue;
-    if (start > cursor) {
-      segments.push({ type: 'text', text: text.slice(cursor, start) });
+    const mark = context === 'inline' && match[1] != null && inlineMarks.has(content);
+    if (!info && !mark) {
+      continue;
     }
-    segments.push({ type: 'symbol', energy: info.name, token: info.token });
+    if (start > cursor) {
+      segments.push({ type: 'text', text: source.slice(cursor, start) });
+    }
+    segments.push(info
+      ? { type: 'symbol', energy: info.name, token: info.token }
+      : { type: 'mark', mark: content });
     cursor = start + match[0].length;
   }
-  if (cursor < text.length) {
-    segments.push({ type: 'text', text: text.slice(cursor) });
+  if (cursor < source.length) {
+    segments.push({ type: 'text', text: source.slice(cursor) });
   }
   return segments;
 }
