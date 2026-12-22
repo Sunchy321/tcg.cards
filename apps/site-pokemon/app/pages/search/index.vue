@@ -134,6 +134,91 @@
 
             <div class="grid gap-4 sm:grid-cols-2">
               <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.ruby') }}</span>
+                <UInput v-model="state.ruby" size="sm" />
+              </label>
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.attack') }}</span>
+                <UInput v-model="state.attack" size="sm" />
+              </label>
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.ability') }}</span>
+                <UInput v-model="state.ability" size="sm" />
+              </label>
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.rule') }}</span>
+                <UInput v-model="state.rule" size="sm" />
+              </label>
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.evolvesFrom') }}</span>
+                <UInput v-model="state.evolvesFrom" size="sm" />
+              </label>
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.type') }}</span>
+                <UInput v-model="state.type" size="sm" />
+              </label>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.kind') }}</span>
+                <USelect
+                  :model-value="state.kind"
+                  :items="kindItems"
+                  size="sm"
+                  class="w-full"
+                  @update:model-value="value => state.kind = String(value ?? '') as PokemonAdvancedSearchState['kind']"
+                />
+              </label>
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.subtype') }}</span>
+                <UInput v-model="state.subtype" size="sm" />
+              </label>
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.marker') }}</span>
+                <UInput v-model="state.marker" size="sm" />
+              </label>
+              <label class="grid gap-1.5 text-sm">
+                <span class="text-muted">{{ t('pokemon.search.advanced.stage') }}</span>
+                <UInput v-model="state.stage" size="sm" />
+              </label>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-3">
+              <div
+                v-for="field in numericFields"
+                :key="field.key"
+                class="grid gap-1.5 text-sm"
+              >
+                <span class="text-muted">{{ field.label }}</span>
+                <div class="flex items-center gap-2">
+                  <USelect
+                    :model-value="state[field.key].operator"
+                    :items="numericOperatorItems"
+                    size="sm"
+                    class="w-20"
+                    @update:model-value="value => state[field.key].operator = String(value ?? ':') as PokemonNumericOperator"
+                  />
+                  <UInput
+                    v-model="state[field.key].value"
+                    size="sm"
+                    class="flex-1"
+                    inputmode="numeric"
+                  />
+                  <UButton
+                    :variant="state[field.key].negative ? 'solid' : 'outline'"
+                    :color="state[field.key].negative ? 'error' : 'neutral'"
+                    size="sm"
+                    @click="state[field.key].negative = !state[field.key].negative"
+                  >
+                    {{ t('pokemon.search.advanced.negate') }}
+                  </UButton>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+              <label class="grid gap-1.5 text-sm">
                 <span class="text-muted">{{ t('pokemon.search.advanced.scope') }}</span>
                 <USelect
                   :model-value="state.scope"
@@ -244,7 +329,11 @@ import type { Ambit } from '#search/ambit';
 import { useAdvancedSearch } from '~/composables/advanced-search';
 import { explain } from '~/search';
 import { createSearchExplainI18n } from '~/search/explain';
-import type { PokemonSearchScope } from '~/utils/advanced-search';
+import type {
+  PokemonAdvancedSearchState,
+  PokemonNumericOperator,
+  PokemonSearchScope,
+} from '~/utils/advanced-search';
 import { readSearchRouteQuery } from '~/utils/search-query';
 import {
   searchCardDetailLink,
@@ -305,6 +394,28 @@ const scopeItems = computed(() => [
   { value: '', label: t('pokemon.search.advanced.scopeDefault') },
   { value: 'primary', label: t('pokemon.search.advanced.scopePrimary') },
   { value: 'full', label: t('pokemon.search.advanced.scopeFull') },
+]);
+
+const kindItems = computed(() => [
+  { value: '', label: t('pokemon.search.advanced.anyKind') },
+  { value: 'pokemon', label: t('pokemon.kind.pokemon') },
+  { value: 'trainer', label: t('pokemon.kind.trainer') },
+  { value: 'energy', label: t('pokemon.kind.energy') },
+]);
+
+const numericOperatorItems = [
+  { value: ':', label: ':' },
+  { value: '=', label: '=' },
+  { value: '>', label: '>' },
+  { value: '>=', label: '>=' },
+  { value: '<', label: '<' },
+  { value: '<=', label: '<=' },
+];
+
+const numericFields = computed(() => [
+  { key: 'level' as const, label: t('pokemon.search.advanced.level') },
+  { key: 'hp' as const, label: t('pokemon.search.advanced.hp') },
+  { key: 'retreat' as const, label: t('pokemon.search.advanced.retreat') },
 ]);
 
 const languageItems = computed(() => [

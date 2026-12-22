@@ -8,6 +8,7 @@ import {
   AssetImage,
   CardImageAssociation,
   CardImageManualHistory,
+  CardImageSourceFile,
   CardImageTarget,
   Card,
   CardContentCorrection,
@@ -50,6 +51,7 @@ import type { TaskStageContext } from '../../../../task/registry';
 import '../../../../task/pokemon.task';
 import type { PokemonProjectionProgress } from '../../../../../shared/pokemon-projection-progress';
 import { closeLocalDb } from '../../local-db';
+import { syncPrintImageResources } from '../card-image/print-resources';
 import { setLocalDatabaseUrlOverride } from '../../../runtime-config';
 import { pokemonProjectionTaskType } from './constants';
 import {
@@ -1260,6 +1262,79 @@ describe('Pokémon projection task', () => {
     expect(run.error).toBeNull();
     const [card] = await database!.select().from(Card);
     expect(card).toMatchObject({ cardId: 'deck-exchange', kind: 'card' });
+  });
+
+  test.skipIf(!testDatabase)('restores print image resources when projection re-inserts prints while image targets stay unchanged', async () => {
+    const picture = 'a'.repeat(32);
+    const sha256 = 'b'.repeat(64);
+    const key = `${sha256.slice(0, 2)}/${sha256}.avif`;
+
+    await database!.insert(AssetImage).values({
+      key,
+      format:     'avif',
+      source:     'cardcorpus',
+      sha256,
+      width:      600,
+      height:     825,
+      byteSize:   123_456,
+      verifiedAt: new Date('2026-12-20T00:00:00Z'),
+    });
+    await database!.insert(CardImageSourceFile).values({
+      sourcePictureId: picture,
+      assetKey:        key,
+      sourceUrl:       `https://img.example/960/${picture}.avif`,
+    });
+    await seedSource({
+      sets:  [sourceSet()],
+      cards: [
+        sourceCard({
+          dataOverrides: {
+            number:         { printed: '007/102', short: '007' },
+            defaultVariant: 'plain',
+            variants:       [{
+              id:      'plain',
+              name:    'Standard',
+              role:    'standard',
+              finish:  'non_holo',
+              picture: { front: { image: picture } },
+            }],
+          },
+        }),
+      ],
+      texts: [sourceText()],
+    });
+
+    const first = await runProjectionTask({ dryRun: false });
+    expect(first.error).toBeNull();
+    const [initial] = await database!.select().from(PokemonPrint);
+    const [target] = await database!.select().from(CardImageTarget);
+    await database!.insert(CardImageAssociation).values({
+      targetId:        target!.id,
+      sourcePictureId: picture,
+      manualAssetKey:  null,
+    });
+    await syncPrintImageResources(database!, [{
+      cardId: initial!.cardId,
+      set:    initial!.set,
+      number: initial!.number,
+      lang:   initial!.lang,
+    }], new Date('2026-12-20T00:00:00Z'));
+    const [synced] = await database!.select().from(PokemonPrint);
+    expect(synced?.imageResources).toMatchObject({
+      defaultKey:        key,
+      defaultDimensions: { width: 600, height: 825 },
+    });
+
+    // Simulate rebuilding domain prints while image targets and associations stay intact.
+    await database!.delete(PokemonPrint);
+    const rerun = await runProjectionTask({ dryRun: false });
+    expect(rerun.error).toBeNull();
+    expect(rerun.result?.prints).toEqual({ inserted: 1, updated: 0, deleted: 0, unchanged: 0 });
+    const [restored] = await database!.select().from(PokemonPrint);
+    expect(restored?.imageResources).toMatchObject({
+      defaultKey:        key,
+      defaultDimensions: { width: 600, height: 825 },
+    });
   });
 
   test.skipIf(!testDatabase)('projects prints, finishes, images, counterparts and Q18 conflicts without rewriting printed text', async () => {

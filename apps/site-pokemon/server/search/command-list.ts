@@ -6,12 +6,18 @@ import { QueryError } from '#search/command/error';
 import type { CommandArgType } from '#search/command/types';
 import { parseAmbitValue } from '#search/server/ambit';
 import { matchValueGroups, splitValueGroups } from '#search/server/command/terms';
+import { pgRegexSource } from '#search/regex';
 
 import { and, asc, not, or, sql } from 'drizzle-orm';
-import type { SQL } from 'drizzle-orm';
+import type { SQL, SQLWrapper } from 'drizzle-orm';
 
 import { model } from '@tcg-cards/model/pokemon/search';
 import { parsePokemonOrderValue } from '@tcg-cards/model/pokemon/search/order';
+import {
+  isPokemonKindValue,
+  normalizePokemonIdentifier,
+  normalizePokemonTypeToken,
+} from '@tcg-cards/model/pokemon/search/tokens';
 import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import { CardLocalization, Print } from '#schema/remote/pokemon';
 
@@ -92,6 +98,26 @@ export const name = cs
     },
   ));
 
+/** Matches the localized ruby/pronunciation text. */
+export const ruby = cs
+  .commands.ruby
+  .handler((args, { table }) => textColumn(
+    {
+      meta: {
+        multiline:     false,
+        caseSensitive: false,
+      },
+      table,
+    },
+    t => t.rubyName as unknown as typeof CardSearchView.name,
+    {
+      value:     args.value as string | RegExp,
+      operator:  args.operator as ':' | '=',
+      qualifier: args.qualifier,
+      argType:   args.argType,
+    },
+  ));
+
 /** Matches every card wording body on one localization record. */
 export const text = cs
   .commands.text
@@ -103,7 +129,7 @@ export const text = cs
       },
       table,
     },
-    t => t.text,
+    t => t.text as unknown as typeof CardSearchView.name,
     {
       value:     args.value as string | RegExp,
       operator:  args.operator as ':' | '=',
@@ -111,6 +137,398 @@ export const text = cs
       argType:   args.argType,
     },
   ));
+
+/** Matches localized attack names on one localization record. */
+export const attack = cs
+  .commands.attack
+  .handler((args, { table }) => textColumn(
+    {
+      meta: {
+        multiline:     true,
+        caseSensitive: false,
+      },
+      table,
+    },
+    t => t.attackNames as unknown as typeof CardSearchView.name,
+    {
+      value:     args.value as string | RegExp,
+      operator:  args.operator as ':' | '=',
+      qualifier: args.qualifier,
+      argType:   args.argType,
+    },
+  ));
+
+/** Matches localized ability names on one localization record. */
+export const ability = cs
+  .commands.ability
+  .handler((args, { table }) => textColumn(
+    {
+      meta: {
+        multiline:     true,
+        caseSensitive: false,
+      },
+      table,
+    },
+    t => t.abilityNames as unknown as typeof CardSearchView.name,
+    {
+      value:     args.value as string | RegExp,
+      operator:  args.operator as ':' | '=',
+      qualifier: args.qualifier,
+      argType:   args.argType,
+    },
+  ));
+
+/** Matches rule box text on one localization record. */
+export const rule = cs
+  .commands.rule
+  .handler((args, { table }) => textColumn(
+    {
+      meta: {
+        multiline:     true,
+        caseSensitive: false,
+      },
+      table,
+    },
+    t => t.rules as unknown as typeof CardSearchView.name,
+    {
+      value:     args.value as string | RegExp,
+      operator:  args.operator as ':' | '=',
+      qualifier: args.qualifier,
+      argType:   args.argType,
+    },
+  ));
+
+/** Matches the localized evolves-from name. */
+export const evolvesFrom = cs
+  .commands.evolvesFrom
+  .handler((args, { table }) => textColumn(
+    {
+      meta: {
+        multiline:     false,
+        caseSensitive: false,
+      },
+      table,
+    },
+    t => t.evolvesFrom as unknown as typeof CardSearchView.name,
+    {
+      value:     args.value as string | RegExp,
+      operator:  args.operator as ':' | '=',
+      qualifier: args.qualifier,
+      argType:   args.argType,
+    },
+  ));
+
+/** Matches the card kind using simple any-of and exact semantics. */
+export const kind = cs
+  .commands.kind
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const validateTerm = (term: string) => {
+      const values = operator === ':' ? term.split(',') : [term];
+      if (values.some(part => !isPokemonKindValue(part))) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+    };
+
+    if (argType === 'id') {
+      const groups = splitValueGroups(value);
+      for (const group of groups) {
+        for (const term of group) {
+          validateTerm(term);
+        }
+      }
+    } else {
+      validateTerm(value);
+    }
+
+    return builtin.simple.call({
+      column: t => t.kind,
+      args:   {
+        value,
+        operator,
+        qualifier,
+        argType,
+      } as any,
+      ctx: {
+        meta: {},
+        table,
+      },
+    });
+  });
+
+/** Normalizes one text column into a kebab-case comparison key inside SQL. */
+function normalizedIdentifierSql(column: SQLWrapper): SQL {
+  const accentsFrom = 'áàâäãåéèêëíìîïóòôöõúùûüçñýÿ';
+  const accentsTo = 'aaaaaaeeeeiiiiooooouuuucnyy';
+
+  return sql`regexp_replace(translate(lower(btrim(coalesce(${column}::text, ''))), ${accentsFrom}, ${accentsTo}), '[[:space:]_-]+', '-', 'g')`;
+}
+
+/** Builds one normalized identifier equality predicate. */
+function normalizedIdentifierMatch(
+  column: SQLWrapper,
+  value: string,
+  operator: string,
+  qualifier: readonly string[],
+  argType?: CommandArgType,
+): SQL {
+  if (operator !== ':' && operator !== '=') {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  const normalizedColumn = normalizedIdentifierSql(column);
+  const matchTerm = (term: string) => {
+    const parts = operator === ':'
+      ? term.split(',').map(normalizePokemonIdentifier)
+      : [normalizePokemonIdentifier(term)];
+    if (parts.length === 0 || parts.some(part => part === '')) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const positive = operator === ':'
+      ? or(...parts.map(part => sql`${normalizedColumn} = ${part}`))!
+      : sql`${normalizedColumn} = ${parts[0]}`;
+
+    return qualifier.includes('!') ? not(positive) : positive;
+  };
+
+  return argType === 'id'
+    ? matchValueGroups(splitValueGroups(value), matchTerm)
+    : matchTerm(value);
+}
+
+/** Matches the source subtype identifier after normalizing separators. */
+export const subtype = cs
+  .commands.subtype
+  .handler(({ value, operator, qualifier, argType }, { table }) =>
+    normalizedIdentifierMatch(table.subtype, value, operator, qualifier, argType));
+
+/** Matches the source stage identifier after normalizing separators. */
+export const stage = cs
+  .commands.stage
+  .handler(({ value, operator, qualifier, argType }, { table }) =>
+    normalizedIdentifierMatch(table.stage, value, operator, qualifier, argType));
+
+/** Reports whether one marker token exists in the card's normalized marker array. */
+function markerHasToken(markers: SQLWrapper, token: string): SQL {
+  return sql`exists (
+    select 1
+    from unnest(${markers}) as marker_value(value)
+    where ${normalizedIdentifierSql(sql`marker_value.value`)} = ${token}
+  )`;
+}
+
+/** Reports whether the card's normalized marker set equals the requested tokens. */
+function markerEqualsSet(markers: SQLWrapper, tokens: string[]): SQL {
+  const unique = [...new Set(tokens)];
+  return and(
+    ...unique.map(token => markerHasToken(markers, token)),
+    sql`(
+      select count(distinct ${normalizedIdentifierSql(sql`marker_value.value`)})
+      from unnest(${markers}) as marker_value(value)
+    ) = ${unique.length}`,
+  )!;
+}
+
+/** Matches markers after normalizing case, separators, and source identifiers. */
+export const marker = cs
+  .commands.marker
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const matchTerm = (term: string) => {
+      const tokens = term.split(',').map(normalizePokemonIdentifier);
+      if (tokens.length === 0 || tokens.some(token => token === '')) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      const positive = operator === ':'
+        ? and(...tokens.map(token => markerHasToken(table.markers, token)))!
+        : markerEqualsSet(table.markers, tokens);
+
+      return qualifier.includes('!') ? not(positive) : positive;
+    };
+
+    return argType === 'id'
+      ? matchValueGroups(splitValueGroups(value), matchTerm)
+      : matchTerm(value);
+  });
+
+/** Parses one non-negative integer search value or throws an invalid-query error. */
+function nonNegativeInteger(value: string): number {
+  if (!/^\d+$/.test(value)) {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  return parsed;
+}
+
+/** Matches one nullable numeric column with explicit null and negation semantics. */
+function numericMatch(
+  column: SQLWrapper,
+  args: {
+    value:     string;
+    operator:  string;
+    qualifier: string[];
+    argType?:  CommandArgType;
+  },
+): SQL {
+  const { value, operator, qualifier, argType } = args;
+  if (![':', '=', '>', '>=', '<', '<='].includes(operator)) {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  const matchTerm = (term: string): SQL => {
+    if (term.trim().toLowerCase() === 'null') {
+      if (operator !== ':') {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      return qualifier.includes('!')
+        ? sql`${column} is not null`
+        : sql`${column} is null`;
+    }
+
+    const number = nonNegativeInteger(term);
+    const comparison = (() => {
+      switch (operator) {
+      case ':':
+      case '=':
+        return sql`${column} = ${number}`;
+      case '>':
+        return sql`${column} > ${number}`;
+      case '>=':
+        return sql`${column} >= ${number}`;
+      case '<':
+        return sql`${column} < ${number}`;
+      case '<=':
+        return sql`${column} <= ${number}`;
+      default:
+        throw new QueryError({ type: 'invalid-query' });
+      }
+    })();
+
+    if (!qualifier.includes('!')) {
+      return comparison;
+    }
+
+    return sql`(${column} is null or not (${comparison}))`;
+  };
+
+  return argType === 'id'
+    ? matchValueGroups(splitValueGroups(value), matchTerm)
+    : matchTerm(value);
+}
+
+/** Matches a card level with nullable numeric comparison semantics. */
+export const level = cs
+  .commands.level
+  .handler((args, { table }) => numericMatch(table.level, args as any));
+
+/** Matches card HP with nullable numeric comparison semantics. */
+export const hp = cs
+  .commands.hp
+  .handler((args, { table }) => numericMatch(table.hp, args as any));
+
+/** Matches retreat cost with nullable numeric comparison semantics. */
+export const retreat = cs
+  .commands.retreat
+  .handler((args, { table }) => numericMatch(table.retreat, args as any));
+
+/** Builds the normalized type-token membership predicate against one card. */
+function typeHasToken(types: SQLWrapper, token: string): SQL {
+  return sql`exists (
+    select 1
+    from unnest(${types}) as type_value(value)
+    where lower(btrim(type_value.value)) = ${token}
+  )`;
+}
+
+/** Builds the exact normalized type-set equality predicate against one card. */
+function typeEqualsSet(types: SQLWrapper, tokens: string[]): SQL {
+  const unique = [...new Set(tokens)];
+  return and(
+    ...unique.map(token => typeHasToken(types, token)),
+    sql`(
+      select count(distinct lower(btrim(type_value.value)))
+      from unnest(${types}) as type_value(value)
+    ) = ${unique.length}`,
+  )!;
+}
+
+/** Parses unquoted type list separators into normalized tokens and union mode. */
+function parseTypeTerms(value: string, argType?: CommandArgType): {
+  tokens: string[];
+  union:  boolean;
+} {
+  if (argType !== 'id') {
+    const token = normalizePokemonTypeToken(value);
+    if (token === '') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    return { tokens: [token], union: false };
+  }
+
+  const hasPipe = value.includes('|');
+  const hasAnd = value.includes(',') || value.includes('&');
+
+  if (hasPipe && hasAnd) {
+    throw new QueryError({ type: 'mixed-separator', payload: { value } });
+  }
+
+  const rawTokens = hasPipe ? value.split('|') : value.split(/[,&]/);
+  if (rawTokens.length === 0 || rawTokens.some(token => token.trim() === '')) {
+    throw new QueryError({ type: 'empty-term', payload: { value } });
+  }
+
+  return {
+    tokens: rawTokens.map(normalizePokemonTypeToken),
+    union:  hasPipe,
+  };
+}
+
+/** Matches card attributes by exact normalized token, Sigilora letter, or regex. */
+export const type = cs
+  .commands.type
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    if (value instanceof RegExp) {
+      const pattern = pgRegexSource(value.source);
+      const effective = operator === '=' ? `^${pattern}$` : pattern;
+      const positive = sql`exists (
+        select 1
+        from unnest(${table.types}) as type_value(value)
+        where regexp_like(type_value.value, ${effective}, 'i')
+      )`;
+
+      return qualifier.includes('!') ? not(positive) : positive;
+    }
+
+    const parsed = parseTypeTerms(value, argType);
+    const positive = operator === ':'
+      ? parsed.union
+        ? or(...parsed.tokens.map(token => typeHasToken(table.types, token)))!
+        : and(...parsed.tokens.map(token => typeHasToken(table.types, token)))!
+      : parsed.union
+        ? or(...parsed.tokens.map(token => typeEqualsSet(table.types, [token])))!
+        : typeEqualsSet(table.types, parsed.tokens);
+
+    return qualifier.includes('!') ? not(positive) : positive;
+  });
 
 /** Matches the localization language or any print language of the card. */
 export const lang = cs

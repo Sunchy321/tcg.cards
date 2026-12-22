@@ -114,6 +114,55 @@ async function seedSearchSample() {
       kind:   'pokemon',
       hp:     20,
     },
+    {
+      cardId:  'fact-stage',
+      ambit:   'primary',
+      kind:    'pokemon',
+      subtype: 'Pokémon Tool',
+      markers: ['Rapid Strike'],
+      stage:   'Stage 1',
+      level:   42,
+      hp:      110,
+      types:   ['Fire', 'Water'],
+      attacks: [{ label: null, cost: ['Fire', 'Water'], damage: '50' }],
+      retreat: 2,
+    },
+    {
+      cardId:  'fact-trainer',
+      ambit:   'primary',
+      kind:    'trainer',
+      subtype: 'Supporter',
+      markers: ['ACE Spec', 'Single Strike'],
+      stage:   null,
+      level:   null,
+      hp:      null,
+      types:   [],
+      retreat: null,
+    },
+    {
+      cardId:  'fact-null',
+      ambit:   'primary',
+      kind:    'energy',
+      subtype: 'Special Energy',
+      markers: ['Tera'],
+      stage:   null,
+      level:   null,
+      hp:      null,
+      types:   ['Colorless'],
+      retreat: null,
+    },
+    {
+      cardId:  'fact-free',
+      ambit:   'primary',
+      kind:    'pokemon',
+      subtype: 'Basic',
+      markers: ['Tera'],
+      stage:   'Basic',
+      level:   0,
+      hp:      10,
+      types:   ['Grass'],
+      retreat: 0,
+    },
   ]);
 
   await db.insert(CardLocalization).values([
@@ -177,6 +226,37 @@ async function seedSearchSample() {
       locale: 'en',
       name:   'SortCard Alpha',
       effect: ['sortingmarker'],
+    },
+    {
+      cardId:      'fact-stage',
+      locale:      'en',
+      name:        'Fact Stage',
+      rubyName:    'Stage Ruby',
+      evolvesFrom: 'Fact Predecessor',
+      abilities:   [{ name: 'Stage Ability', text: 'ability body' }],
+      attacks:     [{ name: 'Flame Kick', text: 'flame attack body' }],
+      effect:      ['stage effect body'],
+      rules:       [{ label: 'Rule', text: 'stage rule body' }],
+    },
+    {
+      cardId:   'fact-trainer',
+      locale:   'en',
+      name:     'Fact Trainer',
+      rubyName: 'Trainer Ruby',
+      effect:   ['trainer effect body'],
+      rules:    [{ label: 'Rule', text: 'trainer rule body' }],
+    },
+    {
+      cardId: 'fact-null',
+      locale: 'en',
+      name:   'Fact Energy',
+      effect: ['energy effect body'],
+    },
+    {
+      cardId: 'fact-free',
+      locale: 'en',
+      name:   'Fact Free',
+      effect: ['free effect body'],
     },
   ]);
 
@@ -276,6 +356,42 @@ async function seedSearchSample() {
       number:         '010/010',
       lang:           'en',
       releaseDate:    '2024-03-01',
+      rarity:         'Common',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'fact-stage',
+      set:            'english/test-set',
+      number:         '011/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Rare',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'fact-trainer',
+      set:            'english/test-set',
+      number:         '012/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Common',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'fact-null',
+      set:            'english/test-set',
+      number:         '013/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Common',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'fact-free',
+      set:            'english/test-set',
+      number:         '014/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
       rarity:         'Common',
       imageResources: emptyImage,
     },
@@ -505,5 +621,133 @@ describeSearch('Pokémon search behavior', () => {
       database: database!,
     });
     expect(invalidOrder.errors?.[0]).toMatchObject({ type: 'invalid-query' });
+  });
+
+  test('supports card wording commands and aliases on one localization record', async () => {
+    const cases: Array<[string, string, string]> = [
+      ['ruby:"Stage Ruby"', 'fact-stage', 'ruby'],
+      ['attack:"Flame Kick"', 'fact-stage', 'attack'],
+      ['atk:"Flame Kick"', 'fact-stage', 'atk alias'],
+      ['ability:"Stage Ability"', 'fact-stage', 'ability'],
+      ['ab:"Stage Ability"', 'fact-stage', 'ab alias'],
+      ['rule:"stage rule body"', 'fact-stage', 'rule'],
+      ['evolves-from:"Fact Predecessor"', 'fact-stage', 'evolves-from'],
+      ['evolves:"Fact Predecessor"', 'fact-stage', 'evolves alias'],
+    ];
+
+    for (const [query, cardId, label] of cases) {
+      const page = await find(query);
+      expect(page.result.some(item => item.cardId === cardId), label).toBe(true);
+    }
+
+    expect((await find('atk:"Flame Kick"')).result.map(item => item.cardId))
+      .toEqual((await find('attack:"Flame Kick"')).result.map(item => item.cardId));
+    expect((await find('ab:"Stage Ability"')).result.map(item => item.cardId))
+      .toEqual((await find('ability:"Stage Ability"')).result.map(item => item.cardId));
+    expect((await find('evolves:"Fact Predecessor"')).result.map(item => item.cardId))
+      .toEqual((await find('evolves-from:"Fact Predecessor"')).result.map(item => item.cardId));
+
+    expect((await find('ruby:Alpha name:アルファ')).result).toHaveLength(0);
+    expect((await find('ruby:Alpha name:"Alpha Mouse"')).result.some(item => item.cardId === 'alpha-card')).toBe(true);
+    expect((await find('attack:"Quick Attack" name:アルファ')).result).toHaveLength(0);
+    expect((await find('attack:でんげき name:アルファ')).result.some(item => item.cardId === 'alpha-card')).toBe(true);
+    expect((await find('rule:ruleword name:アルファ')).result).toHaveLength(0);
+    expect((await find('rule:ruleword name:"Alpha Mouse"')).result.some(item => item.cardId === 'alpha-card')).toBe(true);
+  });
+
+  test('matches card kinds with aliases and rejects unknown kinds', async () => {
+    expect((await find('kind:trainer')).result.map(item => item.cardId)).toContain('fact-trainer');
+    expect((await find('k:energy')).result.map(item => item.cardId)).toContain('fact-null');
+
+    const nonPokemon = await find('!kind:pokemon');
+    expect(nonPokemon.result.map(item => item.cardId)).toContain('fact-trainer');
+    expect(nonPokemon.result.map(item => item.cardId)).toContain('fact-null');
+    expect(nonPokemon.result.map(item => item.cardId)).not.toContain('fact-stage');
+
+    const invalid = await search.search('essential', 'kind:card', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'kind:card',
+      database: database!,
+    });
+    expect(invalid.errors?.[0]).toMatchObject({ type: 'invalid-query' });
+  });
+
+  test('normalizes subtype, marker, and stage identifiers', async () => {
+    for (const query of ['subtype:supporter', 'sub:SUPPORTER']) {
+      expect((await find(query)).result.map(item => item.cardId)).toContain('fact-trainer');
+    }
+    for (const query of ['subtype:pokémon-tool', 'subtype:pokemon_tool']) {
+      expect((await find(query)).result.map(item => item.cardId)).toContain('fact-stage');
+    }
+    for (const query of ['marker:ace-spec', 'mark:"ACE Spec"', 'mark:single_strike']) {
+      expect((await find(query)).result.map(item => item.cardId)).toContain('fact-trainer');
+    }
+    expect((await find('marker:"rapid strike"')).result.map(item => item.cardId)).toContain('fact-stage');
+    for (const query of ['stage:stage-1', 'stage:STAGE_1']) {
+      expect((await find(query)).result.map(item => item.cardId)).toContain('fact-stage');
+    }
+  });
+
+  test('matches card types by name, Sigilora letter, multi-value, regex, and negation', async () => {
+    for (const query of ['type:fire', 't:R', 'type:FiRe', 'type:fire,water', 'type:fire&water', 'type:fire|grass', 'type=fire,water']) {
+      expect((await find(query)).result.map(item => item.cardId), query).toContain('fact-stage');
+    }
+
+    expect((await find('type:fire,grass')).result.map(item => item.cardId)).not.toContain('fact-stage');
+    expect((await find('type=fire')).result.map(item => item.cardId)).not.toContain('fact-stage');
+    expect((await find('type:grass|water')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['fact-stage', 'fact-free']),
+    );
+    expect((await find('type:/^fi/')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('type=/^water$/')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('!type:fire')).result.map(item => item.cardId)).not.toContain('fact-stage');
+    expect((await find('!type:/^fi/')).result.map(item => item.cardId)).not.toContain('fact-stage');
+
+    const mixed = await search.search('essential', 'type:fire,grass|fire', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'type:fire,grass|fire',
+      database: database!,
+    });
+    expect(mixed.errors?.[0]).toMatchObject({ type: 'mixed-separator' });
+  });
+
+  test('compares level, HP, and retreat numerically with null-aware negation', async () => {
+    expect((await find('level:42')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('lv>=40')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('level<50')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('!level:42')).result.map(item => item.cardId)).not.toContain('fact-stage');
+    expect((await find('level:null')).result.map(item => item.cardId)).toContain('fact-trainer');
+
+    expect((await find('hp:110')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('hp>100')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('!hp:110')).result.map(item => item.cardId)).not.toContain('fact-stage');
+    expect((await find('!hp:110')).result.map(item => item.cardId)).toContain('fact-null');
+    expect((await find('hp:null')).result.map(item => item.cardId)).toContain('fact-null');
+    expect((await find('hp>=0')).result.map(item => item.cardId)).not.toContain('fact-null');
+
+    expect((await find('retreat:2')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('retreat>=2')).result.map(item => item.cardId)).toContain('fact-stage');
+    expect((await find('retreat:0')).result.map(item => item.cardId)).toContain('fact-free');
+    expect((await find('retreat:0')).result.map(item => item.cardId)).not.toContain('fact-null');
+    expect((await find('retreat:null')).result.map(item => item.cardId)).toContain('fact-null');
+    expect((await find('retreat:null')).result.map(item => item.cardId)).not.toContain('fact-free');
+    expect((await find('!retreat:0')).result.map(item => item.cardId)).toContain('fact-null');
+    expect((await find('!retreat:0')).result.map(item => item.cardId)).not.toContain('fact-free');
+    expect((await find('!retreat>=1')).result.map(item => item.cardId)).toContain('fact-free');
+    expect((await find('!retreat>=1')).result.map(item => item.cardId)).toContain('fact-null');
+    expect((await find('retreat>=1')).result.map(item => item.cardId)).not.toContain('fact-null');
+
+    const invalid = await search.search('essential', 'hp:abc', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'hp:abc',
+      database: database!,
+    });
+    expect(invalid.errors?.[0]).toMatchObject({ type: 'invalid-query' });
   });
 });

@@ -3,6 +3,7 @@ import * as builtin from '#search/client/command/builtin';
 import { defaultTranslate } from '#search/client/translate';
 
 import type { I18N } from '#search/client/command';
+import type { CommonCommandInput } from '#search/command';
 import { QueryError } from '#search/command/error';
 import { AMBITS } from '#search/ambit';
 
@@ -12,6 +13,11 @@ import {
   parsePokemonOrderValue,
   pokemonOrderFields,
 } from '@tcg-cards/model/pokemon/search/order';
+import {
+  isPokemonKindValue,
+  pokemonTypeLetters,
+  pokemonTypeNames,
+} from '@tcg-cards/model/pokemon/search/tokens';
 
 const cc = create
   .with(model)
@@ -20,6 +26,22 @@ const cc = create
 const localeValues = new Set<string>(pokemonLocale.options);
 const ambitValues = new Set<string>(AMBITS);
 const orderFields = new Set<string>(pokemonOrderFields);
+const typeNames = new Set<string>(pokemonTypeNames);
+
+const numericOperatorMap: Record<string, string> = {
+  ':':   'is',
+  '=':   'is',
+  '!:':  'is-not',
+  '!=':  'is-not',
+  '>':   'greater-than',
+  '!>':  'not-greater-than',
+  '>=':  'greater-or-equal',
+  '!>=': 'not-greater-or-equal',
+  '<':   'less-than',
+  '!<':  'not-less-than',
+  '<=':  'less-or-equal',
+  '!<=': 'not-less-or-equal',
+};
 
 function localeName(value: string, i18n: I18N): string {
   const parts = value.split(',');
@@ -55,6 +77,18 @@ function explainOrder(value: string, i18n: I18N): string {
     .join(i18n('$.listSeparator'));
 }
 
+/** Explains one numeric comparison command value. */
+function explainNumeric(args: CommonCommandInput, i18n: I18N, id: string): string {
+  const value = String(args.value);
+  const normalized = value.toLowerCase() === 'null' ? i18n('$.parameter.null') : value;
+
+  if (value.toLowerCase() !== 'null' && !/^\d+$/.test(value)) {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  return defaultTranslate({ ...args, value: normalized }, i18n, id, numericOperatorMap);
+}
+
 export const raw = cc
   .commands.raw
   .explain((args, i18n) => i18n('$.full-command.raw', { value: args.value }));
@@ -63,9 +97,103 @@ export const name = cc
   .commands.name
   .apply({ id: 'name' });
 
+export const ruby = cc
+  .commands.ruby
+  .apply({ id: 'ruby' });
+
 export const text = cc
   .commands.text
   .apply({ id: 'text' });
+
+export const attack = cc
+  .commands.attack
+  .apply({ id: 'attack' });
+
+export const ability = cc
+  .commands.ability
+  .apply({ id: 'ability' });
+
+export const rule = cc
+  .commands.rule
+  .apply({ id: 'rule' });
+
+export const evolvesFrom = cc
+  .commands.evolvesFrom
+  .apply({ id: 'evolves-from' });
+
+export const kind = cc
+  .commands.kind
+  .explain((args, i18n) => {
+    const rawValue = String(args.value);
+    if (!isPokemonKindValue(rawValue)) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const value = i18n(`#.kind.${rawValue}`);
+    return defaultTranslate({ ...args, value }, i18n, 'kind', {
+      ':':  'is',
+      '!:': 'is-not',
+      '=':  'is',
+      '!=': 'is-not',
+    });
+  });
+
+export const type = cc
+  .commands.type
+  .explain((args, i18n) => {
+    const rawValue = args.value;
+    if (typeof rawValue !== 'string') {
+      return defaultTranslate(args, i18n, 'type', {
+        ':':  'match',
+        '!:': 'not-match',
+        '=':  'fully-match',
+        '!=': 'not-fully-match',
+      });
+    }
+
+    const value = rawValue
+      .split(/([,&|])/)
+      .map(part => {
+        if (part === '' || /^[,&|]$/.test(part)) {
+          return part;
+        }
+        const token = part.trim().toLowerCase();
+        const energy = pokemonTypeLetters[token] ?? token;
+        return typeNames.has(energy) ? i18n(`#.energy.${energy}`) : part;
+      })
+      .join('');
+
+    return defaultTranslate({ ...args, value }, i18n, 'type', {
+      ':':  'include',
+      '!:': 'not-include',
+      '=':  'equal',
+      '!=': 'not-equal',
+    });
+  });
+
+export const subtype = cc
+  .commands.subtype
+  .apply({ id: 'subtype' });
+
+export const marker = cc
+  .commands.marker
+  .apply({ id: 'marker' });
+
+export const stage = cc
+  .commands.stage
+  .apply({ id: 'stage' });
+
+export const level = cc
+  .commands.level
+  .explain((args, i18n) => explainNumeric(args, i18n, 'level'));
+
+export const hp = cc
+  .commands.hp
+  .explain((args, i18n) => explainNumeric(args, i18n, 'hp'));
+
+export const retreat = cc
+  .commands.retreat
+  .explain((args, i18n) => explainNumeric(args, i18n, 'retreat'));
 
 export const lang = cc
   .commands.lang
@@ -90,12 +218,18 @@ export const ambit = cc
 
     const value = i18n(`$.parameter.ambit.${rawValue}`);
     return defaultTranslate({ ...args, value }, i18n, 'ambit', {
-      ':':  'is',
-      '=':  'equal',
-      '<':  'less-than',
-      '<=': 'less-or-equal',
-      '>':  'greater-than',
-      '>=': 'greater-or-equal',
+      ':':   'is',
+      '=':   'equal',
+      '<':   'less-than',
+      '<=':  'less-or-equal',
+      '>':   'greater-than',
+      '>=':  'greater-or-equal',
+      '!:':  'is-not',
+      '!=':  'not-equal',
+      '!<':  'not-less-than',
+      '!<=': 'not-less-or-equal',
+      '!>':  'not-greater-than',
+      '!>=': 'not-greater-or-equal',
     });
   });
 

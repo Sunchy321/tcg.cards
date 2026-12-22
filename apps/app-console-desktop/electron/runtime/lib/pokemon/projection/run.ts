@@ -34,6 +34,7 @@ import {
 import type { LocalDb } from '../../local-db';
 import { canonicalJson } from '../cardcorpus/canonical';
 import { syncCardImageCatalog } from '../card-image/catalog';
+import { syncPrintImageResources } from '../card-image/print-resources';
 import type {
   PokemonProjectionCounts,
   PokemonProjectionDriftSummary,
@@ -1459,6 +1460,18 @@ async function applyDiff(
     now,
   );
   step();
+
+  // Prints inserted or revived during projection start with empty image facts;
+  // refresh them from the catalog targets even when no target mapping changed.
+  const rewrittenPrintLocators = [...diff.printsToInsert, ...diff.printsToUpdate].map(print => ({
+    cardId: print.cardId,
+    set:    print.set,
+    number: print.number,
+    lang:   print.lang,
+  }));
+  if (rewrittenPrintLocators.length > 0) {
+    await syncPrintImageResources(executor, rewrittenPrintLocators, now);
+  }
 }
 
 /** Builds the persisted task result for one completed or blocked run. */

@@ -2,33 +2,82 @@ import Parser from '#search/parser';
 import type { Expression } from '#search/parser';
 
 import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
+import {
+  isPokemonKindValue,
+  type PokemonKindValue,
+} from '@tcg-cards/model/pokemon/search/tokens';
 
 /** Card pool scopes offered by the advanced search panel. */
 export type PokemonSearchScope = '' | 'primary' | 'full';
 
-/** Form state mirrored from and into the search DSL. */
-export type PokemonAdvancedSearchState = {
-  keyword: string;
-  name:    string;
-  text:    string;
-  scope:   PokemonSearchScope;
-  lang:    string;
+/** Numeric comparison operators offered by the advanced search panel. */
+export type PokemonNumericOperator = ':' | '=' | '>' | '>=' | '<' | '<=';
+
+/** One numeric comparison filter mirrored from and into the search DSL. */
+export type PokemonNumericFieldState = {
+  operator: PokemonNumericOperator;
+  value:    string;
+  negative: boolean;
 };
 
-/** Result of reverse-parsing a DSL query into the minimal advanced form state. */
+/** Form state mirrored from and into the search DSL. */
+export type PokemonAdvancedSearchState = {
+  keyword:     string;
+  name:        string;
+  text:        string;
+  ruby:        string;
+  attack:      string;
+  ability:     string;
+  rule:        string;
+  evolvesFrom: string;
+  kind:        '' | PokemonKindValue;
+  type:        string;
+  subtype:     string;
+  marker:      string;
+  stage:       string;
+  level:       PokemonNumericFieldState;
+  hp:          PokemonNumericFieldState;
+  retreat:     PokemonNumericFieldState;
+  scope:       PokemonSearchScope;
+  lang:        string;
+};
+
+/** Result of reverse-parsing a DSL query into the advanced form state. */
 export type PokemonAdvancedParseResult = {
   preserved: string[];
   complete:  boolean;
 };
 
+/** Creates a blank numeric comparison filter. */
+function createNumericFieldState(): PokemonNumericFieldState {
+  return {
+    operator: ':',
+    value:    '',
+    negative: false,
+  };
+}
+
 /** Creates a blank advanced search state. */
 export function createAdvancedSearchState(): PokemonAdvancedSearchState {
   return {
-    keyword: '',
-    name:    '',
-    text:    '',
-    scope:   '',
-    lang:    '',
+    keyword:     '',
+    name:        '',
+    text:        '',
+    ruby:        '',
+    attack:      '',
+    ability:     '',
+    rule:        '',
+    evolvesFrom: '',
+    kind:        '',
+    type:        '',
+    subtype:     '',
+    marker:      '',
+    stage:       '',
+    level:       createNumericFieldState(),
+    hp:          createNumericFieldState(),
+    retreat:     createNumericFieldState(),
+    scope:       '',
+    lang:        '',
   };
 }
 
@@ -41,6 +90,38 @@ export function quoteSearchValue(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
+/** Quotes one type value only when whitespace or quoting characters require it. */
+function quoteTypeSearchValue(value: string): string {
+  const trimmed = value.trim();
+  if (!/[\s"()\\]/.test(trimmed)) {
+    return trimmed;
+  }
+
+  return quoteSearchValue(trimmed);
+}
+
+/** Builds one numeric comparison command, accepting digits or `null` for equality. */
+function buildNumericField(
+  field: PokemonNumericFieldState,
+  command: string,
+): string | null {
+  const value = field.value.trim();
+  if (value === '') {
+    return null;
+  }
+
+  const prefix = field.negative ? '!' : '';
+  if (value.toLowerCase() === 'null') {
+    return field.operator === ':' ? `${prefix}${command}:null` : null;
+  }
+
+  if (!/^\d+$/.test(value)) {
+    return null;
+  }
+
+  return `${prefix}${command}${field.operator}${value}`;
+}
+
 /** Builds DSL text from the advanced form state plus preserved unrepresentable terms. */
 export function buildAdvancedSearchDSL(
   state: PokemonAdvancedSearchState,
@@ -48,18 +129,47 @@ export function buildAdvancedSearchDSL(
 ): string {
   const parts: string[] = [];
   const keyword = state.keyword.trim();
-  const name = state.name.trim();
-  const text = state.text.trim();
+  const addText = (command: string, value: string) => {
+    const trimmed = value.trim();
+    if (trimmed !== '') {
+      parts.push(`${command}:${quoteSearchValue(trimmed)}`);
+    }
+  };
 
   if (keyword !== '') {
     parts.push(quoteSearchValue(keyword));
   }
-  if (name !== '') {
-    parts.push(`name:${quoteSearchValue(name)}`);
+  addText('name', state.name);
+  addText('text', state.text);
+  addText('ruby', state.ruby);
+  addText('attack', state.attack);
+  addText('ability', state.ability);
+  addText('rule', state.rule);
+  addText('evolves-from', state.evolvesFrom);
+
+  if (state.kind !== '' && isPokemonKindValue(state.kind)) {
+    parts.push(`kind:${state.kind}`);
   }
-  if (text !== '') {
-    parts.push(`text:${quoteSearchValue(text)}`);
+
+  const type = state.type.trim();
+  if (type !== '') {
+    parts.push(`type:${quoteTypeSearchValue(type)}`);
   }
+  addText('subtype', state.subtype);
+  addText('marker', state.marker);
+  addText('stage', state.stage);
+
+  for (const [command, field] of [
+    ['level', state.level],
+    ['hp', state.hp],
+    ['retreat', state.retreat],
+  ] as const) {
+    const built = buildNumericField(field, command);
+    if (built != null) {
+      parts.push(built);
+    }
+  }
+
   if (state.scope !== '') {
     parts.push(`ambit:${state.scope}`);
   }
@@ -75,10 +185,7 @@ export function buildAdvancedSearchDSL(
 
 type ParseContext = {
   keywordUsed: boolean;
-  nameUsed:    boolean;
-  textUsed:    boolean;
-  scopeUsed:   boolean;
-  langUsed:    boolean;
+  used:        Set<string>;
 };
 
 /** Removes surrounding quotes and escapes from one parsed string token. */
@@ -106,13 +213,76 @@ function plainArgument(expr: Extract<Expression, { type: 'simple' }>): string | 
   return null;
 }
 
+type TextCommandTarget = 'name' | 'text' | 'ruby' | 'attack' | 'ability' | 'rule' | 'evolvesFrom';
+type CommandTarget
+  = | { kind: 'text', field: TextCommandTarget }
+    | { kind: 'kind' }
+    | { kind: 'type' }
+    | { kind: 'identifier', field: 'subtype' | 'marker' | 'stage' }
+    | { kind: 'numeric', field: 'level' | 'hp' | 'retreat' }
+    | { kind: 'lang' }
+    | { kind: 'scope' };
+
+/** Resolves one command name or alias to its advanced form field. */
+function resolveCommandTarget(command: string): CommandTarget | null {
+  switch (command) {
+  case 'name':
+    return { kind: 'text', field: 'name' };
+  case 'text':
+    return { kind: 'text', field: 'text' };
+  case 'ruby':
+    return { kind: 'text', field: 'ruby' };
+  case 'attack':
+  case 'atk':
+    return { kind: 'text', field: 'attack' };
+  case 'ability':
+  case 'ab':
+    return { kind: 'text', field: 'ability' };
+  case 'rule':
+    return { kind: 'text', field: 'rule' };
+  case 'evolves-from':
+  case 'evolves':
+    return { kind: 'text', field: 'evolvesFrom' };
+  case 'kind':
+  case 'k':
+    return { kind: 'kind' };
+  case 'type':
+  case 't':
+    return { kind: 'type' };
+  case 'subtype':
+  case 'sub':
+    return { kind: 'identifier', field: 'subtype' };
+  case 'marker':
+  case 'mark':
+    return { kind: 'identifier', field: 'marker' };
+  case 'stage':
+    return { kind: 'identifier', field: 'stage' };
+  case 'level':
+  case 'lv':
+    return { kind: 'numeric', field: 'level' };
+  case 'hp':
+    return { kind: 'numeric', field: 'hp' };
+  case 'retreat':
+    return { kind: 'numeric', field: 'retreat' };
+  case 'lang':
+  case 'l':
+    return { kind: 'lang' };
+  case 'ambit':
+    return { kind: 'scope' };
+  default:
+    return null;
+  }
+}
+
 /** Applies one simple DSL expression to advanced search state. */
 function applySimpleExpression(
   expr: Extract<Expression, { type: 'simple' }>,
   state: PokemonAdvancedSearchState,
   context: ParseContext,
+  forceNegative = false,
 ): boolean {
-  if (expr.qual?.includes('!')) {
+  const target = resolveCommandTarget(expr.cmd);
+  if (target == null) {
     return false;
   }
 
@@ -121,51 +291,96 @@ function applySimpleExpression(
     return false;
   }
 
-  if (expr.cmd === 'name' || expr.cmd === 'text') {
+  const negatedQualifier = expr.qual?.includes('!') ?? false;
+  const negative = negatedQualifier !== forceNegative;
+  const usedKey = target.kind === 'text' || target.kind === 'identifier' || target.kind === 'numeric'
+    ? target.field
+    : target.kind;
+
+  if (target.kind !== 'numeric' && negative) {
+    return false;
+  }
+  if (context.used.has(usedKey)) {
+    return false;
+  }
+
+  if (target.kind === 'text') {
     if (expr.op !== ':') {
       return false;
     }
 
-    if (expr.cmd === 'name') {
-      if (context.nameUsed) return false;
-      context.nameUsed = true;
-      state.name = value;
-      return true;
-    }
-
-    if (context.textUsed) return false;
-    context.textUsed = true;
-    state.text = value;
+    context.used.add(target.field);
+    state[target.field] = value;
     return true;
   }
 
-  if (expr.cmd === 'lang' || expr.cmd === 'l') {
-    if (expr.op !== ':' && expr.op !== '=') {
-      return false;
-    }
-    if (context.langUsed || value.includes(',') || !pokemonLocale.safeParse(value).success) {
+  if (target.kind === 'identifier') {
+    if (expr.op !== ':' || value.trim() === '') {
       return false;
     }
 
-    context.langUsed = true;
+    context.used.add(target.field);
+    state[target.field] = value;
+    return true;
+  }
+
+  if (target.kind === 'kind') {
+    if (expr.op !== ':' || !isPokemonKindValue(value)) {
+      return false;
+    }
+
+    context.used.add('kind');
+    state.kind = value;
+    return true;
+  }
+
+  if (target.kind === 'type') {
+    if (expr.op !== ':' || value.trim() === '') {
+      return false;
+    }
+
+    context.used.add('type');
+    state.type = value;
+    return true;
+  }
+
+  if (target.kind === 'numeric') {
+    if (![':', '=', '>', '>=', '<', '<='].includes(expr.op)) {
+      return false;
+    }
+
+    const trimmed = value.trim();
+    const isNull = trimmed.toLowerCase() === 'null';
+    if (isNull ? expr.op !== ':' : !/^\d+$/.test(trimmed)) {
+      return false;
+    }
+
+    context.used.add(target.field);
+    state[target.field] = {
+      operator: expr.op as PokemonNumericOperator,
+      value:    isNull ? 'null' : trimmed,
+      negative,
+    };
+    return true;
+  }
+
+  if (target.kind === 'lang') {
+    if ((expr.op !== ':' && expr.op !== '=') || value.includes(',') || !pokemonLocale.safeParse(value).success) {
+      return false;
+    }
+
+    context.used.add('lang');
     state.lang = value;
     return true;
   }
 
-  if (expr.cmd === 'ambit') {
-    if (expr.op !== ':') {
-      return false;
-    }
-    if (context.scopeUsed || (value !== 'primary' && value !== 'full')) {
-      return false;
-    }
-
-    context.scopeUsed = true;
-    state.scope = value;
-    return true;
+  if (expr.op !== ':' || (value !== 'primary' && value !== 'full')) {
+    return false;
   }
 
-  return false;
+  context.used.add('scope');
+  state.scope = value;
+  return true;
 }
 
 /** Returns the source text slice for one expression node. */
@@ -181,6 +396,13 @@ function applyExpression(
 ): boolean {
   if (expr.type === 'simple') {
     return applySimpleExpression(expr, state, context);
+  }
+
+  if (expr.type === 'not') {
+    if (expr.expr.type === 'simple') {
+      return applySimpleExpression(expr.expr, state, context, true);
+    }
+    return false;
   }
 
   if (expr.type === 'raw') {
@@ -209,7 +431,7 @@ function applyExpression(
   return false;
 }
 
-/** Reverse-parses a DSL query into the minimal advanced form state, preserving other terms. */
+/** Reverse-parses a DSL query into the advanced form state, preserving other terms. */
 export function parseAdvancedSearchDSL(
   text: string,
   state: PokemonAdvancedSearchState,
@@ -228,10 +450,7 @@ export function parseAdvancedSearchDSL(
 
   const context: ParseContext = {
     keywordUsed: false,
-    nameUsed:    false,
-    textUsed:    false,
-    scopeUsed:   false,
-    langUsed:    false,
+    used:        new Set(),
   };
   const preserved: string[] = [];
   const nodes = parsed.type === 'logic' && (parsed.sep === '' || parsed.sep === '&')

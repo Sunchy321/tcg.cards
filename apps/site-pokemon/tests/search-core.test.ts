@@ -36,6 +36,71 @@ test('quotes advanced values with spaces', () => {
     .toBe('"Alpha Mouse" name:"Quick Attack"');
 });
 
+test('builds and parses card fact and text filters', () => {
+  const state = createAdvancedSearchState();
+  state.ruby = 'Stage Ruby';
+  state.attack = 'Flame Kick';
+  state.ability = 'Stage Ability';
+  state.rule = 'rule body';
+  state.evolvesFrom = 'Fact Predecessor';
+  state.kind = 'trainer';
+  state.type = 'fire,R';
+  state.subtype = 'supporter';
+  state.marker = 'ace-spec';
+  state.stage = 'stage-1';
+  state.level = { operator: '>=', value: '40', negative: true };
+  state.hp = { operator: '<', value: '60', negative: false };
+  state.retreat = { operator: ':', value: '0', negative: true };
+
+  const dsl = buildAdvancedSearchDSL(state);
+  expect(dsl).toBe(
+    'ruby:"Stage Ruby" attack:"Flame Kick" ability:"Stage Ability" rule:"rule body" evolves-from:"Fact Predecessor" kind:trainer type:fire,R subtype:supporter marker:ace-spec stage:stage-1 !level>=40 hp<60 !retreat:0',
+  );
+
+  const parsed = createAdvancedSearchState();
+  const result = parseAdvancedSearchDSL(dsl, parsed);
+  expect(result).toEqual({ preserved: [], complete: true });
+  expect(parsed).toEqual(state);
+  expect(buildAdvancedSearchDSL(parsed)).toBe(dsl);
+});
+
+test('parses new command aliases and numeric negation into canonical fields', () => {
+  const state = createAdvancedSearchState();
+  const result = parseAdvancedSearchDSL(
+    'atk:"Flame Kick" ab:"Stage Ability" evolves:"Fact Predecessor" k:trainer t:R sub:supporter mark:ace-spec lv>=40 hp!=60 !retreat:0',
+    state,
+  );
+
+  expect(result).toEqual({ preserved: [], complete: true });
+  expect(state).toMatchObject({
+    attack:      'Flame Kick',
+    ability:     'Stage Ability',
+    evolvesFrom: 'Fact Predecessor',
+    kind:        'trainer',
+    type:        'R',
+    subtype:     'supporter',
+    marker:      'ace-spec',
+    level:       { operator: '>=', value: '40', negative: false },
+    hp:          { operator: '=', value: '60', negative: true },
+    retreat:     { operator: ':', value: '0', negative: true },
+  });
+  expect(buildAdvancedSearchDSL(state)).toBe(
+    'attack:"Flame Kick" ability:"Stage Ability" evolves-from:"Fact Predecessor" kind:trainer type:R subtype:supporter marker:ace-spec level>=40 !hp=60 !retreat:0',
+  );
+});
+
+test('preserves unsupported new command forms as fragments', () => {
+  const state = createAdvancedSearchState();
+  const result = parseAdvancedSearchDSL('!ruby:foo t:/fire/ level:null hp:null', state);
+
+  expect(result).toEqual({
+    preserved: ['!ruby:foo', 't:/fire/'],
+    complete:  false,
+  });
+  expect(state.level).toEqual({ operator: ':', value: 'null', negative: false });
+  expect(state.hp).toEqual({ operator: ':', value: 'null', negative: false });
+});
+
 test('parses generated DSL back into the advanced form state', () => {
   const original = createAdvancedSearchState();
   original.keyword = 'mouse';
