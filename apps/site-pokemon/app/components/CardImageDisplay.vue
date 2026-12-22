@@ -11,6 +11,8 @@
         :key="`${piece.set}:${piece.number}:${piece.lang}:${piece.position}`"
         :resources="piece.images"
         :finish="finish"
+        :orientation="orientation"
+        :framed="false"
         :alt="alt"
         :loading="loading"
         class="block h-auto w-full"
@@ -22,6 +24,8 @@
       v-else
       :resources="singleResources"
       :finish="finish"
+      :orientation="orientation"
+      :framed="framed"
       :alt="alt"
       :loading="loading"
       class="block h-auto w-full"
@@ -33,7 +37,7 @@
 
 <script setup lang="ts">
 import type { CardPiece } from '@tcg-cards/model/pokemon/detail';
-import type { CardImageResources } from '~/utils/card-image';
+import type { CardImageOrientation, CardImageResources } from '~/utils/card-image';
 import {
   pieceGridColumns,
   sortPieces,
@@ -45,6 +49,10 @@ const props = withDefaults(defineProps<{
   resources?:     CardImageResources | null;
   /** Selected finish code; omitted displays default images. */
   finish?:        string | null;
+  /** Orientation the card face is displayed in. */
+  orientation?:   CardImageOrientation;
+  /** Whether a single card renders inside the standard portrait card slot. */
+  framed?:        boolean;
   alt?:           string;
   /** All pieces in the current multi-card group when present. */
   pieces?:        CardPiece[] | null;
@@ -56,6 +64,8 @@ const props = withDefaults(defineProps<{
 }>(), {
   resources:     null,
   finish:        null,
+  orientation:   'portrait',
+  framed:        true,
   alt:           '',
   pieces:        null,
   mode:          'full',

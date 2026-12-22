@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import type { createDb } from '@tcg-cards/db';
 import {
+  AssetImage,
   CardImageAssociation,
   CardImageSourceFile,
   CardImageTarget,
@@ -18,6 +19,7 @@ import type {
   CardDetail,
   CardFuzzyInput,
   CardFuzzyResult,
+  CardImageDimensions,
   CardImageResources,
   CardLocaleAvailability,
   CardPiece,
@@ -221,25 +223,52 @@ async function readPrintImageResources(
       eq(CardImageTarget.printLang, print.lang),
     ));
 
+  const keys = [...new Set(rows
+    .map(row => row.manualAssetKey ?? row.sourceFileAssetKey ?? null)
+    .filter((key): key is string => key != null))];
+  const assetRows = keys.length > 0
+    ? await database.select({
+      key:    AssetImage.key,
+      width:  AssetImage.width,
+      height: AssetImage.height,
+    }).from(AssetImage).where(inArray(AssetImage.key, keys))
+    : [];
+  const dimensionsByKey = new Map(assetRows.map(row => [row.key, {
+    width:  row.width,
+    height: row.height,
+  }]));
+
   let defaultKey: string | null = null;
+  let defaultDimensions: CardImageDimensions | null = null;
   const finishKeyBySlot = new Map<string, string | null>();
+  const finishDimensionsBySlot = new Map<string, CardImageDimensions | null>();
   for (const row of rows) {
     const key = row.manualAssetKey ?? row.sourceFileAssetKey ?? null;
+    const dimensions = key != null ? dimensionsByKey.get(key) ?? null : null;
     if (row.slotKind === 'default') {
       defaultKey = key;
+      defaultDimensions = dimensions;
     } else if (row.slotKind === 'finish' && row.finish != null) {
       finishKeyBySlot.set(row.finish, key);
+      finishDimensionsBySlot.set(row.finish, dimensions);
     }
   }
 
   const finishKeys: Record<string, string | null> = {};
+  const finishDimensions: Record<string, CardImageDimensions | null> = {};
   for (const finish of print.finishes) {
     finishKeys[finish] = finishKeyBySlot.get(finish) ?? null;
+    finishDimensions[finish] = finishKeys[finish] != null
+      ? finishDimensionsBySlot.get(finish) ?? null
+      : null;
   }
   for (const [finish, key] of finishKeyBySlot) {
     finishKeys[finish] = key;
+    finishDimensions[finish] = key != null
+      ? finishDimensionsBySlot.get(finish) ?? null
+      : null;
   }
-  return { defaultKey, finishKeys };
+  return { defaultKey, finishKeys, defaultDimensions, finishDimensions };
 }
 
 /** Locates the other pieces of a print's explicit piece group in reading order. */
@@ -313,12 +342,21 @@ export function toFullImageResources(
   assetBaseUrl: string,
   resources: CardImageResources,
 ): PrintDetail['images'] {
+  const defaultUrl = fullImageUrl(assetBaseUrl, resources.defaultKey);
+  const finishes: Record<string, string | null> = {};
+  const finishDimensions: Record<string, CardImageDimensions | null> = {};
+  for (const [finish, key] of Object.entries(resources.finishKeys)) {
+    const url = fullImageUrl(assetBaseUrl, key);
+    finishes[finish] = url;
+    finishDimensions[finish] = url != null
+      ? resources.finishDimensions[finish] ?? null
+      : null;
+  }
   return {
-    default:  fullImageUrl(assetBaseUrl, resources.defaultKey),
-    finishes: Object.fromEntries(Object.entries(resources.finishKeys).map(([finish, key]) => [
-      finish,
-      fullImageUrl(assetBaseUrl, key),
-    ])),
+    default:           defaultUrl,
+    finishes,
+    defaultDimensions: defaultUrl != null ? resources.defaultDimensions : null,
+    finishDimensions,
   };
 }
 

@@ -6,7 +6,10 @@ import en from '../i18n/locales/en/index';
 import zhs from '../i18n/locales/zhs/index';
 import {
   cardImageAspectRatio,
+  cardImageAspectRatioFor,
   findCurrentPiece,
+  isBreakStage,
+  landscapeCardAspectRatio,
   pieceAssemblyAspectRatio,
   pieceGridColumns,
   pieceGroupKey,
@@ -15,8 +18,10 @@ import {
 } from '../app/utils/card-piece';
 
 const keys = {
-  defaultKey: 'a'.repeat(64),
-  finishKeys: {},
+  defaultKey:        'a'.repeat(64),
+  finishKeys:        {},
+  defaultDimensions: null,
+  finishDimensions:  {},
 };
 
 /** Builds one piece fixture for display layout tests. */
@@ -43,7 +48,7 @@ function hasMessage(messages: Record<string, unknown>, key: string): string | nu
 }
 
 describe('Card piece display helpers', () => {
-  test('orders pieces by position and lays out LEGEND vertically and V-UNION in a 2×2 grid', () => {
+  test('orders pieces by position and lays out LEGEND in one column and V-UNION in a 2×2 grid', () => {
     const legend = [
       piece({ position: 2, number: '002/010' }),
       piece({ position: 1, number: '001/010' }),
@@ -51,7 +56,8 @@ describe('Card piece display helpers', () => {
     expect(sortPieces(legend).map(item => item.position)).toEqual([1, 2]);
     expect(pieceGridColumns('legend')).toBe(1);
     expect(pieceGridColumns('v_union')).toBe(2);
-    expect(pieceAssemblyAspectRatio(legend)).toBeCloseTo(cardImageAspectRatio / 2);
+    expect(pieceAssemblyAspectRatio(legend, 'landscape')).toBeCloseTo(landscapeCardAspectRatio / 2);
+    expect(pieceAssemblyAspectRatio(legend, 'portrait')).toBeCloseTo(cardImageAspectRatio / 2);
 
     const vUnion = [1, 4, 2, 3].map(position => piece({
       format: 'v_union',
@@ -59,7 +65,14 @@ describe('Card piece display helpers', () => {
       number: `00${position}/013`,
     }));
     expect(sortPieces(vUnion).map(item => item.position)).toEqual([1, 2, 3, 4]);
-    expect(pieceAssemblyAspectRatio(vUnion)).toBeCloseTo(cardImageAspectRatio);
+    expect(pieceAssemblyAspectRatio(vUnion, 'portrait')).toBeCloseTo(cardImageAspectRatio);
+    expect(cardImageAspectRatioFor('landscape')).toBeCloseTo(landscapeCardAspectRatio);
+    expect(cardImageAspectRatioFor('portrait')).toBeCloseTo(cardImageAspectRatio);
+    expect(isBreakStage('BREAK')).toBe(true);
+    expect(isBreakStage('break')).toBe(true);
+    expect(isBreakStage('LEGEND')).toBe(false);
+    expect(isBreakStage('V-UNION')).toBe(false);
+    expect(isBreakStage(null)).toBe(false);
   });
 
   test('matches the selected print to its piece and keeps one stable group key', () => {
@@ -100,5 +113,7 @@ describe('Card piece display helpers', () => {
     expect(piecePositionI18nKey('v_union', 5)).toBeNull();
     expect(hasMessage(en, 'pokemon.detail.pieces.full')).not.toBeNull();
     expect(hasMessage(zhs, 'pokemon.detail.pieces.full')).not.toBeNull();
+    expect(hasMessage(en, 'pokemon.detail.rotateImage')).not.toBeNull();
+    expect(hasMessage(zhs, 'pokemon.detail.rotateImage')).not.toBeNull();
   });
 });

@@ -1,11 +1,26 @@
 import type { CardPiece } from '@tcg-cards/model/pokemon/detail';
 import type { PieceFormat } from '@tcg-cards/model/pokemon/schema/print';
 
+import type { CardImageOrientation } from '~/utils/card-image';
+
 /** Whether the image area shows the whole assembled card or one selected piece. */
 export type CardPieceViewMode = 'full' | 'piece';
 
-/** Standard single card image aspect ratio used to fit fullscreen piece layouts. */
+/** Standard portrait card image aspect ratio used to fit fullscreen layouts. */
 export const cardImageAspectRatio = 745 / 1040;
+
+/** Standard landscape card image aspect ratio used to fit fullscreen layouts. */
+export const landscapeCardAspectRatio = 1040 / 745;
+
+/** Whether a card stage is the single BREAK card printed in landscape orientation. */
+export function isBreakStage(stage: string | null | undefined): boolean {
+  return stage?.trim().toLowerCase() === 'break';
+}
+
+/** Aspect ratio of one card image displayed in the requested orientation. */
+export function cardImageAspectRatioFor(orientation: CardImageOrientation): number {
+  return orientation === 'landscape' ? landscapeCardAspectRatio : cardImageAspectRatio;
+}
 
 /** Orders pieces by their source position for display and assembly. */
 export function sortPieces(pieces: readonly CardPiece[]): CardPiece[] {
@@ -22,12 +37,15 @@ export function pieceGridColumns(format: PieceFormat): 1 | 2 {
   return format === 'legend' ? 1 : 2;
 }
 
-/** Aspect ratio of the assembled grid for the current piece list. */
-export function pieceAssemblyAspectRatio(pieces: readonly CardPiece[]): number {
-  if (pieces.length === 0) return cardImageAspectRatio;
+/** Aspect ratio of the assembled grid for the current piece list and display orientation. */
+export function pieceAssemblyAspectRatio(
+  pieces: readonly CardPiece[],
+  orientation: CardImageOrientation = 'portrait',
+): number {
+  if (pieces.length === 0) return cardImageAspectRatioFor(orientation);
   const columns = pieceGridColumns(pieces[0]!.format);
   const rows = Math.ceil(pieces.length / columns);
-  return (columns * cardImageAspectRatio) / rows;
+  return (columns * cardImageAspectRatioFor(orientation)) / rows;
 }
 
 /** Stable key identifying one piece group so page view state resets only on group changes. */

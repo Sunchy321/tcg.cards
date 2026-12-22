@@ -3,8 +3,11 @@ import { expect, test } from 'bun:test';
 import { cardImageKey } from '@tcg-cards/shared/pokemon/card-image';
 
 import {
+  cardImagePlaceholderDimensions,
   cardImagePlaceholderUrl,
+  resolveCardImageCandidates,
   resolveCardImageSources,
+  selectCardImageCandidate,
   selectCardImageSource,
 } from '../app/utils/card-image';
 
@@ -84,6 +87,31 @@ test('load failures advance through fallback sources and settle on the placehold
   expect(selectCardImageSource(sources, new Set([finishUrl!]))).toBe(defaultUrl);
   expect(selectCardImageSource(sources, new Set([finishUrl!, defaultUrl!]))).toBe(cardImagePlaceholderUrl);
   expect(selectCardImageSource(sources, new Set(sources))).toBe(cardImagePlaceholderUrl);
+});
+
+test('keeps stored dimensions alongside each image candidate', () => {
+  const resources = {
+    defaultKey,
+    defaultDimensions: { width: 745, height: 1040 },
+    finishKeys:        { reverse_cosmos_holo: finishKey },
+    finishDimensions:  { reverse_cosmos_holo: { width: 1040, height: 745 } },
+  };
+  const candidates = resolveCardImageCandidates(assetBaseUrl, resources, 'reverse_cosmos_holo');
+
+  expect(candidates).toEqual([
+    {
+      url:        `https://asset.example/pokemon/card/${finishKey}`,
+      dimensions: { width: 1040, height: 745 },
+    },
+    {
+      url:        `https://asset.example/pokemon/card/${defaultKey}`,
+      dimensions: { width: 745, height: 1040 },
+    },
+    { url: cardImagePlaceholderUrl, dimensions: cardImagePlaceholderDimensions },
+  ]);
+  expect(selectCardImageCandidate(candidates, new Set([candidates[0]!.url]))).toEqual(candidates[1]!);
+  expect(selectCardImageCandidate(candidates, new Set(candidates.map(candidate => candidate.url))))
+    .toEqual(candidates[2]!);
 });
 
 test('replacing a ready image changes the resolved content-hash path', () => {

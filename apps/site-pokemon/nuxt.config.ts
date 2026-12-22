@@ -60,6 +60,7 @@ export default defineNuxtConfig({
     optimizeDeps: {
       include: [
         '@iconify-json/lucide',
+        '@iconify-json/mdi',
         '@iconify-json/simple-icons',
       ],
     },
@@ -69,7 +70,7 @@ export default defineNuxtConfig({
     provider:      'none',
     serverBundle:  false,
     fallbackToApi: false,
-    collections:   ['lucide', 'simple-icons', 'i'],
+    collections:   ['lucide', 'mdi', 'simple-icons', 'i'],
     clientBundle:  {
       scan: {
         globInclude:       ['app/**/*.{vue,ts,js,jsx,tsx}'],

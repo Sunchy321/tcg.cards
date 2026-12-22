@@ -21,12 +21,27 @@
         <CardImageDisplay
           :resources="resources"
           :finish="finish"
+          :orientation="orientation"
+          :framed="false"
           :alt="alt"
           :pieces="pieces"
           :mode="mode"
           :selected-piece="selectedPiece"
           loading="eager"
           :style="{ width: frameWidth }"
+        />
+
+        <UButton
+          v-if="canRotate"
+          class="absolute top-1/2 right-[5%] -translate-y-1/2 rounded-full"
+          color="neutral"
+          variant="outline"
+          size="sm"
+          square
+          icon="mdi:rotate-right"
+          :aria-label="t('pokemon.detail.rotateImage')"
+          @pointerdown.stop
+          @click.stop="emit('toggleOrientation')"
         />
       </div>
     </div>
@@ -35,12 +50,14 @@
 
 <script setup lang="ts">
 import type { CardPiece } from '@tcg-cards/model/pokemon/detail';
-import type { CardImageResources } from '~/utils/card-image';
+import type { CardImageOrientation, CardImageResources } from '~/utils/card-image';
 import {
-  cardImageAspectRatio,
+  cardImageAspectRatioFor,
   pieceAssemblyAspectRatio,
   type CardPieceViewMode,
 } from '~/utils/card-piece';
+
+const { t } = useI18n();
 
 /** Fullscreen viewer scale limits. */
 const minScale = 1;
@@ -53,6 +70,8 @@ const props = withDefaults(defineProps<{
   resources?:     CardImageResources | null;
   /** Selected finish code; omitted displays the print's default image. */
   finish?:        string | null;
+  /** Orientation the card face is displayed in. */
+  orientation?:   CardImageOrientation;
   /** Alternative text describing the viewed image. */
   alt?:           string;
   /** Current multi-card piece group when present. */
@@ -61,17 +80,22 @@ const props = withDefaults(defineProps<{
   mode?:          CardPieceViewMode;
   /** Print selected in the page URL. */
   selectedPiece?: CardPiece | null;
+  /** Whether the viewed card can switch between landscape and portrait display. */
+  canRotate?:     boolean;
 }>(), {
   resources:     null,
   finish:        null,
+  orientation:   'portrait',
   alt:           '',
   pieces:        null,
   mode:          'full',
   selectedPiece: null,
+  canRotate:     false,
 });
 
 const emit = defineEmits<{
-  'update:open': [open: boolean];
+  'update:open':       [open: boolean];
+  'toggleOrientation': [];
 }>();
 
 /** One active pointer position used for dragging and pinch zoom. */
@@ -112,8 +136,8 @@ const assembled = computed(() => (
 
 const frameWidth = computed(() => {
   const aspect = assembled.value
-    ? pieceAssemblyAspectRatio(props.pieces ?? [])
-    : cardImageAspectRatio;
+    ? pieceAssemblyAspectRatio(props.pieces ?? [], props.orientation)
+    : cardImageAspectRatioFor(props.orientation);
   return `min(94vw, ${(92 * aspect).toFixed(2)}vh)`;
 });
 

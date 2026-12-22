@@ -154,6 +154,7 @@ export default {
       defaultImage:       '默认图',
       finishImageMissing: '暂无该工艺的独立卡图',
       zoomImage:          '放大卡图',
+      rotateImage:        '旋转卡图',
       links:              {
         'title':         '外部链接',
         'pokemontcg-io': 'PokémonTCG.io',

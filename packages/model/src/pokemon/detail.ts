@@ -7,16 +7,26 @@ import { pieceFormat, print } from './schema/print';
 import { set } from './schema/set';
 import { species, speciesLocalization } from './schema/species';
 
+/** Pixel dimensions of one stored card image. */
+export const cardImageDimensions = z.strictObject({
+  width:  z.int().min(1),
+  height: z.int().min(1),
+});
+
 /** Content-addressed self-hosted resource keys for one print's front images. */
 export const cardImageResources = z.strictObject({
-  defaultKey: z.string().nullable(),
-  finishKeys: z.record(z.string(), z.string().nullable()),
+  defaultKey:        z.string().nullable(),
+  finishKeys:        z.record(z.string(), z.string().nullable()),
+  defaultDimensions: cardImageDimensions.nullable(),
+  finishDimensions:  z.record(z.string(), cardImageDimensions.nullable()),
 });
 
 /** Complete self-hosted image URLs returned by the standalone JSON endpoints. */
 export const fullCardImageResources = z.strictObject({
-  default:  z.string().nullable(),
-  finishes: z.record(z.string(), z.string().nullable()),
+  default:           z.string().nullable(),
+  finishes:          z.record(z.string(), z.string().nullable()),
+  defaultDimensions: cardImageDimensions.nullable(),
+  finishDimensions:  z.record(z.string(), cardImageDimensions.nullable()),
 });
 
 /** One external card lookup search link generated from card data. */
@@ -120,6 +130,7 @@ export const printDetail = z.strictObject({
   pieces: printPiece.array(),
 });
 
+export type CardImageDimensions = z.infer<typeof cardImageDimensions>;
 export type CardImageResources = z.infer<typeof cardImageResources>;
 export type FullCardImageResources = z.infer<typeof fullCardImageResources>;
 export type CardLink = z.infer<typeof cardLink>;

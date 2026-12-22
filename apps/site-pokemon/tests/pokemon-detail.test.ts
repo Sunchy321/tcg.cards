@@ -324,7 +324,12 @@ describe('Pokémon detail queries', () => {
 
     expect(parsed.images).toEqual({
       defaultKey,
-      finishKeys: { non_holo: null, reverse_holo: finishKey },
+      finishKeys:        { non_holo: null, reverse_holo: finishKey },
+      defaultDimensions: { width: 600, height: 825 },
+      finishDimensions:  {
+        non_holo:     null,
+        reverse_holo: { width: 600, height: 825 },
+      },
     });
     expect(parsed.pieces).toEqual([]);
     expect(parsed.links).toEqual([
@@ -408,6 +413,11 @@ describe('Pokémon detail queries', () => {
         non_holo:     null,
         reverse_holo: `${assetBaseUrl}/pokemon/card/${finishKey}`,
       },
+      defaultDimensions: { width: 600, height: 825 },
+      finishDimensions:  {
+        non_holo:     null,
+        reverse_holo: { width: 600, height: 825 },
+      },
     });
     expect(parsed.pieces).toEqual([]);
 
@@ -417,8 +427,17 @@ describe('Pokémon detail queries', () => {
       number: '999/999',
       lang:   'en',
     }, { assetBaseUrl })).rejects.toBeInstanceOf(PokemonDetailNotFoundError);
-    expect(toFullImageResources(assetBaseUrl, { defaultKey: '../escape.avif', finishKeys: {} }))
-      .toEqual({ default: null, finishes: {} });
+    expect(toFullImageResources(assetBaseUrl, {
+      defaultKey:        '../escape.avif',
+      finishKeys:        {},
+      defaultDimensions: { width: 600, height: 825 },
+      finishDimensions:  {},
+    })).toEqual({
+      default:           null,
+      finishes:          {},
+      defaultDimensions: null,
+      finishDimensions:  {},
+    });
   });
 
   test.skipIf(!database)('maps exact query success, invalid parameters to 400 and missing records to 404', async () => {
@@ -614,7 +633,12 @@ describe('Pokémon detail queries', () => {
     expect(printOnly.print.lang).toBe('fr');
     expect(printOnly.print.set).toBe('french/only-set');
     expect(printOnly.localization?.locale).toBe('ja');
-    expect(printOnly.images).toEqual({ defaultKey: null, finishKeys: { non_holo: null } });
+    expect(printOnly.images).toEqual({
+      defaultKey:        null,
+      finishKeys:        { non_holo: null },
+      defaultDimensions: null,
+      finishDimensions:  { non_holo: null },
+    });
     expect(printOnly.locales).toContainEqual({ locale: 'fr', text: false, print: true });
 
     const textOnly = await readPokemonCardFuzzy(db, { cardId, locale: 'zht' });
@@ -788,7 +812,12 @@ describe('Pokémon detail queries', () => {
         set:      'english/test-set',
         number:   '101/200',
         lang:     'en',
-        images:   { defaultKey, finishKeys: { holo: null } },
+        images:   {
+          defaultKey,
+          finishKeys:        { holo: null },
+          defaultDimensions: { width: 600, height: 825 },
+          finishDimensions:  { holo: null },
+        },
       },
       {
         format:   'legend',
@@ -796,7 +825,12 @@ describe('Pokémon detail queries', () => {
         set:      'english/test-set',
         number:   '102/200',
         lang:     'en',
-        images:   { defaultKey: finishKey, finishKeys: { holo: null } },
+        images:   {
+          defaultKey:        finishKey,
+          finishKeys:        { holo: null },
+          defaultDimensions: { width: 600, height: 825 },
+          finishDimensions:  { holo: null },
+        },
       },
     ]);
     expect(parsed.localization?.effect).toEqual(['Whole card standard text.']);
@@ -817,8 +851,10 @@ describe('Pokémon detail queries', () => {
         number:   '101/200',
         lang:     'en',
         images:   {
-          default:  `${assetBaseUrl}/pokemon/card/${defaultKey}`,
-          finishes: { holo: null },
+          default:           `${assetBaseUrl}/pokemon/card/${defaultKey}`,
+          finishes:          { holo: null },
+          defaultDimensions: { width: 600, height: 825 },
+          finishDimensions:  { holo: null },
         },
       },
       {
@@ -828,8 +864,10 @@ describe('Pokémon detail queries', () => {
         number:   '102/200',
         lang:     'en',
         images:   {
-          default:  `${assetBaseUrl}/pokemon/card/${finishKey}`,
-          finishes: { holo: null },
+          default:           `${assetBaseUrl}/pokemon/card/${finishKey}`,
+          finishes:          { holo: null },
+          defaultDimensions: { width: 600, height: 825 },
+          finishDimensions:  { holo: null },
         },
       },
     ]);

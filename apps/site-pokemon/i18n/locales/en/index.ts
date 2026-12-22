@@ -154,6 +154,7 @@ export default {
       defaultImage:       'Default image',
       finishImageMissing: 'No dedicated image for this finish',
       zoomImage:          'Enlarge card image',
+      rotateImage:        'Rotate card image',
       links:              {
         'title':         'External links',
         'pokemontcg-io': 'PokémonTCG.io',

@@ -14,23 +14,38 @@
         <div class="sticky top-24">
           <UCard>
             <div class="mx-auto w-full max-w-sm">
-              <button
-                type="button"
-                class="block w-full cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                :aria-label="$t('pokemon.detail.zoomImage')"
-                @click="viewerOpen = true"
-              >
-                <CardImageDisplay
-                  :resources="data.images"
-                  :finish="selectedFinish"
-                  :alt="displayName"
-                  :pieces="data.pieces"
-                  :mode="pieceViewMode"
-                  :selected-piece="currentPiece"
-                  loading="eager"
-                  @finish-fallback="finishLoadFallback = $event"
+              <div class="relative">
+                <button
+                  type="button"
+                  class="block w-full cursor-zoom-in rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  :aria-label="$t('pokemon.detail.zoomImage')"
+                  @click="viewerOpen = true"
+                >
+                  <CardImageDisplay
+                    :resources="data.images"
+                    :finish="selectedFinish"
+                    :orientation="displayOrientation"
+                    :alt="displayName"
+                    :pieces="data.pieces"
+                    :mode="pieceViewMode"
+                    :selected-piece="currentPiece"
+                    loading="eager"
+                    @finish-fallback="finishLoadFallback = $event"
+                  />
+                </button>
+
+                <UButton
+                  v-if="landscapeFace"
+                  class="absolute top-1/2 right-[5%] -translate-y-1/2 rounded-full"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  square
+                  icon="mdi:rotate-right"
+                  :aria-label="$t('pokemon.detail.rotateImage')"
+                  @click="toggleOrientation"
                 />
-              </button>
+              </div>
 
               <p v-if="finishImageMissing" class="mt-2 text-center text-xs text-muted">
                 {{ $t('pokemon.detail.finishImageMissing') }}
@@ -531,10 +546,13 @@
       v-model:open="viewerOpen"
       :resources="data.images"
       :finish="selectedFinish"
+      :orientation="displayOrientation"
       :alt="displayName"
       :pieces="data.pieces"
       :mode="pieceViewMode"
       :selected-piece="currentPiece"
+      :can-rotate="landscapeFace"
+      @toggle-orientation="toggleOrientation"
     />
   </div>
 </template>
@@ -558,8 +576,10 @@ import {
   keepFinishForPrint,
   resolveRequestedFinish,
 } from '~/utils/card-finish';
+import type { CardImageOrientation } from '~/utils/card-image';
 import {
   findCurrentPiece,
+  isBreakStage,
   pieceGroupKey,
   piecePositionI18nKey,
   sortPieces,
@@ -641,6 +661,38 @@ const currentPiece = computed<CardPiece | null>(() => {
 });
 const currentPieceGroupKey = computed(() => pieceGroupKey(orderedPieces.value));
 
+/** Whether the displayed face is a landscape card such as BREAK or a LEGEND piece. */
+const landscapeFace = computed(() => {
+  if (isBreakStage(data.value?.card.stage)) {
+    return true;
+  }
+  if (pieceViewMode.value === 'piece') {
+    return currentPiece.value?.format === 'legend'
+      || data.value?.print.pieceFormat === 'legend';
+  }
+  const pieces = orderedPieces.value;
+  if (pieces.length > 1) {
+    return pieces[0]!.format === 'legend';
+  }
+  return data.value?.print.pieceFormat === 'legend';
+});
+
+const orientationOverride = ref<CardImageOrientation | null>(null);
+const displayOrientation = computed<CardImageOrientation>(() => {
+  if (!landscapeFace.value) {
+    return 'portrait';
+  }
+  return orientationOverride.value ?? 'landscape';
+});
+
+/** Switches the displayed card between its landscape face and portrait display. */
+function toggleOrientation() {
+  if (!landscapeFace.value) {
+    return;
+  }
+  orientationOverride.value = displayOrientation.value === 'landscape' ? 'portrait' : 'landscape';
+}
+
 /** Whether one piece in the toggle matches the print selected in the page URL. */
 function isCurrentPiece(piece: CardPiece): boolean {
   return currentPiece.value != null
@@ -687,6 +739,20 @@ watch(currentPieceGroupKey, (next, previous) => {
     pieceViewMode.value = 'full';
   }
 });
+
+watch(
+  () => [
+    data.value?.card.cardId,
+    data.value?.print.set,
+    data.value?.print.number,
+    data.value?.print.lang,
+    pieceViewMode.value,
+    currentPieceGroupKey.value,
+  ],
+  () => {
+    orientationOverride.value = null;
+  },
+);
 const finishLoadFallback = ref(false);
 const finishImageMissing = computed(() =>
   data.value != null
