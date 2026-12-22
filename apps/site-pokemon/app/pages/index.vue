@@ -42,7 +42,7 @@ const { t } = useI18n();
 useTitle(() => t('pokemon.$self'));
 
 const entries = [
-  { icon: 'lucide:sliders-horizontal', label: 'pokemon.advanced', to: '/search?advanced=1' },
+  { icon: 'lucide:sliders-horizontal', label: 'pokemon.advanced', to: '/search?advanced' },
   { icon: 'lucide:library', label: 'pokemon.sets' },
   { icon: 'lucide:megaphone', label: 'pokemon.news' },
 ];

@@ -13,57 +13,86 @@ export function useAdvancedSearch() {
   const searchInput = useSearchInput();
   const state = ref<PokemonAdvancedSearchState>(createAdvancedSearchState());
   const preserved = ref<string[]>([]);
-  const internalSync = ref(false);
+  let syncingFromInput = false;
+  let syncingFromForm = false;
+
+  /** Replaces form state from one search box value without normalizing the box text back. */
+  function applyInputValue(value: string): PokemonAdvancedParseResult {
+    const fresh = createAdvancedSearchState();
+    const result = parseAdvancedSearchDSL(value, fresh);
+    syncingFromInput = true;
+    try {
+      state.value = fresh;
+      preserved.value = result.preserved;
+    } finally {
+      syncingFromInput = false;
+    }
+    return result;
+  }
 
   watch(
     searchInput,
     value => {
-      if (internalSync.value) {
-        internalSync.value = false;
+      if (syncingFromForm) {
         return;
       }
 
-      const fresh = createAdvancedSearchState();
-      const result = parseAdvancedSearchDSL(value ?? '', fresh);
-      state.value = fresh;
-      preserved.value = result.preserved;
+      applyInputValue(value ?? '');
     },
-    { immediate: true },
+    { immediate: true, flush: 'sync' },
   );
 
   const dsl = computed(() => buildAdvancedSearchDSL(state.value, preserved.value));
 
   watch(
-    state,
-    newState => {
-      const next = buildAdvancedSearchDSL(newState, preserved.value);
+    [state, preserved],
+    () => {
+      if (syncingFromInput) {
+        return;
+      }
+
+      const next = dsl.value;
       if (next !== (searchInput.value ?? '')) {
-        internalSync.value = true;
-        searchInput.value = next;
+        syncingFromForm = true;
+        try {
+          searchInput.value = next;
+        } finally {
+          syncingFromForm = false;
+        }
       }
     },
-    { deep: true },
+    { deep: true, flush: 'sync' },
   );
 
   /** Clears every filter value and any preserved DSL term. */
   function reset() {
-    state.value = createAdvancedSearchState();
-    preserved.value = [];
+    syncingFromInput = true;
+    try {
+      state.value = createAdvancedSearchState();
+      preserved.value = [];
+    } finally {
+      syncingFromInput = false;
+    }
     if ((searchInput.value ?? '') !== '') {
-      internalSync.value = true;
-      searchInput.value = '';
+      syncingFromForm = true;
+      try {
+        searchInput.value = '';
+      } finally {
+        syncingFromForm = false;
+      }
     }
   }
 
   /** Replaces form state from one existing query and returns the parse result. */
   function load(text: string): PokemonAdvancedParseResult {
-    const fresh = createAdvancedSearchState();
-    const result = parseAdvancedSearchDSL(text, fresh);
-    state.value = fresh;
-    preserved.value = result.preserved;
+    const result = applyInputValue(text);
     if (searchInput.value !== text) {
-      internalSync.value = true;
-      searchInput.value = text;
+      syncingFromForm = true;
+      try {
+        searchInput.value = text;
+      } finally {
+        syncingFromForm = false;
+      }
     }
     return result;
   }

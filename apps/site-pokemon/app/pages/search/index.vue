@@ -56,10 +56,10 @@
     </Teleport>
 
     <Transition name="filter-panel">
-      <div v-if="isAdvancedOpen" class="advanced-panel">
+      <div v-if="isAdvancedOpen" class="filter-panel-container pb-6">
         <div class="sticky top-0 z-10 mb-4 flex min-h-12 items-center gap-2 border-b border-white/15 bg-[#0b1b3a] px-4">
           <code class="min-w-0 flex-1 truncate font-mono text-xs text-white/70">
-            {{ dsl || t('pokemon.search.advanced.emptyQuery') }}
+            {{ dslExplained || t('pokemon.search.advanced.emptyQuery') }}
           </code>
           <div class="flex items-center gap-2">
             <UButton
@@ -94,153 +94,199 @@
           </div>
         </div>
 
-        <UCard class="mx-auto max-w-2xl">
+        <div class="mx-auto max-w-5xl px-4 xl:mx-0 xl:max-w-none">
           <div
             v-if="preserved.length > 0"
-            class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-800 dark:border-amber-400/40 dark:bg-amber-500/10 dark:text-amber-200"
+            class="mb-4 rounded-lg border border-pokemon-200/20 bg-pokemon-500/10 px-4 py-2 text-xs text-pokemon-100/80"
           >
             <p>{{ t('pokemon.search.advanced.preservedHint') }}</p>
             <div class="mt-1.5 flex flex-wrap gap-1.5">
               <code
                 v-for="fragment in preserved"
                 :key="fragment"
-                class="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[11px] dark:bg-amber-500/20"
+                class="rounded bg-pokemon-500/20 px-1.5 py-0.5 font-mono text-[11px]"
               >
                 {{ fragment }}
               </code>
             </div>
           </div>
 
-          <div class="grid gap-4">
-            <label class="grid gap-1.5 text-sm">
-              <span class="text-muted">{{ t('pokemon.search.advanced.keyword') }}</span>
-              <UInput
-                v-model="state.keyword"
-                size="sm"
-                :placeholder="t('pokemon.search.advanced.keywordPlaceholder')"
-              />
-            </label>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.name') }}</span>
-                <UInput v-model="state.name" size="sm" />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.text') }}</span>
-                <UInput v-model="state.text" size="sm" />
-              </label>
-            </div>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.ruby') }}</span>
-                <UInput v-model="state.ruby" size="sm" />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.attack') }}</span>
-                <UInput v-model="state.attack" size="sm" />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.ability') }}</span>
-                <UInput v-model="state.ability" size="sm" />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.rule') }}</span>
-                <UInput v-model="state.rule" size="sm" />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.evolvesFrom') }}</span>
-                <UInput v-model="state.evolvesFrom" size="sm" />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.type') }}</span>
-                <UInput v-model="state.type" size="sm" />
-              </label>
-            </div>
-
-            <div class="grid gap-4 sm:grid-cols-2">
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.kind') }}</span>
-                <USelect
-                  :model-value="state.kind"
-                  :items="kindItems"
-                  size="sm"
-                  class="w-full"
-                  @update:model-value="value => state.kind = String(value ?? '') as PokemonAdvancedSearchState['kind']"
-                />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.subtype') }}</span>
-                <UInput v-model="state.subtype" size="sm" />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.marker') }}</span>
-                <UInput v-model="state.marker" size="sm" />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.stage') }}</span>
-                <UInput v-model="state.stage" size="sm" />
-              </label>
-            </div>
-
-            <div class="grid gap-4 sm:grid-cols-3">
-              <div
-                v-for="field in numericFields"
-                :key="field.key"
-                class="grid gap-1.5 text-sm"
-              >
-                <span class="text-muted">{{ field.label }}</span>
-                <div class="flex items-center gap-2">
-                  <USelect
-                    :model-value="state[field.key].operator"
-                    :items="numericOperatorItems"
-                    size="sm"
-                    class="w-20"
-                    @update:model-value="value => state[field.key].operator = String(value ?? ':') as PokemonNumericOperator"
-                  />
-                  <UInput
-                    v-model="state[field.key].value"
-                    size="sm"
-                    class="flex-1"
-                    inputmode="numeric"
-                  />
-                  <UButton
-                    :variant="state[field.key].negative ? 'solid' : 'outline'"
-                    :color="state[field.key].negative ? 'error' : 'neutral'"
-                    size="sm"
-                    @click="state[field.key].negative = !state[field.key].negative"
-                  >
-                    {{ t('pokemon.search.advanced.negate') }}
-                  </UButton>
+          <div class="columns-1 gap-x-4 lg:columns-2 xl:columns-3">
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-pokemon-100">
+                  <UIcon name="lucide:list-filter" class="size-5" />
+                  <span>{{ t('pokemon.search.advanced.sectionQuery') }}</span>
                 </div>
+                <div class="panel-divider" />
               </div>
-            </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow :label="t('pokemon.search.advanced.scope')" icon="lucide:layers">
+                  <USelect
+                    :model-value="state.scope || undefined"
+                    :items="scopeItems"
+                    size="sm"
+                    class="w-full"
+                    :placeholder="t('pokemon.search.advanced.scopeDefault')"
+                    @update:model-value="value => state.scope = String(value ?? '') as PokemonSearchScope"
+                  />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.keyword')" icon="lucide:search">
+                  <UInput
+                    v-model="state.keyword"
+                    size="sm"
+                    class="w-full"
+                    :placeholder="t('pokemon.search.advanced.keywordPlaceholder')"
+                  />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.language')" icon="lucide:languages">
+                  <USelect
+                    :model-value="state.lang || undefined"
+                    :items="languageItems"
+                    size="sm"
+                    class="w-full"
+                    :placeholder="t('pokemon.search.advanced.anyLanguage')"
+                    @update:model-value="value => state.lang = String(value ?? '')"
+                  />
+                </FieldRow>
+              </div>
+            </section>
 
-            <div class="grid gap-4 sm:grid-cols-2">
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.scope') }}</span>
-                <USelect
-                  :model-value="state.scope"
-                  :items="scopeItems"
-                  size="sm"
-                  class="w-full"
-                  @update:model-value="value => state.scope = String(value ?? '') as PokemonSearchScope"
-                />
-              </label>
-              <label class="grid gap-1.5 text-sm">
-                <span class="text-muted">{{ t('pokemon.search.advanced.language') }}</span>
-                <USelect
-                  :model-value="state.lang"
-                  :items="languageItems"
-                  size="sm"
-                  class="w-full"
-                  @update:model-value="value => state.lang = String(value ?? '')"
-                />
-              </label>
-            </div>
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-pokemon-100">
+                  <UIcon name="lucide:text" class="size-5" />
+                  <span>{{ t('pokemon.search.advanced.sectionText') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow :label="t('pokemon.search.advanced.name')" icon="lucide:type">
+                  <UInput v-model="state.name" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.text')" icon="lucide:align-left">
+                  <UInput v-model="state.text" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.ruby')" icon="lucide:book-open-text">
+                  <UInput v-model="state.ruby" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.evolvesFrom')" icon="lucide:git-branch">
+                  <UInput v-model="state.evolvesFrom" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.attack')" icon="lucide:swords">
+                  <UInput v-model="state.attack" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.ability')" icon="lucide:sparkles">
+                  <UInput v-model="state.ability" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.rule')" icon="lucide:scroll-text">
+                  <UInput v-model="state.rule" size="sm" class="w-full" />
+                </FieldRow>
+              </div>
+            </section>
+
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-pokemon-100">
+                  <UIcon name="lucide:tags" class="size-5" />
+                  <span>{{ t('pokemon.search.advanced.sectionCard') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-4 px-5 pb-5">
+                <div>
+                  <p class="mb-2 text-xs text-gray-500 dark:text-white/50">
+                    {{ t('pokemon.search.advanced.kind') }}
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-for="item in kindItems"
+                      :key="item.value"
+                      type="button"
+                      class="chip-btn"
+                      :class="{ active: state.kind === item.value }"
+                      :aria-pressed="state.kind === item.value"
+                      @click="toggleKind(item.value)"
+                    >
+                      {{ item.label }}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <p class="mb-2 text-xs text-gray-500 dark:text-white/50">
+                    {{ t('pokemon.search.advanced.type') }}
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      v-for="item in typeItems"
+                      :key="item.value"
+                      type="button"
+                      class="chip-btn"
+                      :class="{ active: selectedTypeTokens.has(item.value) }"
+                      :aria-pressed="selectedTypeTokens.has(item.value)"
+                      @click="toggleType(item.value)"
+                    >
+                      <EnergySymbol :energy="item.energy" class="chip-icon" />
+                      <span class="whitespace-nowrap">{{ item.label }}</span>
+                    </button>
+                  </div>
+                </div>
+                <FieldRow :label="t('pokemon.search.advanced.subtype')" icon="lucide:tag">
+                  <UInput v-model="state.subtype" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.stage')" icon="lucide:layers">
+                  <UInput v-model="state.stage" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.marker')" icon="lucide:badge-check">
+                  <UInput v-model="state.marker" size="sm" class="w-full" />
+                </FieldRow>
+              </div>
+            </section>
+
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-pokemon-100">
+                  <UIcon name="lucide:bar-chart-3" class="size-5" />
+                  <span>{{ t('pokemon.search.advanced.sectionStats') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow
+                  v-for="field in numericFields"
+                  :key="field.key"
+                  :label="field.label"
+                  :icon="field.icon"
+                >
+                  <div class="flex items-center gap-2">
+                    <USelect
+                      :model-value="state[field.key].operator"
+                      :items="numericOperatorItems"
+                      size="sm"
+                      class="w-20"
+                      @update:model-value="value => state[field.key].operator = String(value ?? ':') as PokemonNumericOperator"
+                    />
+                    <UInput
+                      v-model="state[field.key].value"
+                      size="sm"
+                      class="min-w-0 flex-1"
+                      inputmode="numeric"
+                      :placeholder="field.label"
+                    />
+                    <UButton
+                      :variant="state[field.key].negative ? 'solid' : 'outline'"
+                      :color="state[field.key].negative ? 'error' : 'neutral'"
+                      size="sm"
+                      @click="state[field.key].negative = !state[field.key].negative"
+                    >
+                      {{ t('pokemon.search.advanced.negate') }}
+                    </UButton>
+                  </div>
+                </FieldRow>
+              </div>
+            </section>
           </div>
-        </UCard>
+        </div>
       </div>
     </Transition>
 
@@ -322,6 +368,10 @@ import type {
   EssentialSearchResult,
 } from '@tcg-cards/model/pokemon/schema/search';
 import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
+import {
+  normalizePokemonTypeToken,
+  pokemonTypeNames,
+} from '@tcg-cards/model/pokemon/search/tokens';
 
 import { AMBITS, detectAmbit } from '#search/ambit';
 import type { Ambit } from '#search/ambit';
@@ -330,7 +380,6 @@ import { useAdvancedSearch } from '~/composables/advanced-search';
 import { explain } from '~/search';
 import { createSearchExplainI18n } from '~/search/explain';
 import type {
-  PokemonAdvancedSearchState,
   PokemonNumericOperator,
   PokemonSearchScope,
 } from '~/utils/advanced-search';
@@ -390,18 +439,38 @@ const {
   load: loadAdvancedState,
 } = useAdvancedSearch();
 
+const dslExplained = computed(() => {
+  const value = dsl.value.trim();
+  if (value === '') {
+    return '';
+  }
+
+  return explain.explain(value, explainI18n).text;
+});
+
 const scopeItems = computed(() => [
-  { value: '', label: t('pokemon.search.advanced.scopeDefault') },
   { value: 'primary', label: t('pokemon.search.advanced.scopePrimary') },
   { value: 'full', label: t('pokemon.search.advanced.scopeFull') },
 ]);
 
 const kindItems = computed(() => [
-  { value: '', label: t('pokemon.search.advanced.anyKind') },
-  { value: 'pokemon', label: t('pokemon.kind.pokemon') },
-  { value: 'trainer', label: t('pokemon.kind.trainer') },
-  { value: 'energy', label: t('pokemon.kind.energy') },
+  { value: 'pokemon' as const, label: t('pokemon.kind.pokemon') },
+  { value: 'trainer' as const, label: t('pokemon.kind.trainer') },
+  { value: 'energy' as const, label: t('pokemon.kind.energy') },
 ]);
+
+const typeItems = computed(() => pokemonTypeNames.map(value => ({
+  value,
+  energy: `${value.charAt(0).toUpperCase()}${value.slice(1)}`,
+  label:  t(`pokemon.energy.${value}`),
+})));
+
+const selectedTypeTokens = computed(() => new Set(
+  state.value.type
+    .split(',')
+    .map(part => normalizePokemonTypeToken(part))
+    .filter(token => token !== ''),
+));
 
 const numericOperatorItems = [
   { value: ':', label: ':' },
@@ -413,18 +482,17 @@ const numericOperatorItems = [
 ];
 
 const numericFields = computed(() => [
-  { key: 'level' as const, label: t('pokemon.search.advanced.level') },
-  { key: 'hp' as const, label: t('pokemon.search.advanced.hp') },
-  { key: 'retreat' as const, label: t('pokemon.search.advanced.retreat') },
+  { key: 'level' as const, label: t('pokemon.search.advanced.level'), icon: 'lucide:trending-up' },
+  { key: 'hp' as const, label: t('pokemon.search.advanced.hp'), icon: 'lucide:heart-pulse' },
+  { key: 'retreat' as const, label: t('pokemon.search.advanced.retreat'), icon: 'lucide:footprints' },
 ]);
 
-const languageItems = computed(() => [
-  { value: '', label: t('pokemon.search.advanced.anyLanguage') },
-  ...pokemonLocale.options.map(value => ({
-    value,
-    label: t(`pokemon.lang.${value}`),
-  })),
-]);
+const advancedSectionClass = 'mb-4 break-inside-avoid overflow-hidden rounded-2xl border border-pokemon-200/25 bg-[rgba(17,36,74,0.82)] shadow-[0_4px_16px_rgba(0,0,0,0.3)] backdrop-blur-sm';
+
+const languageItems = computed<Array<{ value: string, label: string }>>(() => pokemonLocale.options.map(value => ({
+  value,
+  label: t(`pokemon.lang.${value}`),
+})));
 
 const cards = computed<EssentialCardSearchItem[]>(() => data.value?.result?.result ?? []);
 const total = computed(() => data.value?.result?.total ?? 0);
@@ -489,6 +557,28 @@ const timingLabels = computed(() => ({
   stageLabel: (key: string) => t(`pokemon.search.timing.stages.${timingStageLabels[key] ?? 'other'}`),
 }));
 
+/** Toggles one card kind chip on or off. */
+function toggleKind(value: 'pokemon' | 'trainer' | 'energy') {
+  state.value.kind = state.value.kind === value ? '' : value;
+}
+
+/** Toggles one energy type token in the comma-separated type filter. */
+function toggleType(value: string) {
+  const parts = state.value.type
+    .split(',')
+    .map(part => part.trim())
+    .filter(part => part !== '');
+  const index = parts.findIndex(part => normalizePokemonTypeToken(part) === value);
+
+  if (index >= 0) {
+    parts.splice(index, 1);
+  } else {
+    parts.push(value);
+  }
+
+  state.value.type = parts.join(',');
+}
+
 /** Opens the advanced filter panel without changing the active query. */
 function openAdvanced() {
   if (isAdvancedOpen.value) {
@@ -496,7 +586,7 @@ function openAdvanced() {
   }
 
   loadAdvancedState(q.value);
-  void router.replace({ query: { ...route.query, advanced: '1' } });
+  void router.replace({ query: { ...route.query, advanced: null } });
 }
 
 /** Closes the advanced panel while keeping the active query. */
@@ -616,16 +706,15 @@ watch(
   backdrop-filter: blur(8px);
 }
 
-.advanced-panel {
+.filter-panel-container {
   position: fixed;
   top: var(--ui-header-height, 64px);
+  left: 0;
   right: 0;
   bottom: 0;
-  left: 0;
   z-index: 50;
-  overflow-y: auto;
   background: rgba(11, 27, 58, 0.97);
-  padding-bottom: 1.5rem;
+  overflow-y: auto;
 }
 
 .filter-panel-enter-active {
@@ -640,5 +729,52 @@ watch(
 .filter-panel-leave-to {
   transform: translateY(-10px);
   opacity: 0;
+}
+
+.panel-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(110, 165, 255, 0.4) 50%, transparent 100%);
+  margin-bottom: 16px;
+}
+
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(125, 175, 255, 0.45);
+  background: rgba(20, 40, 82, 0.85);
+  color: #eef4ff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+
+  &:hover {
+    border-color: rgba(160, 200, 255, 0.7);
+    background: rgba(28, 52, 100, 0.9);
+  }
+
+  &.active {
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.9) 0%, rgba(29, 78, 216, 0.95) 100%);
+    border-color: rgba(147, 197, 253, 0.7);
+    color: #ffffff;
+    box-shadow: 0 0 12px rgba(96, 165, 250, 0.4);
+  }
+}
+
+.chip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  font-size: 22px;
+  line-height: 1;
 }
 </style>

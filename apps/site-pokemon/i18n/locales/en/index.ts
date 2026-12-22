@@ -100,6 +100,10 @@ export default {
 
       'advanced': {
         $self:              'Advanced search',
+        sectionQuery:       'Keyword',
+        sectionText:        'Card text',
+        sectionCard:        'Card details',
+        sectionStats:       'Stats',
         keyword:            'Keyword',
         keywordPlaceholder: 'Search by card name or card text',
         name:               'Name',

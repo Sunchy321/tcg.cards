@@ -100,6 +100,10 @@ export default {
 
       'advanced': {
         $self:              '高级搜索',
+        sectionQuery:       '关键词',
+        sectionText:        '卡牌文本',
+        sectionCard:        '卡牌信息',
+        sectionStats:       '数值',
         keyword:            '关键词',
         keywordPlaceholder: '按卡名或卡文搜索',
         name:               '卡名',
