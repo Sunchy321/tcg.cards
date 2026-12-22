@@ -440,10 +440,15 @@ export const hp = cs
   .commands.hp
   .handler((args, { table }) => numericMatch(table.hp, args as any));
 
+/** Returns a retreat expression that treats non-Pokémon cards as having no retreat cost. */
+function retreatValue(table: typeof CardSearchView): SQL {
+  return sql`case when ${table.kind} = 'pokemon' then ${table.retreat} else null end`;
+}
+
 /** Matches retreat cost with nullable numeric comparison semantics. */
 export const retreat = cs
   .commands.retreat
-  .handler((args, { table }) => numericMatch(table.retreat, args as any));
+  .handler((args, { table }) => numericMatch(retreatValue(table), args as any));
 
 /** Builds the normalized type-token membership predicate against one card. */
 function typeHasToken(types: SQLWrapper, token: string): SQL {
@@ -641,7 +646,7 @@ export const order = cs
         sorter.push(sort(sql`${table.level}`, direction));
         break;
       case 'retreat':
-        sorter.push(sort(sql`${table.retreat}`, direction));
+        sorter.push(sort(retreatValue(table), direction));
         break;
       default:
         throw new QueryError({ type: 'invalid-query' });

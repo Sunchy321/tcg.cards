@@ -1094,7 +1094,7 @@ function standardFieldSpecs(): StandardFieldSpec[] {
 }
 
 /** Extracts standard-rule fields with missing values encoded as agreed empty semantics. */
-function extractStandardRules(body: Record<string, unknown>): StandardRuleFields {
+function extractStandardRules(body: Record<string, unknown>, kind: CardKind): StandardRuleFields {
   return {
     subtype:    asString(body.subtype),
     markers:    Array.isArray(body.markers) ? asStringArray(body.markers) : [],
@@ -1106,7 +1106,8 @@ function extractStandardRules(body: Record<string, unknown>): StandardRuleFields
     attacks:    projectAttacks(body),
     weakness:   normalizeStandardWeakness(projectModifiers(body.weakness)),
     resistance: projectModifiers(body.resistance),
-    retreat:    asInteger(body.retreat),
+    // Source text sometimes carries placeholder zeroes on trainer and energy cards.
+    retreat:    kind === 'pokemon' ? asInteger(body.retreat) : null,
   };
 }
 
@@ -1137,6 +1138,7 @@ function mergeStandardRules(
   records:   readonly StandardMergeRecord[],
   cardId:    string,
   conflicts: ConflictCollector,
+  kind:      CardKind,
 ): StandardRuleFields {
   const ordered = [...records].sort(compareStandardMergeOrder);
   interface ExtractedRecord {
@@ -1145,7 +1147,7 @@ function mergeStandardRules(
   }
   const extracted: ExtractedRecord[] = ordered.map(record => ({
     record,
-    fields: extractStandardRules(record.body),
+    fields: extractStandardRules(record.body, kind),
   }));
   const result: StandardRuleFields = {
     subtype:    null,
@@ -1297,7 +1299,7 @@ function buildDesiredPrintedText(
     attacks,
     weakness:    projectModifiers(body?.weakness),
     resistance:  projectModifiers(body?.resistance),
-    retreat:     asInteger(body?.retreat),
+    retreat:     printedKind === 'pokemon' ? asInteger(body?.retreat) : null,
     name:        asString(body?.name) ?? topName ?? card.name,
     rubyName:    null,
     evolvesFrom: asString(body?.evolvesFrom),
@@ -2814,6 +2816,7 @@ export function computeProjection(snapshot: {
       })),
       cardId,
       conflicts,
+      resolved.kind,
     );
     cards.push(buildDesiredCard(
       cardId,

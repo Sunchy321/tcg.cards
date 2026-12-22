@@ -1254,6 +1254,26 @@ describe('Pokémon projection task', () => {
     expect(identity?.hashInput).toBe('[null,[],null,null,[],0,[],[],[],[],null]');
   });
 
+  test.skipIf(!testDatabase)('ignores retreat values projected onto non-Pokémon cards', async () => {
+    await seedSource({
+      cards: [sourceCard({ cardId: '001', name: 'Potion', englishName: 'Potion', cardType: 'trainer' })],
+      texts: [sourceText({
+        cardId:        '001',
+        name:          'Potion',
+        kind:          'trainer',
+        hp:            null,
+        stage:         null,
+        textOverrides: { retreat: 0 },
+      })],
+    });
+    const run = await runProjectionTask({ dryRun: false });
+    expect(run.error).toBeNull();
+    const [card] = await database!.select().from(Card);
+    expect(card).toMatchObject({ cardId: 'potion', kind: 'trainer', retreat: null });
+    const [print] = await database!.select().from(PokemonPrint);
+    expect(print?.printedText?.retreat).toBeNull();
+  });
+
   test.skipIf(!testDatabase)('projects source cards without a card kind as generic cards', async () => {
     await seedSource({
       cards: [sourceCard({ cardId: '001', name: 'Deck Exchange', englishName: 'Deck Exchange', cardType: null })],

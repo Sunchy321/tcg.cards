@@ -137,7 +137,8 @@ async function seedSearchSample() {
       level:   null,
       hp:      null,
       types:   [],
-      retreat: null,
+      // Historical projection stored placeholder zeroes from source text.
+      retreat: 0,
     },
     {
       cardId:  'fact-null',
@@ -733,9 +734,12 @@ describeSearch('Pokémon search behavior', () => {
     expect((await find('retreat>=2')).result.map(item => item.cardId)).toContain('fact-stage');
     expect((await find('retreat:0')).result.map(item => item.cardId)).toContain('fact-free');
     expect((await find('retreat:0')).result.map(item => item.cardId)).not.toContain('fact-null');
+    expect((await find('retreat:0')).result.map(item => item.cardId)).not.toContain('fact-trainer');
     expect((await find('retreat:null')).result.map(item => item.cardId)).toContain('fact-null');
+    expect((await find('retreat:null')).result.map(item => item.cardId)).toContain('fact-trainer');
     expect((await find('retreat:null')).result.map(item => item.cardId)).not.toContain('fact-free');
     expect((await find('!retreat:0')).result.map(item => item.cardId)).toContain('fact-null');
+    expect((await find('!retreat:0')).result.map(item => item.cardId)).toContain('fact-trainer');
     expect((await find('!retreat:0')).result.map(item => item.cardId)).not.toContain('fact-free');
     expect((await find('!retreat>=1')).result.map(item => item.cardId)).toContain('fact-free');
     expect((await find('!retreat>=1')).result.map(item => item.cardId)).toContain('fact-null');
