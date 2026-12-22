@@ -7,7 +7,7 @@ import type { PieceFormat, Print, PrintedText, PrintReference, PrintSpecies } fr
 import type { Set as PokemonSetModel } from '@tcg-cards/model/pokemon/schema/set';
 import type { Species as PokemonSpeciesModel } from '@tcg-cards/model/pokemon/schema/species';
 
-import { normalizeCardWording } from '@tcg-cards/shared/pokemon/card-symbol';
+import { normalizeCardName, normalizeCardWording } from '@tcg-cards/shared/pokemon/card-symbol';
 
 import { canonicalJson } from '../cardcorpus/canonical';
 import {
@@ -1233,6 +1233,20 @@ function buildDesiredCard(
   };
 }
 
+/** Normalize the selected source names without borrowing symbols from another printing. */
+function projectNames(
+  body: Record<string, unknown> | null,
+  textRow: ProjectionSourceTextRow | undefined,
+  fallback: string,
+) {
+  const name = asString(body?.name) ?? asString(textRow?.data.name) ?? fallback;
+  const evolvesFrom = asString(body?.evolvesFrom);
+  return {
+    name:        normalizeCardName(name),
+    evolvesFrom: evolvesFrom == null ? null : normalizeCardName(evolvesFrom),
+  };
+}
+
 /** Builds one desired CardLocalization row, allowing absent source text to project empty fields. */
 function buildDesiredLocalization(
   cardId: string,
@@ -1241,18 +1255,15 @@ function buildDesiredLocalization(
   sourceCard: ProjectionSourceCard | undefined,
   body: Record<string, unknown> | null,
 ): DesiredCardLocalization {
-  const topName = textRow ? asString(textRow.data.name) : null;
-  const name = asString(body?.name) ?? topName ?? sourceCard?.name ?? '';
   return {
     cardId,
     locale,
-    name,
-    rubyName:    null,
-    evolvesFrom: asString(body?.evolvesFrom),
-    abilities:   projectMoves(body?.abilities),
-    attacks:     projectMoves(body?.attacks),
-    effect:      Array.isArray(body?.effect) ? asStringArray(body.effect) : [],
-    rules:       projectRules(body?.rules),
+    ...projectNames(body, textRow, sourceCard?.name ?? ''),
+    rubyName:  null,
+    abilities: projectMoves(body?.abilities),
+    attacks:   projectMoves(body?.attacks),
+    effect:    Array.isArray(body?.effect) ? asStringArray(body.effect) : [],
+    rules:     projectRules(body?.rules),
   };
 }
 
@@ -1263,7 +1274,6 @@ function buildDesiredPrintedText(
   textRow: ProjectionSourceTextRow | undefined,
   body:    Record<string, unknown> | null,
 ): PrintedText {
-  const topName = textRow ? asString(textRow.data.name) : null;
   const printedKind = asCardKind(body?.kind) ?? kind;
   const abilities = Array.isArray(body?.abilities)
     ? body.abilities.map(entry => {
@@ -1288,24 +1298,23 @@ function buildDesiredPrintedText(
     })
     : [];
   return {
-    kind:        printedKind,
-    subtype:     asString(body?.subtype),
-    markers:     Array.isArray(body?.markers) ? asStringArray(body.markers) : [],
-    stage:       asString(body?.stage),
-    level:       asInteger(body?.level),
-    hp:          asInteger(body?.hp),
-    types:       Array.isArray(body?.types) ? asStringArray(body.types) : [],
+    kind:       printedKind,
+    subtype:    asString(body?.subtype),
+    markers:    Array.isArray(body?.markers) ? asStringArray(body.markers) : [],
+    stage:      asString(body?.stage),
+    level:      asInteger(body?.level),
+    hp:         asInteger(body?.hp),
+    types:      Array.isArray(body?.types) ? asStringArray(body.types) : [],
     abilities,
     attacks,
-    weakness:    projectModifiers(body?.weakness),
-    resistance:  projectModifiers(body?.resistance),
-    retreat:     printedKind === 'pokemon' ? asInteger(body?.retreat) : null,
-    name:        asString(body?.name) ?? topName ?? card.name,
-    rubyName:    null,
-    evolvesFrom: asString(body?.evolvesFrom),
-    effect:      Array.isArray(body?.effect) ? asStringArray(body.effect) : [],
-    rules:       projectRules(body?.rules),
-    flavor:      asString(body?.flavor),
+    weakness:   projectModifiers(body?.weakness),
+    resistance: projectModifiers(body?.resistance),
+    retreat:    printedKind === 'pokemon' ? asInteger(body?.retreat) : null,
+    ...projectNames(body, textRow, card.name),
+    rubyName:   null,
+    effect:     Array.isArray(body?.effect) ? asStringArray(body.effect) : [],
+    rules:      projectRules(body?.rules),
+    flavor:     asString(body?.flavor),
   };
 }
 

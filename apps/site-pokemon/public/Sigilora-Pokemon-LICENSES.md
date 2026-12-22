@@ -46,3 +46,15 @@ This file records the asset sources and license basis for `fonts/pokemon/`.
   these derived fonts. Permission for adaptation, embedding and distribution
   of the outlines and the underlying Pokémon artwork remains unverified.
   No OFL grant is claimed. Do not publish the SVGs or binaries pending clearance.
+
+## 3. Gold Star and Prism Star (1.2.0)
+
+- The six `raw/{default,orb,flat}/mark-{gold,prism}-star.svg` files adapt
+  the Star and Prism Star outlines and colors from EssentiarumTCG v1-SVG.otf
+  (glyphs 107 and 94, attribution and terms in section 2). Changes include
+  scaling, alignment, foreground silhouettes and solid bands for the flat prism.
+- Checked against Espeon (POP5 16/17), Charizard (EX Dragon Frontiers 100/101),
+  Jirachi (Celestial Storm 97/168) and Darkrai (Japanese SM5S 031/066).
+  Giovanni’s Scheme (BREAKthrough 162/162) uses a plain option diamond.
+- **Local evaluation only.** The same restrictions as section 2 apply.
+  No OFL grant or permission to publish, embed or redistribute is assumed.

@@ -39,11 +39,31 @@ header .i-i\:pokemon-logo {
   filter: brightness(0) invert(1);
 }
 
+/* Only explicit Unown letters use this font. Keep the brackets in selectable text. */
+@font-face {
+  font-family: 'Unown TCG Brackets';
+  src: url('/UnownTCG-Brackets-1.006.woff2') format('woff2');
+  font-display: swap;
+}
+
+.pokemon-unown {
+  /* Isolate the brackets from adjacent Japanese text so the browser shapes one run. */
+  display: inline-block;
+  line-height: 1;
+  font-family: 'Unown TCG Brackets', sans-serif;
+  font-weight: normal;
+  font-style: normal;
+  font-feature-settings: 'liga';
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+}
+
 /* ── Sigilora Pokémon symbols ────────────────────────────────────────────── */
 
 @font-face {
   font-family: 'Sigilora Pokemon';
-  src: url('/Sigilora-Pokemon-1.1.0-v0.woff2') format('woff2');
+  src: url('/Sigilora-Pokemon-1.2.0-v0.woff2') format('woff2');
   font-weight: normal;
   font-style: normal;
 }
@@ -51,7 +71,7 @@ header .i-i\:pokemon-logo {
 @supports font-tech(color-COLRv1) {
   @font-face {
     font-family: 'Sigilora Pokemon';
-    src: url('/Sigilora-Pokemon-1.1.0.woff2') format('woff2');
+    src: url('/Sigilora-Pokemon-1.2.0.woff2') format('woff2');
     font-weight: normal;
     font-style: normal;
   }

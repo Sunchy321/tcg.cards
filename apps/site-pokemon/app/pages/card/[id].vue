@@ -283,7 +283,7 @@
                 class="rounded-lg bg-elevated p-4 leading-relaxed"
                 :lang="cardText.lang ?? undefined"
               >
-                <CardText :text="line" />
+                <CardText :text="line" context="effect" />
               </p>
             </section>
 
@@ -439,7 +439,7 @@
               class="rounded-lg border-l-2 border-gray-300 bg-elevated p-4 italic leading-relaxed text-muted dark:border-gray-600"
               :lang="data.print.lang"
             >
-              <CardText :text="cardText.flavor" />
+              <CardText :text="cardText.flavor" context="flavor" />
             </p>
           </section>
         </UCard>

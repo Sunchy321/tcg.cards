@@ -109,7 +109,7 @@ describe('Pokémon print and localization golden projection', () => {
         abilities:   [{ label: 'Ability', name: 'V-create', text: '宝可梦【ex】・【V】' }],
         attacks:     [{ cost: ['Water'], name: 'Ice Beam-GX', text: 'Attach {Water}{Lightning}.', damage: '100' }],
         rules:       [{ label: 'Pokémon-GX rule', text: 'Pokémon-GX and Pokémon-EX' }],
-        effect:      ['Pokémon VMAX, Pokémon VSTAR, TAG TEAM, Pikachu V-UNION', '{Rainbow}'],
+        effect:      ['[悪] Unown [M] Unown [V]', 'Pokémon VMAX, Pokémon VSTAR, TAG TEAM, Pikachu V-UNION', '{Rainbow}'],
         flavor:      '{Fire}',
       },
     });
@@ -118,10 +118,10 @@ describe('Pokémon print and localization golden projection', () => {
     const expected = {
       name,
       evolvesFrom: 'Mewtwo-EX',
-      abilities:   [{ name: 'V-create', text: '宝可梦{ex}・{V}' }],
-      attacks:     [{ name: 'Ice Beam-{GX}', text: 'Attach {W}{L}.' }],
-      rules:       [{ label: 'Pokémon-{GX} rule', text: 'Pokémon-{GX} and Pokémon-{EX}' }],
-      effect:      ['Pokémon {VMAX}, Pokémon {VSTAR}, {TAG TEAM}, Pikachu {V-UNION}', '{Rainbow}'],
+      abilities:   [{ name: 'V-create', text: '宝可梦[ex]・[V]' }],
+      attacks:     [{ name: 'Ice Beam-[GX]', text: 'Attach {W}{L}.' }],
+      rules:       [{ label: 'Pokémon-[GX] rule', text: 'Pokémon-[GX] and Pokémon-[EX]' }],
+      effect:      ['{D} Unown [M] Unown [V]', 'Pokémon [VMAX], Pokémon [VSTAR], [TAG TEAM], Pikachu [V-UNION]', '{Rainbow}'],
     };
     expect(computed.localizations[0]).toMatchObject(expected);
     expect(computed.prints[0]!.printedText).toMatchObject({ ...expected, flavor: '{R}' });
@@ -129,6 +129,43 @@ describe('Pokémon print and localization golden projection', () => {
     expect(computed.cards[0]!.attacks[0]!.cost).toEqual(['Water']);
     expect(computed.warnings.find(group => group.type === 'unknown_text_symbol')?.total).toBe(1);
     expect(row).toEqual(original);
+  });
+
+  test('maps verified localized energy tokens in projected standard and printed wording', () => {
+    const row = text({
+      text: {
+        abilities: [{
+          label: 'Ability',
+          name:  'Localized Energy',
+          text:  'Attach {air}{bening}{Bertarung}{Listri}, für jedes {G-}-Pokémon und Pokémon Básicos {p}.',
+        }],
+      },
+    });
+    const computed = compute({ cards: [card()], texts: [row] });
+    const expectedText = 'Attach {W}{C}{F}{L}, für jedes {G}-Pokémon und Pokémon Básicos {P}.';
+    expect(computed.localizations[0]).toMatchObject({
+      abilities: [{ name: 'Localized Energy', text: expectedText }],
+    });
+    expect(computed.prints[0]!.printedText).toMatchObject({
+      abilities: [{ name: 'Localized Energy', text: expectedText }],
+    });
+    expect(computed.warnings.find(group => group.type === 'unknown_text_symbol')).toBeUndefined();
+  });
+
+  test('normalizes existing name symbols without inferring missing stars from the catalog', () => {
+    for (const [source, name] of [
+      ['ダークライ[prismstar]', 'ダークライ◇'],
+      ['Unit Energy {Grass}{Fire}{Water}', 'Unit Energy {G}{R}{W}'],
+      ['Espeon', 'Espeon'],
+      ['Espeon ☆ δ', 'Espeon ☆ δ'],
+    ] as const) {
+      const row = text({ name: 'Espeon ☆', text: { name: source, evolvesFrom: '【火】', effect: ['[prismstar]'] } });
+      const computed = compute({ cards: [card({ name: 'Espeon ☆' })], texts: [row] });
+      const expected = { name, evolvesFrom: '{R}', effect: ['◇'] };
+      expect(computed.localizations[0]).toMatchObject(expected);
+      expect(computed.prints[0]!.printedText).toMatchObject(expected);
+      expect(row.data.text.name).toBe(source);
+    }
   });
 
   test('merges finish-only variants and splits stamps into a dagger-numbered print', () => {

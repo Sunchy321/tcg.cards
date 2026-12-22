@@ -46,9 +46,42 @@ describe('Pokémon energy symbols', () => {
       { type: 'symbol', energy: 'Water', token: '{W}' },
       { type: 'symbol', energy: 'Water', token: '{W}' },
     ]);
-    expect(splitCardText('[W] energy')).toEqual([
-      { type: 'symbol', energy: 'Water', token: '{W}' },
-      { type: 'text', text: ' energy' },
+    expect(splitCardText('[W] energy')).toEqual([{ type: 'text', text: '[W] energy' }]);
+  });
+
+  test('distinguishes Unown letters from V marks inside the same text', () => {
+    expect(splitCardText('Unown [M] [Metal] Unown [V] [โปเกมอน[V]] [悪]', 'inline')).toEqual([
+      { type: 'text', text: 'Unown ' },
+      { type: 'unown', text: '[M]' },
+      { type: 'text', text: ' [Metal] Unown ' },
+      { type: 'unown', text: '[V]' },
+      { type: 'text', text: ' [โปเกมอน' },
+      { type: 'mark', mark: 'V' },
+      { type: 'text', text: '] ' },
+      { type: 'symbol', energy: 'Darkness', token: '{D}' },
+    ]);
+    expect(splitCardText('Unown V', 'name').at(-1)).toEqual({ type: 'mark', mark: 'V' });
+  });
+
+  test('keeps all 28 Unown ligatures selectable in names and references', () => {
+    for (const letter of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ!?') {
+      const token = `[${letter}]`;
+      for (const prefix of ['Unown ', 'アンノーン', `Unown ${letter} `]) {
+        for (const context of ['name', 'inline'] as const) {
+          expect(splitCardText(prefix + token, context)).toEqual([
+            { type: 'text', text: prefix },
+            { type: 'unown', text: token },
+          ]);
+        }
+      }
+    }
+    const plain = 'Unown [Metal] [Darkness] Unown M [G] [E] Unown [a]';
+    expect(splitCardText(plain, 'inline')).toEqual([{ type: 'text', text: plain }]);
+    expect(splitCardText('a {Metal} Pokémon and Unown [M]', 'inline')).toEqual([
+      { type: 'text', text: 'a ' },
+      { type: 'symbol', energy: 'Metal', token: '{M}' },
+      { type: 'text', text: ' Pokémon and Unown ' },
+      { type: 'unown', text: '[M]' },
     ]);
   });
 
@@ -83,6 +116,40 @@ describe('Pokémon energy symbols', () => {
 });
 
 describe('Sigilora card marks', () => {
+  test('renders name energy without losing suffixes or Unown letters', () => {
+    expect(splitCardText('[ไฟ]{Water}-GX', 'name')).toEqual([
+      { type: 'symbol', energy: 'Fire', token: '{R}' },
+      { type: 'symbol', energy: 'Water', token: '{W}' },
+      { type: 'separator' },
+      { type: 'mark', mark: 'GX' },
+    ]);
+    expect(splitCardText('Unown [V]', 'name')).toEqual([
+      { type: 'text', text: 'Unown ' },
+      { type: 'unown', text: '[V]' },
+    ]);
+  });
+
+  test('uses the original star characters in names and rule text', () => {
+    expect(splitCardText('ダークライ[prismstar]', 'name')).toEqual([
+      { type: 'text', text: 'ダークライ' },
+      { type: 'mark', mark: '◇' },
+    ]);
+    expect(splitCardText('Charizard ☆ δ', 'name')).toEqual([
+      { type: 'text', text: 'Charizard ' },
+      { type: 'mark', mark: '☆' },
+      { type: 'text', text: ' δ' },
+    ]);
+    expect(splitCardText('◇ (Prism Star) Rule', 'inline')[0]).toEqual({ type: 'mark', mark: '◇' });
+    expect(splitCardText('Pokémon ☆ rule', 'inline')[1]).toEqual({ type: 'mark', mark: '☆' });
+    expect(splitCardText('2 ◇ (Prism Star) cards', 'effect')[1]).toEqual({ type: 'mark', mark: '◇' });
+  });
+
+  test('keeps effect bullets and decorative flavor stars in the surrounding font', () => {
+    const line = '◇ Draw cards until you have 5 cards in your hand.';
+    expect(splitCardText(line, 'effect')).toEqual([{ type: 'text', text: line }]);
+    expect(splitCardText('キャンディテイスト☆', 'flavor')).toEqual([{ type: 'text', text: 'キャンディテイスト☆' }]);
+  });
+
   test('preserves name separators and distinguishes case and compound marks', () => {
     for (const [prefix, mark] of [
       ['烈空坐', 'EX'], ['皮卡丘', 'ex'], ['Pikachu ', 'V'],

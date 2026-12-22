@@ -1,6 +1,7 @@
 import {
   findEnergySymbol,
   inlineMarks,
+  normalizeCardName,
   normalizeCardWording,
   type EnergyName,
 } from '@tcg-cards/shared/pokemon/card-symbol';
@@ -12,6 +13,10 @@ export type CardTextSegment
   = | { type: 'separator' }
     | {
       type: 'text';
+      text: string;
+    }
+    | {
+      type: 'unown';
       text: string;
     }
     | {
@@ -60,49 +65,75 @@ export function resolveCostSymbol(value: string): CostSymbol | null {
 }
 
 /** Rendering contexts distinguish name suffixes from inline and standalone marks. */
-export type MarkContext = 'name' | 'inline' | 'badge';
+export type MarkContext = 'name' | 'inline' | 'badge' | 'effect' | 'flavor';
 
 /** Match localized suffixes without treating English words such as Calyrex as marked names. */
 const nameSuffix = /(?<![a-zA-Z])(V-UNION|VMAX|VSTAR|V|EX|ex|GX|BREAK|LEGEND|LV\.X)$/u;
 
 /** Split text for display without modifying stored names or printed wording. */
 export function splitCardText(text: string, context?: MarkContext): CardTextSegment[] {
-  const segments: CardTextSegment[] = [];
-  if (context === 'name' || context === 'badge') {
-    const match = context === 'name' ? nameSuffix.exec(text) : /^(ACE SPEC|TAG TEAM)$/.exec(text);
-    if (!match) {
-      return [{ type: 'text', text }];
-    }
-    const prefix = text.slice(0, match.index);
-    const hideHyphen = prefix.endsWith('-') && (match[0] === 'EX' || match[0] === 'GX');
-    const visible = hideHyphen ? prefix.slice(0, -1) : prefix;
-    if (visible) {
-      segments.push({ type: 'text', text: visible });
-    }
+  if (context === 'badge') {
+    return /^(ACE SPEC|TAG TEAM)$/.test(text) ? [{ type: 'mark', mark: text }] : [{ type: 'text', text }];
+  }
+  if (context === 'name') {
+    const name = normalizeCardName(text);
+    const match = nameSuffix.exec(name);
+    const prefix = name.slice(0, match?.index);
+    const hideHyphen = prefix.endsWith('-') && (match?.[0] === 'EX' || match?.[0] === 'GX');
+    const segments = splitSymbols(hideHyphen ? prefix.slice(0, -1) : prefix, context);
     if (hideHyphen) {
       segments.push({ type: 'separator' });
     }
-    segments.push({ type: 'mark', mark: match[0] });
+    if (match) {
+      segments.push({ type: 'mark', mark: match[0] });
+    }
     return segments;
   }
 
-  const source = context === 'inline' ? normalizeCardWording(text) : text;
+  return splitSymbols(context ? normalizeCardWording(text) : text, context);
+}
+
+/** Identify local references, including the repeated letter in names such as Unown P [P]. */
+function isUnownLetter(source: string, start: number, letter: string): boolean {
+  if (!/^[A-Z!?]$/u.test(letter)) {
+    return false;
+  }
+  // Neo Destiny's Unown [G] references Unown [V]. Match that name locally so Pokémon [V]
+  // stays a mechanism in the same sentence and Silver Tempest's bare Unown V stays a suffix.
+  const prefix = /(?:\bUnown|アンノーン)(?:\s+([A-Z!?]))?\s*$/u.exec(source.slice(0, start));
+  return prefix != null && (prefix[1] == null || prefix[1] === letter);
+}
+
+/** Split energy in both names and prose, interpreting bracketed mechanisms only in prose. */
+function splitSymbols(source: string, context?: MarkContext): CardTextSegment[] {
+  const segments: CardTextSegment[] = [];
+  const inline = context != null && context !== 'name';
   let cursor = 0;
-  const pattern = /\{([^{}]+)\}|\[([^[\]]+)\]/g;
+  const pattern = /\{([^{}]+)\}|\[([^{}[\]]+)\]|([☆◇])/gu;
   for (const match of source.matchAll(pattern)) {
     const start = match.index;
-    const content = match[1] ?? match[2] ?? '';
-    const info = findEnergySymbol(content);
-    const mark = context === 'inline' && match[1] != null && inlineMarks.has(content);
-    if (!info && !mark) {
+    const star = match[3];
+    const content = match[1] ?? match[2] ?? star ?? '';
+    const info = match[1] != null ? findEnergySymbol(content) : null;
+    const unown = context != null && match[2] != null && isUnownLetter(source, start, content);
+    // Giovanni's Scheme uses leading diamonds as bullets. Rule headings can start with a real ◇.
+    const bullet = context === 'effect' && star === '◇' && /^\s*$/u.test(source.slice(0, start)) && /\s/u.test(source[start + 1] ?? '');
+    const mark = star
+      ? context != null && context !== 'flavor' && !bullet
+      : inline && match[2] != null && inlineMarks.has(content);
+    if (!info && !mark && !unown) {
       continue;
     }
     if (start > cursor) {
       segments.push({ type: 'text', text: source.slice(cursor, start) });
     }
-    segments.push(info
-      ? { type: 'symbol', energy: info.name, token: info.token }
-      : { type: 'mark', mark: content });
+    if (unown) {
+      segments.push({ type: 'unown', text: match[0] });
+    } else if (info) {
+      segments.push({ type: 'symbol', energy: info.name, token: info.token });
+    } else {
+      segments.push({ type: 'mark', mark: content });
+    }
     cursor = start + match[0].length;
   }
   if (cursor < source.length) {
