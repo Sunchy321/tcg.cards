@@ -4,12 +4,82 @@ import type { createDb } from '@tcg-cards/db';
 import { SearchPublicationMetadata } from '@tcg-cards/db/schema/remote';
 import { SearchCard as MagicSearchCard, SearchCardPart as MagicSearchCardPart, SearchCardPartLocalization as MagicSearchCardPartLocalization, SearchCost as MagicSearchCost } from '@tcg-cards/db/schema/shared/magic/search';
 import { SearchCard as HearthstoneSearchCard, SearchCardLocalization as HearthstoneSearchCardLocalization } from '@tcg-cards/db/schema/shared/hearthstone/search';
+import {
+  SearchCard as PokemonSearchCard,
+  SearchCardAttack as PokemonSearchCardAttack,
+  SearchCardCandidatePrint as PokemonSearchCardCandidatePrint,
+  SearchCardLocalization as PokemonSearchCardLocalization,
+  SearchCardLocalizationMove as PokemonSearchCardLocalizationMove,
+  SearchCardLocalizationText as PokemonSearchCardLocalizationText,
+  SearchCardModifier as PokemonSearchCardModifier,
+  SearchCost as PokemonSearchCost,
+} from '@tcg-cards/db/schema/shared/pokemon/search';
 import { SearchCard as YugiohSearchCard, SearchCardLocalization as YugiohSearchCardLocalization } from '@tcg-cards/db/schema/shared/yugioh/search';
 import { fingerprintSearchProjection } from '@tcg-cards/db/search-fingerprint';
 import { LOCAL_SEARCH_SCHEMA_VERSIONS } from '@tcg-cards/model/search/publication';
 import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
 
 type SearchPublicationDb = Pick<ReturnType<typeof createDb>, 'select' | 'update' | 'insert'>;
+
+/** Active projection rows and child tables that form the Pokémon search fingerprint. */
+export type PokemonSearchProjectionRows = {
+  cards:         Array<typeof PokemonSearchCard.$inferSelect>;
+  attacks:       Array<typeof PokemonSearchCardAttack.$inferSelect>;
+  modifiers:     Array<typeof PokemonSearchCardModifier.$inferSelect>;
+  localizations: Array<typeof PokemonSearchCardLocalization.$inferSelect>;
+  moves:         Array<typeof PokemonSearchCardLocalizationMove.$inferSelect>;
+  texts:         Array<typeof PokemonSearchCardLocalizationText.$inferSelect>;
+  candidates:    Array<typeof PokemonSearchCardCandidatePrint.$inferSelect>;
+  costs:         Array<typeof PokemonSearchCost.$inferSelect>;
+};
+
+/** Loads every active Pokémon projection table in the exact order used for fingerprinting. */
+export async function loadPokemonSearchProjectionRows(database: SearchPublicationDb): Promise<PokemonSearchProjectionRows> {
+  const [cards, attacks, modifiers, localizations, moves, texts, candidates, costs] = await Promise.all([
+    database.select().from(PokemonSearchCard).where(isNull(PokemonSearchCard.deletedAt))
+      .orderBy(PokemonSearchCard.cardId),
+    database.select().from(PokemonSearchCardAttack)
+      .orderBy(PokemonSearchCardAttack.cardId, PokemonSearchCardAttack.position),
+    database.select().from(PokemonSearchCardModifier)
+      .orderBy(PokemonSearchCardModifier.cardId, PokemonSearchCardModifier.kind, PokemonSearchCardModifier.position),
+    database.select().from(PokemonSearchCardLocalization).where(isNull(PokemonSearchCardLocalization.deletedAt))
+      .orderBy(PokemonSearchCardLocalization.cardId, PokemonSearchCardLocalization.locale),
+    database.select().from(PokemonSearchCardLocalizationMove)
+      .orderBy(
+        PokemonSearchCardLocalizationMove.cardId,
+        PokemonSearchCardLocalizationMove.locale,
+        PokemonSearchCardLocalizationMove.kind,
+        PokemonSearchCardLocalizationMove.position,
+      ),
+    database.select().from(PokemonSearchCardLocalizationText)
+      .orderBy(
+        PokemonSearchCardLocalizationText.cardId,
+        PokemonSearchCardLocalizationText.locale,
+        PokemonSearchCardLocalizationText.kind,
+        PokemonSearchCardLocalizationText.position,
+      ),
+    database.select().from(PokemonSearchCardCandidatePrint)
+      .where(isNull(PokemonSearchCardCandidatePrint.deletedAt))
+      .orderBy(PokemonSearchCardCandidatePrint.cardId, PokemonSearchCardCandidatePrint.requestLocale),
+    database.select().from(PokemonSearchCost).where(isNull(PokemonSearchCost.deletedAt))
+      .orderBy(PokemonSearchCost.cost),
+  ]);
+  return { cards, attacks, modifiers, localizations, moves, texts, candidates, costs };
+}
+
+/** Computes the same projection fingerprint used by the local Pokémon rebuild and remote activation. */
+export function fingerprintPokemonSearchProjection(rows: PokemonSearchProjectionRows): string {
+  return fingerprintSearchProjection([
+    ['cards', rows.cards],
+    ['attacks', rows.attacks],
+    ['modifiers', rows.modifiers],
+    ['localizations', rows.localizations],
+    ['moves', rows.moves],
+    ['texts', rows.texts],
+    ['candidatePrints', rows.candidates],
+    ['costs', rows.costs],
+  ]);
+}
 
 /** Stops accelerated reads before a publisher starts applying projection chunks. */
 export async function markSearchPublicationUnavailable(database: SearchPublicationDb, game: SearchPublicationGame): Promise<void> {
@@ -78,6 +148,9 @@ async function fingerprintRemoteProjection(database: SearchPublicationDb, game: 
       .where(isNull(YugiohSearchCardLocalization.deletedAt))
       .orderBy(YugiohSearchCardLocalization.cardId, YugiohSearchCardLocalization.locale, YugiohSearchCardLocalization.source);
     return fingerprintSearchProjection([['cards', cards], ['localizations', localizations]]);
+  }
+  if (game === 'pokemon') {
+    return fingerprintPokemonSearchProjection(await loadPokemonSearchProjectionRows(database));
   }
   const cards = await database.select().from(HearthstoneSearchCard).where(isNull(HearthstoneSearchCard.deletedAt))
     .orderBy(HearthstoneSearchCard.cardId);

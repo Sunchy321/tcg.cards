@@ -30,10 +30,14 @@ const publicationInput = z.discriminatedUnion('game', [
     game:          z.literal('yugioh'),
     pgFingerprint: digest,
   }),
+  z.strictObject({
+    game:          z.literal('pokemon'),
+    pgFingerprint: digest,
+  }),
 ]);
 
 const taskInput = z.strictObject({
-  game:      z.enum(['magic', 'hearthstone', 'yugioh']),
+  game:      z.enum(['magic', 'hearthstone', 'yugioh', 'pokemon']),
   directory: z.string().trim().min(1),
   target:    z.string().trim().min(1),
 });
@@ -113,11 +117,17 @@ export function createSearchPublicationTask(game: SearchPublicationGame, account
               pgFingerprint: source.pgFingerprint,
               buildNumber:   source.buildNumber,
             })
-            : await prepareSearchPublication({
-              game:          'yugioh',
-              directory:     input.directory,
-              pgFingerprint: source.pgFingerprint,
-            });
+            : source.game === 'pokemon'
+              ? await prepareSearchPublication({
+                game:          'pokemon',
+                directory:     input.directory,
+                pgFingerprint: source.pgFingerprint,
+              })
+              : await prepareSearchPublication({
+                game:          'yugioh',
+                directory:     input.directory,
+                pgFingerprint: source.pgFingerprint,
+              });
       } catch (error) {
         console.error('[search-publication] The selected SQLite packages could not be verified.', error);
         throw new Error('搜索数据文件未通过检查，请确认已导出全部语言包后重试。', { cause: error });

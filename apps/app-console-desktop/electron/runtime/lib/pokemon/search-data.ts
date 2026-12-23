@@ -16,7 +16,6 @@ import {
   searchCostFixedSymbols,
 } from '@tcg-cards/db/schema/shared/pokemon/search';
 import { SearchPublicationMetadata } from '@tcg-cards/db/schema/remote';
-import { fingerprintSearchProjection } from '@tcg-cards/db/search-fingerprint';
 import { mainLocale, type Locale } from '@tcg-cards/model/pokemon/schema/basic';
 import {
   parsePokemonDamageExpression,
@@ -30,6 +29,7 @@ import {
 import { pokemonTypeLetters } from '@tcg-cards/model/pokemon/search/tokens';
 import { LOCAL_SEARCH_SCHEMA_VERSIONS } from '@tcg-cards/model/search/publication';
 import { selectDefaultPrint } from '@tcg-cards/shared/pokemon/print-selection';
+import { fingerprintPokemonSearchProjection } from '../search-publication';
 
 /** Accepts the existing desktop database without a remote build dependency. */
 type SearchDb = ReturnType<typeof createDb>;
@@ -689,16 +689,16 @@ export async function rebuildPokemonSearchData(database: SearchDb): Promise<{ da
       tx.select().from(SearchCost).where(isNull(SearchCost.deletedAt)).orderBy(SearchCost.cost),
     ]);
 
-    const pgFingerprint = fingerprintSearchProjection([
-      ['cards', activeCards],
-      ['attacks', attacks],
-      ['modifiers', modifiers],
-      ['localizations', localizations],
-      ['moves', moves],
-      ['texts', texts],
-      ['candidatePrints', candidates],
-      ['costs', costs],
-    ]);
+    const pgFingerprint = fingerprintPokemonSearchProjection({
+      cards: activeCards,
+      attacks,
+      modifiers,
+      localizations,
+      moves,
+      texts,
+      candidates,
+      costs,
+    });
     const dataVersion = pgFingerprint;
     const metadata = {
       game:            'pokemon',

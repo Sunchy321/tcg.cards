@@ -10,15 +10,19 @@ import {
   SpeciesForm,
   SpeciesLocalization,
 } from '@tcg-cards/db/schema/shared/pokemon/species';
+import { SearchCard as PokemonSearchCard } from '@tcg-cards/db/schema/shared/pokemon/search';
 import {
   PublishBaseline,
   PublishBatch,
   PublishBatchRow,
 } from '@tcg-cards/db/schema/local/pokemon';
 import { PublishLedger } from '@tcg-cards/db/schema/remote/publish';
+import { SearchPublicationMetadata } from '@tcg-cards/db/schema/remote';
+import { searchPublicationManifest } from '@tcg-cards/model/search/publication';
 
 import { resolvePokemonPublishTarget } from '../runtime/desktop-database';
 import { closeLocalDb } from '../local-db';
+import { activateSearchPublication, loadPokemonSearchProjectionRows } from '../search-publication';
 import {
   readLocalDatabaseUrl,
   readPublishTargets,
@@ -31,6 +35,9 @@ import {
   publishPokemonData,
 } from './publish';
 import type { PokemonPublishProgress } from './publish-progress';
+import { persistPreparedReleaseHash } from '../search-publication/release-hash';
+import { rebuildPokemonSearchData } from './search-data';
+import { publishPokemonSearchProjection } from './search-publish';
 
 // Disposable databases only: PTCG_PUBLISH_TEST_ORIGIN points at a server whose
 // pokemon_publish_local_test (local migrations) and pokemon_publish_remote_test
@@ -54,6 +61,15 @@ const localClean = `TRUNCATE
   pokemon.species_forms,
   pokemon.species_localizations,
   pokemon.species,
+  pokemon.search_costs,
+  pokemon.search_card_candidate_prints,
+  pokemon.search_card_localization_texts,
+  pokemon.search_card_localization_moves,
+  pokemon.search_card_localizations,
+  pokemon.search_card_modifiers,
+  pokemon.search_card_attacks,
+  pokemon.search_cards,
+  public.search_publication_metadata,
   pokemon_data.publish_batch_rows,
   pokemon_data.publish_batches,
   pokemon_data.publish_baselines
@@ -68,6 +84,15 @@ const remoteClean = `TRUNCATE
   pokemon.species_forms,
   pokemon.species_localizations,
   pokemon.species,
+  pokemon.search_costs,
+  pokemon.search_card_candidate_prints,
+  pokemon.search_card_localization_texts,
+  pokemon.search_card_localization_moves,
+  pokemon.search_card_localizations,
+  pokemon.search_card_modifiers,
+  pokemon.search_card_attacks,
+  pokemon.search_cards,
+  public.search_publication_metadata,
   public.publish_ledgers,
   public.publish_stream_registrations
 CASCADE`;
@@ -513,5 +538,156 @@ describePostgres('Pokémon domain publication', () => {
       .from(PublishBatch)
       .where(and(eq(PublishBatch.game, 'pokemon'), eq(PublishBatch.target, 'dev'), eq(PublishBatch.status, 'failed')));
     expect(failedBatches).toHaveLength(2);
+  });
+
+  test('publishes the search projection with an unavailable window and matching metadata', async () => {
+    await remoteDb!.insert(SearchPublicationMetadata).values({
+      game:            'pokemon',
+      dataVersion:     'stale-version',
+      pgFingerprint:   '0'.repeat(64),
+      releaseHash:     null,
+      schemaVersion:   1,
+      ready:           true,
+      plannerMetadata: {},
+    });
+    const rebuilt = await rebuildPokemonSearchData(localDb!);
+    let sawUnavailable = false;
+    const result = await publishPokemonSearchProjection({
+      local:  localDb!,
+      remote: remoteDb!,
+      async onProgress({ done, total }) {
+        if (!sawUnavailable && done > 0) {
+          expect(done).toBeLessThanOrEqual(total);
+          const [duringWrite] = await remoteDb!.select().from(SearchPublicationMetadata)
+            .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+          expect(duringWrite?.ready).toBe(false);
+          expect(duringWrite?.dataVersion).toBe('stale-version');
+          sawUnavailable = true;
+        }
+      },
+    });
+
+    expect(sawUnavailable).toBe(true);
+    expect(result).toMatchObject({
+      dataVersion:   rebuilt.dataVersion,
+      pgFingerprint: rebuilt.dataVersion,
+      releaseHash:   null,
+      schemaVersion: 1,
+    });
+    expect(result.rowCounts.cards).toBe(2);
+    expect(result.rowCounts.localizations).toBe(3);
+
+    const [localMeta] = await localDb!.select().from(SearchPublicationMetadata)
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+    const [remoteMeta] = await remoteDb!.select().from(SearchPublicationMetadata)
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+    expect(remoteMeta).toMatchObject({
+      game:            'pokemon',
+      dataVersion:     localMeta!.dataVersion,
+      pgFingerprint:   localMeta!.pgFingerprint,
+      releaseHash:     localMeta!.releaseHash,
+      schemaVersion:   localMeta!.schemaVersion,
+      ready:           true,
+      plannerMetadata: {},
+    });
+    expect(await loadPokemonSearchProjectionRows(remoteDb!)).toEqual(
+      await loadPokemonSearchProjectionRows(localDb!),
+    );
+  });
+
+  test('keeps the remote projection unavailable after an interrupted write and activates on retry', async () => {
+    await rebuildPokemonSearchData(localDb!);
+    await publishPokemonSearchProjection({ local: localDb!, remote: remoteDb! });
+
+    const controller = new AbortController();
+    await expect(publishPokemonSearchProjection({
+      local:     localDb!,
+      remote:    remoteDb!,
+      chunkSize: 1,
+      signal:    controller.signal,
+      onProgress({ done }) {
+        if (done >= 1) {
+          controller.abort();
+        }
+      },
+    })).rejects.toThrow('已停止');
+
+    const [interrupted] = await remoteDb!.select().from(SearchPublicationMetadata)
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+    expect(interrupted?.ready).toBe(false);
+
+    const retried = await publishPokemonSearchProjection({ local: localDb!, remote: remoteDb! });
+    const [reactivated] = await remoteDb!.select().from(SearchPublicationMetadata)
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+    expect(reactivated).toMatchObject({
+      dataVersion:   retried.dataVersion,
+      pgFingerprint: retried.pgFingerprint,
+      ready:         true,
+    });
+    expect(await loadPokemonSearchProjectionRows(remoteDb!)).toEqual(
+      await loadPokemonSearchProjectionRows(localDb!),
+    );
+  });
+
+  test('rejects a mismatched local projection before touching remote metadata', async () => {
+    await rebuildPokemonSearchData(localDb!);
+    await publishPokemonSearchProjection({ local: localDb!, remote: remoteDb! });
+    await localDb!.update(SearchPublicationMetadata)
+      .set({ pgFingerprint: 'f'.repeat(64) })
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+
+    await expect(publishPokemonSearchProjection({ local: localDb!, remote: remoteDb! }))
+      .rejects.toThrow('本地宝可梦搜索投影与发布记录不一致');
+    const [remoteMeta] = await remoteDb!.select().from(SearchPublicationMetadata)
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+    expect(remoteMeta?.ready).toBe(true);
+  });
+
+  test('disables remote activation when the copied projection fingerprint does not match', async () => {
+    await rebuildPokemonSearchData(localDb!);
+    await publishPokemonSearchProjection({ local: localDb!, remote: remoteDb! });
+
+    await remoteDb!.update(PokemonSearchCard)
+      .set({ subtype: 'Tampered' })
+      .where(eq(PokemonSearchCard.cardId, 'card-a'));
+    await expect(activateSearchPublication(localDb!, remoteDb!, 'pokemon')).resolves.toBe(false);
+
+    const [remoteMeta] = await remoteDb!.select().from(SearchPublicationMetadata)
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+    expect(remoteMeta?.ready).toBe(false);
+  });
+
+  test('binds the release hash only to the matching prepared publication profile', async () => {
+    const rebuilt = await rebuildPokemonSearchData(localDb!);
+    const digest = 'a'.repeat(64);
+    const releaseHash = 'd'.repeat(64);
+    const manifest = searchPublicationManifest.parse({
+      manifestVersion: 1,
+      game:            'pokemon',
+      dataVersion:     rebuilt.dataVersion,
+      schemaVersion:   1,
+      releaseHash,
+      pgFingerprint:   rebuilt.dataVersion,
+      generatedAt:     '2026-12-23T00:00:00.000Z',
+      packages:        [{
+        role:   'base',
+        key:    `/search/pokemon/objects/${digest}.sqlite`,
+        sha256: digest,
+        bytes:  1,
+      }],
+    });
+    await persistPreparedReleaseHash(manifest);
+
+    const [updated] = await localDb!.select().from(SearchPublicationMetadata)
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+    expect(updated?.releaseHash).toBe(releaseHash);
+
+    await expect(persistPreparedReleaseHash({
+      ...manifest,
+      dataVersion: 'another-version',
+    })).rejects.toThrow('本地搜索投影已变化');
+    const [unchanged] = await localDb!.select().from(SearchPublicationMetadata)
+      .where(eq(SearchPublicationMetadata.game, 'pokemon'));
+    expect(unchanged?.releaseHash).toBe(releaseHash);
   });
 });

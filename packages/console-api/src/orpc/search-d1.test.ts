@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { SearchD1PublicationAudit } from './search-d1';
-import { searchD1Router } from './search-d1';
+import type { SearchD1Env, SearchD1PublicationAudit } from './search-d1';
+import { pickSearchD1Bindings, searchD1BindingName, searchD1Router } from './search-d1';
 
 /** Minimal D1 binding fake that records prepared statements and batch calls. */
 function binding(results: Array<{ success: boolean, results?: Array<Record<string, unknown>>, meta?: Record<string, number> }>) {
@@ -87,6 +87,46 @@ describe('search D1 procedures', () => {
 
     expect(seen).toEqual(['SELECT key, value FROM hearthstone_search_meta']);
     expect(output.values).toEqual({ ready: '1', release_hash: 'abc' });
+  });
+
+  test('routes Pokémon statements and metadata to POKEMON_SEARCH_DB and pokemon_search_meta', async () => {
+    expect(searchD1BindingName('pokemon')).toBe('POKEMON_SEARCH_DB');
+    const pokemon = binding([{ success: true, results: [{ ok: 1 }] }]);
+    const magic = binding([]);
+    const picked = pickSearchD1Bindings({
+      MAGIC_SEARCH_DB:       magic,
+      HEARTHSTONE_SEARCH_DB: magic,
+      YUGIOH_SEARCH_DB:      magic,
+      POKEMON_SEARCH_DB:     pokemon,
+    } as unknown as SearchD1Env);
+    expect(Object.keys(picked)).toContain('POKEMON_SEARCH_DB');
+    expect(picked.POKEMON_SEARCH_DB as unknown).toBe(pokemon);
+
+    const execute = handlerOf(searchD1Router, 'execute');
+    await execute({
+      context: { account: { id: 'publisher', role: 'owner' }, env: picked },
+      input:   { game: 'pokemon', statements: ['DELETE FROM pokemon_search_cards;'] },
+    });
+    expect(pokemon.prepared).toEqual(['DELETE FROM pokemon_search_cards;']);
+    expect(magic.batchCalls).toBe(0);
+
+    const seen: string[] = [];
+    const fake = {
+      prepare(query: string) {
+        seen.push(query);
+        return {
+          async all() {
+            return { results: [{ key: 'ready', value: '1' }] };
+          },
+        };
+      },
+    };
+    const meta = handlerOf(searchD1Router, 'meta');
+    await meta({
+      context: { account: { id: 'publisher', role: 'owner' }, env: { ...picked, POKEMON_SEARCH_DB: fake } },
+      input:   { game: 'pokemon' },
+    });
+    expect(seen).toEqual(['SELECT key, value FROM pokemon_search_meta']);
   });
 });
 
