@@ -81,6 +81,33 @@ test('builds and parses attack cost, attack damage, and retreat cost filters', (
   expect(buildAdvancedSearchDSL(parsed)).toBe(dsl);
 });
 
+test('builds and parses weakness and resistance filters', () => {
+  const state = createAdvancedSearchState();
+  state.weakness = { operator: '>', value: 'Rx2', negative: true };
+  state.resistance = { operator: ':', value: 'F-30', negative: false };
+
+  const dsl = buildAdvancedSearchDSL(state);
+  expect(dsl).toBe('!weakness>Rx2 resistance:F-30');
+
+  const parsed = createAdvancedSearchState();
+  const result = parseAdvancedSearchDSL(dsl, parsed);
+  expect(result).toEqual({ preserved: [], complete: true });
+  expect(parsed).toEqual(state);
+  expect(buildAdvancedSearchDSL(parsed)).toBe(dsl);
+
+  state.weakness = { operator: '=', value: 'R|L', negative: false };
+  state.resistance = { operator: '<=', value: 'W-20', negative: true };
+
+  const listDsl = buildAdvancedSearchDSL(state);
+  expect(listDsl).toBe('weakness=R|L !resistance<=W-20');
+
+  const listParsed = createAdvancedSearchState();
+  const listResult = parseAdvancedSearchDSL(listDsl, listParsed);
+  expect(listResult).toEqual({ preserved: [], complete: true });
+  expect(listParsed).toEqual(state);
+  expect(buildAdvancedSearchDSL(listParsed)).toBe(listDsl);
+});
+
 test('parses cost and damage aliases and preserves regex damage queries', () => {
   const state = createAdvancedSearchState();
   const result = parseAdvancedSearchDSL(

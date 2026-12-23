@@ -20,6 +20,11 @@ import {
 } from '@tcg-cards/model/pokemon/search/cost';
 import { parsePokemonOrderValue } from '@tcg-cards/model/pokemon/search/order';
 import {
+  parsePokemonModifierQuery,
+  type PokemonModifierKind,
+  type PokemonModifierTerm,
+} from '@tcg-cards/model/pokemon/search/modifier';
+import {
   isPokemonKindValue,
   normalizePokemonIdentifier,
   normalizePokemonTypeToken,
@@ -34,6 +39,7 @@ import {
   pokemonCostDimensions,
   retreatCostTokensSql,
 } from './cost';
+import { modifierCountSql, modifierEntryExistsSql } from './modifier';
 import { CardSearchView } from './schema';
 
 const cs = create
@@ -673,6 +679,96 @@ export const retreat = cs
     const combined = matchValueGroups(groups, matchTerm);
     return args.qualifier.includes('!') ? not(combined) : combined;
   });
+
+/** Builds one card-level predicate for a weakness or resistance modifier term. */
+function modifierTermPredicate(
+  table: typeof CardSearchView,
+  kind: PokemonModifierKind,
+  term: PokemonModifierTerm,
+  operator: string,
+): SQL {
+  const conditions: SQL[] = [];
+
+  if (term.type != null) {
+    conditions.push(sql`entry_value.type_name = ${term.type}`);
+  }
+
+  if (term.value != null) {
+    conditions.push(sql`normalized.value_kind = ${term.value.dimension}`);
+    conditions.push(sql`normalized.value_amount IS NOT NULL`);
+    if (operator === ':' || operator === '=') {
+      conditions.push(sql`normalized.value_amount = ${term.value.amount}`);
+    } else {
+      conditions.push(sql`normalized.value_amount ${sql.raw(operator)} ${term.value.amount}`);
+    }
+  }
+
+  return modifierEntryExistsSql(
+    kind === 'weakness' ? table.weakness : table.resistance,
+    kind,
+    and(...conditions)!,
+  );
+}
+
+/** Matches a card weakness or resistance list by type, value, count, and negation. */
+function modifierMatch(
+  table: typeof CardSearchView,
+  kind: PokemonModifierKind,
+  args: {
+    value:     string | RegExp;
+    operator:  string;
+    qualifier: string[];
+  },
+): SQL {
+  if (typeof args.value !== 'string') {
+    throw new QueryError({ type: 'invalid-operator', payload: { operator: args.operator } });
+  }
+
+  if (![':', '=', '>', '>=', '<', '<='].includes(args.operator)) {
+    throw new QueryError({ type: 'invalid-operator', payload: { operator: args.operator } });
+  }
+
+  const parsed = parsePokemonModifierQuery(args.value, kind);
+  if (!parsed.ok) {
+    throw new QueryError({ type: parsed.error, payload: { value: args.value } });
+  }
+
+  const raw = kind === 'weakness' ? table.weakness : table.resistance;
+  const query = parsed.query;
+  let positive: SQL;
+
+  if (query.kind === 'count') {
+    const comparison = args.operator === ':' ? '=' : args.operator;
+    positive = sql`${modifierCountSql(raw)} ${sql.raw(comparison)} ${query.count}`;
+  } else {
+    const isEquality = args.operator === ':' || args.operator === '=';
+    if (!isEquality && (query.terms.length > 1 || query.terms[0]?.value == null)) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const predicates = query.terms.map(term => (
+      modifierTermPredicate(table, kind, term, args.operator)
+    ));
+
+    positive = predicates.length === 1
+      ? predicates[0]!
+      : query.union
+        ? or(...predicates)!
+        : and(...predicates)!;
+  }
+
+  return args.qualifier.includes('!') ? not(positive) : positive;
+}
+
+/** Matches card weaknesses by type, multiplier, count, or list. */
+export const weakness = cs
+  .commands.weakness
+  .handler((args, { table }) => modifierMatch(table, 'weakness', args as any));
+
+/** Matches card resistances by type, reduction, count, or list. */
+export const resistance = cs
+  .commands.resistance
+  .handler((args, { table }) => modifierMatch(table, 'resistance', args as any));
 
 /** Builds the normalized type-token membership predicate against one card. */
 function typeHasToken(types: SQLWrapper, token: string): SQL {

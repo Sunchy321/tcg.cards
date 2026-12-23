@@ -163,6 +163,30 @@ export const retreat = c
   })
   .done();
 
+export const weakness = c
+  .all
+  .id('weakness')
+  .logical({
+    valueClass:          'custom',
+    nullSemantics:       'handler-defined',
+    textSemantics:       'not-applicable',
+    collectionSemantics: 'handler-defined',
+    expansion:           ['card.weakness'],
+  })
+  .done();
+
+export const resistance = c
+  .all
+  .id('resistance')
+  .logical({
+    valueClass:          'custom',
+    nullSemantics:       'handler-defined',
+    textSemantics:       'not-applicable',
+    collectionSemantics: 'handler-defined',
+    expansion:           ['card.resistance'],
+  })
+  .done();
+
 export const lang = c
   .simple
   .alt('l')

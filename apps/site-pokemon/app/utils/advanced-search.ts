@@ -40,6 +40,8 @@ export type PokemonAdvancedSearchState = {
   level:        PokemonNumericFieldState;
   hp:           PokemonNumericFieldState;
   retreat:      PokemonNumericFieldState;
+  weakness:     PokemonNumericFieldState;
+  resistance:   PokemonNumericFieldState;
   scope:        PokemonSearchScope;
   lang:         string;
 };
@@ -80,6 +82,8 @@ export function createAdvancedSearchState(): PokemonAdvancedSearchState {
     level:        createNumericFieldState(),
     hp:           createNumericFieldState(),
     retreat:      createNumericFieldState(),
+    weakness:     createNumericFieldState(),
+    resistance:   createNumericFieldState(),
     scope:        '',
     lang:         '',
   };
@@ -94,8 +98,8 @@ export function quoteSearchValue(value: string): string {
   return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
-/** Quotes one type value only when whitespace or quoting characters require it. */
-function quoteTypeSearchValue(value: string): string {
+/** Quotes one bare filter value only when whitespace or quoting characters require it. */
+function quoteBareSearchValue(value: string): string {
   const trimmed = value.trim();
   if (!/[\s"()\\]/.test(trimmed)) {
     return trimmed;
@@ -138,6 +142,20 @@ function buildComparisonField(
 
   const prefix = field.negative ? '!' : '';
   return `${prefix}${command}${field.operator}${quoteSearchValue(value)}`;
+}
+
+/** Builds one weakness or resistance comparison command without quoting list separators. */
+function buildModifierField(
+  field: PokemonNumericFieldState,
+  command: string,
+): string | null {
+  const value = field.value.trim();
+  if (value === '') {
+    return null;
+  }
+
+  const prefix = field.negative ? '!' : '';
+  return `${prefix}${command}${field.operator}${quoteBareSearchValue(value)}`;
 }
 
 /** Builds the retreat command from either numeric or energy-cost form. */
@@ -199,7 +217,7 @@ export function buildAdvancedSearchDSL(
 
   const type = state.type.trim();
   if (type !== '') {
-    parts.push(`type:${quoteTypeSearchValue(type)}`);
+    parts.push(`type:${quoteBareSearchValue(type)}`);
   }
   addText('subtype', state.subtype);
   addText('marker', state.marker);
@@ -218,6 +236,16 @@ export function buildAdvancedSearchDSL(
   const retreat = buildRetreatField(state.retreat);
   if (retreat != null) {
     parts.push(retreat);
+  }
+
+  for (const [command, field] of [
+    ['weakness', state.weakness],
+    ['resistance', state.resistance],
+  ] as const) {
+    const built = buildModifierField(field, command);
+    if (built != null) {
+      parts.push(built);
+    }
   }
 
   if (state.scope !== '') {
@@ -271,7 +299,7 @@ type CommandTarget
     | { kind: 'identifier', field: 'subtype' | 'marker' | 'stage' }
     | { kind: 'numeric', field: 'level' | 'hp' }
     | { kind: 'retreat' }
-    | { kind: 'comparison', field: 'attackCost' | 'attackDamage' }
+    | { kind: 'comparison', field: 'attackCost' | 'attackDamage' | 'weakness' | 'resistance' }
     | { kind: 'lang' }
     | { kind: 'scope' };
 
@@ -322,6 +350,10 @@ function resolveCommandTarget(command: string): CommandTarget | null {
     return { kind: 'numeric', field: 'hp' };
   case 'retreat':
     return { kind: 'retreat' };
+  case 'weakness':
+    return { kind: 'comparison', field: 'weakness' };
+  case 'resistance':
+    return { kind: 'comparison', field: 'resistance' };
   case 'lang':
   case 'l':
     return { kind: 'lang' };

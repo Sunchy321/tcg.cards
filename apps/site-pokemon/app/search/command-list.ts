@@ -10,6 +10,10 @@ import { AMBITS } from '#search/ambit';
 import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import { model } from '@tcg-cards/model/pokemon/search';
 import {
+  parsePokemonModifierQuery,
+  type PokemonModifierKind,
+} from '@tcg-cards/model/pokemon/search/modifier';
+import {
   parsePokemonOrderValue,
   pokemonOrderFields,
 } from '@tcg-cards/model/pokemon/search/order';
@@ -63,6 +67,55 @@ const damageOperatorMap: Record<string, string> = {
   '~:':  'match',
   '!~:': 'not-match',
 };
+
+const countOperatorMap: Record<string, string> = {
+  ':':   'count-is',
+  '=':   'count-is',
+  '!:':  'count-is-not',
+  '!=':  'count-is-not',
+  '>':   'count-greater-than',
+  '!>':  'count-less-or-equal',
+  '>=':  'count-greater-or-equal',
+  '!>=': 'count-less-than',
+  '<':   'count-less-than',
+  '!<':  'count-greater-or-equal',
+  '<=':  'count-less-or-equal',
+  '!<=': 'count-greater-than',
+};
+
+/** Explains one weakness or resistance command value with localized type names. */
+function explainModifier(
+  kind: PokemonModifierKind,
+  value: string,
+  args: CommonCommandInput,
+  i18n: I18N,
+): string {
+  const parsed = parsePokemonModifierQuery(value, kind);
+  if (!parsed.ok) {
+    throw new QueryError({ type: parsed.error, payload: { value } });
+  }
+
+  const query = parsed.query;
+  if (query.kind === 'count') {
+    return defaultTranslate({ ...args, value: String(query.count) }, i18n, kind, countOperatorMap);
+  }
+
+  const separator = query.union ? i18n('separator.|') : i18n('separator.&');
+  const text = query.terms
+    .map(term => {
+      const type = term.type == null ? '' : i18n(`#.energy.${term.type}`);
+      const valueText = term.value?.text ?? '';
+
+      if (type !== '' && valueText !== '') {
+        return `${type} ${valueText}`;
+      }
+
+      return type !== '' ? type : valueText;
+    })
+    .join(` ${separator} `);
+
+  return defaultTranslate({ ...args, value: text }, i18n, kind, numericOperatorMap);
+}
 
 function localeName(value: string, i18n: I18N): string {
   const parts = value.split(',');
@@ -230,6 +283,14 @@ export const retreat = cc
 
     return defaultTranslate(args, i18n, 'retreat', costOperatorMap);
   });
+
+export const weakness = cc
+  .commands.weakness
+  .explain((args, i18n) => explainModifier('weakness', String(args.value), args, i18n));
+
+export const resistance = cc
+  .commands.resistance
+  .explain((args, i18n) => explainModifier('resistance', String(args.value), args, i18n));
 
 export const lang = cc
   .commands.lang

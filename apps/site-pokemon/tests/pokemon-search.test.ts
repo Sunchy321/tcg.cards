@@ -192,6 +192,67 @@ async function seedSearchSample() {
       ],
       retreat: 1,
     },
+    {
+      cardId:   'modifier-dual',
+      ambit:    'primary',
+      kind:     'pokemon',
+      hp:       100,
+      types:    ['Fire'],
+      weakness: [
+        { type: 'Fire', value: '×2' },
+        { type: 'Water', value: '×2' },
+      ],
+      resistance: [
+        { type: 'Fighting', value: '-30' },
+        { type: 'Psychic', value: '-30' },
+      ],
+      retreat: 2,
+    },
+    {
+      cardId:   'modifier-old',
+      ambit:    'primary',
+      kind:     'pokemon',
+      hp:       90,
+      types:    ['Lightning'],
+      weakness: [
+        { type: 'Lightning', value: '+20' },
+        { type: 'Grass', value: '＋30' },
+      ],
+      resistance: [{ type: 'Fire', value: '－30' }],
+      retreat:    1,
+    },
+    {
+      cardId:     'modifier-variants',
+      ambit:      'primary',
+      kind:       'pokemon',
+      hp:         80,
+      types:      ['Fighting'],
+      weakness:   [{ type: 'Fighting', value: 'x2\n×2' }],
+      resistance: [
+        { type: 'Water', value: '-20.0' },
+        { type: 'Dragon', value: '' },
+      ],
+      retreat: 1,
+    },
+    {
+      cardId:     'modifier-bare',
+      ambit:      'primary',
+      kind:       'pokemon',
+      hp:         70,
+      types:      ['Metal'],
+      weakness:   [{ type: 'Metal', value: '20' }],
+      resistance: [{ type: 'Grass', value: '20' }],
+      retreat:    1,
+    },
+    {
+      cardId:   'modifier-high',
+      ambit:    'primary',
+      kind:     'pokemon',
+      hp:       110,
+      types:    ['Darkness'],
+      weakness: [{ type: 'Darkness', value: '×3' }],
+      retreat:  2,
+    },
   ]);
 
   await db.insert(CardLocalization).values([
@@ -308,6 +369,31 @@ async function seedSearchSample() {
         { name: 'Empty Cost Hit', text: 'empty cost hit body' },
         { name: 'Zero Cost Hit', text: 'zero cost hit body' },
       ],
+    },
+    {
+      cardId: 'modifier-dual',
+      locale: 'en',
+      name:   'Modifier Dual',
+    },
+    {
+      cardId: 'modifier-old',
+      locale: 'en',
+      name:   'Modifier Old',
+    },
+    {
+      cardId: 'modifier-variants',
+      locale: 'en',
+      name:   'Modifier Variants',
+    },
+    {
+      cardId: 'modifier-bare',
+      locale: 'en',
+      name:   'Modifier Bare',
+    },
+    {
+      cardId: 'modifier-high',
+      locale: 'en',
+      name:   'Modifier High',
     },
   ]);
 
@@ -462,6 +548,51 @@ async function seedSearchSample() {
       lang:           'en',
       releaseDate:    '2024-01-01',
       rarity:         'Common',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'modifier-dual',
+      set:            'english/test-set',
+      number:         '017/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Rare',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'modifier-old',
+      set:            'english/test-set',
+      number:         '018/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Common',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'modifier-variants',
+      set:            'english/test-set',
+      number:         '019/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Common',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'modifier-bare',
+      set:            'english/test-set',
+      number:         '020/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Common',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'modifier-high',
+      set:            'english/test-set',
+      number:         '021/020',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Rare',
       imageResources: emptyImage,
     },
   ]);
@@ -951,5 +1082,175 @@ describeSearch('Pokémon search behavior', () => {
       .toContain('attack-combo');
     expect((await find('!attack:"Flame Rush"')).result.map(item => item.cardId))
       .not.toContain('attack-combo');
+  });
+
+  test('matches weakness and resistance types, values, and normalized spellings', async () => {
+    for (const query of [
+      'weakness:R',
+      'weakness:r',
+      'weakness:Fire',
+      'weakness:Rx2',
+      'weakness:R×2',
+      'weakness:{R}x2',
+      'weakness:fire×2',
+      'weakness:firex2',
+      'weakness=Rx2',
+    ]) {
+      expect((await find(query)).result.map(item => item.cardId), query).toContain('modifier-dual');
+    }
+
+    expect((await find('weakness:F')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['alpha-card', 'modifier-variants']),
+    );
+    expect((await find('weakness:L+20')).result.map(item => item.cardId)).toContain('modifier-old');
+    expect((await find('weakness:G＋30')).result.map(item => item.cardId)).toContain('modifier-old');
+    expect((await find('weakness:G+30')).result.map(item => item.cardId)).toContain('modifier-old');
+    expect((await find('weakness:M+20')).result.map(item => item.cardId)).toContain('modifier-bare');
+
+    for (const query of [
+      'resistance:F-30',
+      'resistance:f-30',
+      'resistance:Fighting-30',
+      'resistance:F－30',
+      'resistance:F−30',
+      'resistance:F-30.0',
+      'resistance=F-30',
+    ]) {
+      expect((await find(query)).result.map(item => item.cardId), query).toContain('modifier-dual');
+    }
+
+    expect((await find('resistance:R-30')).result.map(item => item.cardId)).toContain('modifier-old');
+    expect((await find('resistance:W-20')).result.map(item => item.cardId)).toContain('modifier-variants');
+    expect((await find('resistance:G-20')).result.map(item => item.cardId)).toContain('modifier-bare');
+    expect((await find('resistance:N')).result.map(item => item.cardId)).toContain('modifier-variants');
+    expect((await find('resistance:N-30')).result.map(item => item.cardId)).not.toContain('modifier-variants');
+  });
+
+  test('matches modifier wildcards and same-dimension comparisons', async () => {
+    for (const query of ['weakness:?x2', 'weakness:?×2', 'weakness:x2', 'weakness:×2']) {
+      const ids = (await find(query)).result.map(item => item.cardId);
+      expect(ids, query).toEqual(expect.arrayContaining(['alpha-card', 'modifier-dual', 'modifier-variants']));
+      expect(ids, query).not.toContain('modifier-old');
+      expect(ids, query).not.toContain('modifier-high');
+    }
+
+    expect((await find('weakness>x2')).result.map(item => item.cardId)).toContain('modifier-high');
+    expect((await find('weakness>x2')).result.map(item => item.cardId)).not.toContain('modifier-old');
+    expect((await find('weakness>Dx2')).result.map(item => item.cardId)).toContain('modifier-high');
+    expect((await find('weakness>D×2')).result.map(item => item.cardId)).toContain('modifier-high');
+    expect((await find('weakness>Rx2')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('weakness>=Rx2')).result.map(item => item.cardId)).toContain('modifier-dual');
+    expect((await find('weakness<=Rx2')).result.map(item => item.cardId)).toContain('modifier-dual');
+    expect((await find('weakness<Rx3')).result.map(item => item.cardId)).toContain('modifier-dual');
+    expect((await find('weakness>+20')).result.map(item => item.cardId)).toContain('modifier-old');
+    expect((await find('weakness>+20')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('weakness>+2')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+
+    expect((await find('resistance>F-20')).result.map(item => item.cardId)).toContain('modifier-dual');
+    expect((await find('resistance>F-30')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('resistance>=F-30')).result.map(item => item.cardId)).toContain('modifier-dual');
+    expect((await find('resistance<=F-30')).result.map(item => item.cardId)).toContain('modifier-dual');
+    expect((await find('resistance<F-30')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('resistance<W-30')).result.map(item => item.cardId)).toContain('modifier-variants');
+    expect((await find('resistance>W-10')).result.map(item => item.cardId)).toContain('modifier-variants');
+  });
+
+  test('matches modifier counts, lists, and negation across dual and single entries', async () => {
+    expect((await find('weakness>=2')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['modifier-dual', 'modifier-old']),
+    );
+    expect((await find('weakness>=2')).result.map(item => item.cardId)).not.toContain('alpha-card');
+    expect((await find('weakness=2')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['modifier-dual', 'modifier-old']),
+    );
+    expect((await find('weakness:2')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['modifier-dual', 'modifier-old']),
+    );
+    expect((await find('weakness=0')).result.map(item => item.cardId)).toContain('beta-card');
+    expect((await find('weakness=0')).result.map(item => item.cardId)).not.toContain('alpha-card');
+    expect((await find('!weakness=0')).result.map(item => item.cardId)).toContain('alpha-card');
+    expect((await find('!weakness=0')).result.map(item => item.cardId)).not.toContain('beta-card');
+    expect((await find('!weakness=2')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('!weakness>=2')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('!weakness>=2')).result.map(item => item.cardId)).toContain('alpha-card');
+
+    expect((await find('resistance>=2')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['modifier-dual', 'modifier-variants']),
+    );
+    expect((await find('resistance=2')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['modifier-dual', 'modifier-variants']),
+    );
+    expect((await find('resistance:2')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['modifier-dual', 'modifier-variants']),
+    );
+    expect((await find('resistance=0')).result.map(item => item.cardId)).toContain('alpha-card');
+    expect((await find('resistance=0')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+
+    for (const query of ['weakness=R,W', 'weakness=Rx2,W×2', 'weakness=Rx2,W', 'weakness=R&W']) {
+      expect((await find(query)).result.map(item => item.cardId), query).toContain('modifier-dual');
+    }
+    expect((await find('weakness=R,L')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('weakness=R|L')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['modifier-dual', 'modifier-old']),
+    );
+    expect((await find('weakness=F,G')).result.map(item => item.cardId)).not.toContain('alpha-card');
+    expect((await find('weakness=F|G')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['alpha-card', 'modifier-old']),
+    );
+    expect((await find('!weakness=R')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('!weakness=R')).result.map(item => item.cardId)).toContain('alpha-card');
+    expect((await find('!weakness=F|G')).result.map(item => item.cardId)).not.toContain('alpha-card');
+    expect((await find('!weakness=F|G')).result.map(item => item.cardId)).not.toContain('modifier-old');
+    expect((await find('!weakness=F|G')).result.map(item => item.cardId)).toContain('modifier-dual');
+
+    expect((await find('resistance=F-30,P-30')).result.map(item => item.cardId)).toContain('modifier-dual');
+    expect((await find('resistance=F-30,P')).result.map(item => item.cardId)).toContain('modifier-dual');
+    expect((await find('resistance=F-30|W-20')).result.map(item => item.cardId)).toEqual(
+      expect.arrayContaining(['modifier-dual', 'modifier-variants']),
+    );
+    expect((await find('resistance=F-30,W-20')).result.map(item => item.cardId)).not.toContain('modifier-dual');
+    expect((await find('!resistance=F-30,P-30')).result.map(item => item.cardId))
+      .not.toContain('modifier-dual');
+    expect((await find('!resistance=F-30|W-20')).result.map(item => item.cardId))
+      .not.toContain('modifier-variants');
+  });
+
+  test('rejects malformed weakness and resistance conditions', async () => {
+    for (const query of [
+      'weakness:foo',
+      'weakness:R2',
+      'weakness>R',
+      'weakness>R,L',
+      'resistance>F20',
+      'resistance:F30',
+      'resistance:F+20',
+    ]) {
+      const response = await search.search('essential', query, {
+        page:     1,
+        pageSize: 100,
+        lang:     'en',
+        dsl:      query,
+        database: database!,
+      });
+      expect(response.errors?.[0], query).toMatchObject({ type: 'invalid-query' });
+    }
+
+    const mixed = await search.search('essential', 'weakness=R,L|G', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'weakness=R,L|G',
+      database: database!,
+    });
+    expect(mixed.errors?.[0]).toMatchObject({ type: 'mixed-separator' });
+
+    const empty = await search.search('essential', 'weakness:R,', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'weakness:R,',
+      database: database!,
+    });
+    expect(empty.errors?.[0]).toMatchObject({ type: 'empty-term' });
   });
 });

@@ -4,6 +4,10 @@ import {
   cardLocalization,
   card,
 } from '../src/pokemon/schema/card';
+import {
+  normalizePokemonModifierValue,
+  parsePokemonModifierQuery,
+} from '../src/pokemon/search/modifier';
 import { print } from '../src/pokemon/schema/print';
 import {
   essentialCardSearchItem,
@@ -146,6 +150,81 @@ describe('Pokémon search model', () => {
     expect(parsed.lang).toBe('en');
     expect(parsed.orderBy).toBe('name+');
     expect(parsed.page).toBe(1);
+  });
+
+  test('normalizes stored and queried weakness and resistance forms', () => {
+    expect(normalizePokemonModifierValue('x2', 'weakness')).toEqual({
+      dimension: '×',
+      amount:    2,
+      text:      '×2',
+    });
+    expect(normalizePokemonModifierValue('×2\n×2', 'weakness')).toEqual({
+      dimension: '×',
+      amount:    2,
+      text:      '×2',
+    });
+    expect(normalizePokemonModifierValue('＋10', 'weakness')).toEqual({
+      dimension: '+',
+      amount:    10,
+      text:      '+10',
+    });
+    expect(normalizePokemonModifierValue('20.0', 'weakness')).toEqual({
+      dimension: '+',
+      amount:    20,
+      text:      '+20',
+    });
+    expect(normalizePokemonModifierValue('20.0', 'resistance')).toEqual({
+      dimension: '-',
+      amount:    20,
+      text:      '-20',
+    });
+    expect(normalizePokemonModifierValue('－30', 'resistance')).toEqual({
+      dimension: '-',
+      amount:    30,
+      text:      '-30',
+    });
+    expect(normalizePokemonModifierValue('', 'weakness')).toEqual({
+      dimension: '×',
+      amount:    2,
+      text:      '×2',
+    });
+    expect(normalizePokemonModifierValue('', 'resistance')).toBeNull();
+
+    expect(parsePokemonModifierQuery('Rx2', 'weakness')).toEqual({
+      ok:    true,
+      query: {
+        kind:  'terms',
+        terms: [{ type: 'fire', value: { dimension: '×', amount: 2, text: '×2' } }],
+        union: false,
+      },
+    });
+    expect(parsePokemonModifierQuery('?×2', 'weakness')).toEqual({
+      ok:    true,
+      query: {
+        kind:  'terms',
+        terms: [{ type: null, value: { dimension: '×', amount: 2, text: '×2' } }],
+        union: false,
+      },
+    });
+    expect(parsePokemonModifierQuery('F-30,P', 'resistance')).toEqual({
+      ok:    true,
+      query: {
+        kind:  'terms',
+        terms: [
+          { type: 'fighting', value: { dimension: '-', amount: 30, text: '-30' } },
+          { type: 'psychic', value: null },
+        ],
+        union: false,
+      },
+    });
+    expect(parsePokemonModifierQuery('2', 'resistance')).toEqual({
+      ok:    true,
+      query: { kind: 'count', count: 2 },
+    });
+    expect(parsePokemonModifierQuery('F30', 'resistance')).toEqual({
+      ok:    false,
+      error: 'invalid-query',
+    });
   });
 
   test('print summary requires compact display image shape', () => {

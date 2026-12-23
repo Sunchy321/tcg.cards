@@ -520,6 +520,8 @@ const numericFields = computed(() => [
   { key: 'level' as const, label: t('pokemon.search.advanced.level'), icon: 'lucide:trending-up', inputmode: 'numeric' as const },
   { key: 'hp' as const, label: t('pokemon.search.advanced.hp'), icon: 'lucide:heart-pulse', inputmode: 'numeric' as const },
   { key: 'retreat' as const, label: t('pokemon.search.advanced.retreat'), icon: 'lucide:footprints', inputmode: undefined },
+  { key: 'weakness' as const, label: t('pokemon.search.advanced.weakness'), icon: 'lucide:shield-alert', inputmode: undefined },
+  { key: 'resistance' as const, label: t('pokemon.search.advanced.resistance'), icon: 'lucide:shield', inputmode: undefined },
 ]);
 
 const advancedSectionClass = 'mb-4 break-inside-avoid overflow-hidden rounded-2xl border border-pokemon-200/25 bg-[rgba(17,36,74,0.82)] shadow-[0_4px_16px_rgba(0,0,0,0.3)] backdrop-blur-sm';
