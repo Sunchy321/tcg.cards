@@ -8,6 +8,11 @@ import {
   normalizePokemonModifierValue,
   parsePokemonModifierQuery,
 } from '../src/pokemon/search/modifier';
+import {
+  normalizePokemonPieceFormat,
+  parsePokemonReleaseDate,
+  parsePokemonSpeciesDex,
+} from '../src/pokemon/search/printing';
 import { print } from '../src/pokemon/schema/print';
 import {
   essentialCardSearchItem,
@@ -225,6 +230,47 @@ describe('Pokémon search model', () => {
       ok:    false,
       error: 'invalid-query',
     });
+  });
+
+  test('parses partial and complete release dates into range bounds', () => {
+    expect(parsePokemonReleaseDate('2024')).toEqual({
+      start:        '2024-01-01',
+      endExclusive: '2025-01-01',
+      precision:    'year',
+    });
+    expect(parsePokemonReleaseDate('2024-12')).toEqual({
+      start:        '2024-12-01',
+      endExclusive: '2025-01-01',
+      precision:    'month',
+    });
+    expect(parsePokemonReleaseDate('2024-02-29')).toEqual({
+      start:        '2024-02-29',
+      endExclusive: '2024-03-01',
+      precision:    'day',
+    });
+    expect(parsePokemonReleaseDate('2023-12-31')).toEqual({
+      start:        '2023-12-31',
+      endExclusive: '2024-01-01',
+      precision:    'day',
+    });
+
+    for (const invalid of ['', '202', '2024-13', '2024-02-30', '2023-02-29', '2024-1-01', '2024-01-01x']) {
+      expect(parsePokemonReleaseDate(invalid), invalid).toBeNull();
+    }
+  });
+
+  test('normalizes piece formats and species dex values', () => {
+    expect(normalizePokemonPieceFormat('legend')).toBe('legend');
+    expect(normalizePokemonPieceFormat('V-UNION')).toBe('v_union');
+    expect(normalizePokemonPieceFormat('v_union')).toBe('v_union');
+    expect(normalizePokemonPieceFormat('v union')).toBe('v_union');
+    expect(normalizePokemonPieceFormat('unknown')).toBeNull();
+
+    expect(parsePokemonSpeciesDex('25')).toBe(25);
+    expect(parsePokemonSpeciesDex('025')).toBe(25);
+    expect(parsePokemonSpeciesDex('0')).toBeNull();
+    expect(parsePokemonSpeciesDex('pikachu')).toBeNull();
+    expect(parsePokemonSpeciesDex('25a')).toBeNull();
   });
 
   test('print summary requires compact display image shape', () => {

@@ -187,6 +187,105 @@ export const resistance = c
   })
   .done();
 
+export const set = c
+  .simple
+  .alt('s')
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.set'],
+  })
+  .done();
+
+export const number = c
+  .simple
+  .alt('num')
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.number'],
+  })
+  .done();
+
+export const rarity = c
+  .simple
+  .alt('r')
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.rarity'],
+  })
+  .done();
+
+export const regulationMark = c
+  .simple
+  .id('regulation-mark')
+  .alt('reg')
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.regulationMark'],
+  })
+  .done();
+
+export const stamp = c
+  .simple
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.stamp'],
+  })
+  .done();
+
+export const edition = c
+  .simple
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.edition'],
+  })
+  .done();
+
+export const artist = c
+  .simple
+  .alt('a')
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.artists'],
+  })
+  .done();
+
+export const releaseDate = c
+  .all
+  .id('release-date')
+  .alt('date')
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.releaseDate'],
+  })
+  .done();
+
+export const pieceFormat = c
+  .simple
+  .id('piece-format')
+  .alt('pieces')
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.pieceFormat'],
+  })
+  .done();
+
+export const species = c
+  .text
+  .regex(true)
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.species'],
+  })
+  .done();
+
+export const form = c
+  .simple
+  .logical({
+    witness:   ['same-print'],
+    expansion: ['print.species.forms'],
+  })
+  .done();
+
 export const lang = c
   .simple
   .alt('l')

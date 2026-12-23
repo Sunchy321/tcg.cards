@@ -7,6 +7,9 @@ import {
   Print,
   Set as PokemonSet,
   SetLocalization,
+  Species,
+  SpeciesForm,
+  SpeciesLocalization,
 } from '@tcg-cards/db/schema/remote/pokemon';
 import type { CardSearchItem } from '@tcg-cards/model/pokemon/schema/search';
 import { SearchTimingRecorder } from '#search/server/timing';
@@ -21,8 +24,13 @@ const describeSearch = database == null ? describe.skip : describe;
 
 const keyA = `aa/${'a'.repeat(64)}.avif`;
 const keyB = `bb/${'b'.repeat(64)}.avif`;
+const keyC = `cc/${'c'.repeat(64)}.avif`;
+const keyD = `dd/${'d'.repeat(64)}.avif`;
 
 const cleanTables = `TRUNCATE
+  pokemon.species_localizations,
+  pokemon.species_forms,
+  pokemon.species,
   pokemon.set_localizations,
   pokemon.sets,
   pokemon.prints,
@@ -64,6 +72,45 @@ async function seedSearchSample() {
     { setId: 'english/test-set', lang: 'en', name: 'Test Set' },
     { setId: 'english/alt-set', lang: 'en', name: 'Alternate Set' },
     { setId: 'japanese/test-set', lang: 'ja', name: 'Japanese Test Set' },
+  ]);
+  await db.insert(Species).values([
+    {
+      dex:        25,
+      name:       'Pikachu',
+      generation: 1,
+      category:   'Mouse Pokémon',
+      family:     'pikachu',
+      types:      ['Electric'],
+    },
+    {
+      dex:        37,
+      name:       'Vulpix',
+      generation: 1,
+      category:   'Fox Pokémon',
+      family:     'vulpix',
+      types:      ['Fire'],
+    },
+    {
+      dex:        133,
+      name:       'Eevee',
+      generation: 1,
+      category:   'Evolution Pokémon',
+      family:     'eevee',
+      types:      ['Normal'],
+    },
+  ]);
+  await db.insert(SpeciesForm).values([
+    { dex: 25, id: 'pikachu', name: 'Pikachu', category: null, generation: 1 },
+    { dex: 37, id: 'alolan-vulpix', name: 'Alolan Vulpix', category: null, generation: 1 },
+    { dex: 133, id: 'eevee', name: 'Eevee', category: null, generation: 1 },
+  ]);
+  await db.insert(SpeciesLocalization).values([
+    { dex: 25, locale: 'en', name: 'Pikachu' },
+    { dex: 25, locale: 'ja', name: 'ピカチュウ' },
+    { dex: 37, locale: 'en', name: 'Vulpix' },
+    { dex: 37, locale: 'ja', name: 'ロコン' },
+    { dex: 133, locale: 'en', name: 'Eevee' },
+    { dex: 133, locale: 'ja', name: 'イーブイ' },
   ]);
 
   await db.insert(Card).values([
@@ -253,6 +300,22 @@ async function seedSearchSample() {
       weakness: [{ type: 'Darkness', value: '×3' }],
       retreat:  2,
     },
+    {
+      cardId:  'print-multi',
+      ambit:   'primary',
+      kind:    'pokemon',
+      hp:      60,
+      types:   ['Lightning'],
+      retreat: 1,
+    },
+    {
+      cardId:  'print-number',
+      ambit:   'primary',
+      kind:    'pokemon',
+      hp:      40,
+      types:   ['Colorless'],
+      retreat: 1,
+    },
   ]);
 
   await db.insert(CardLocalization).values([
@@ -394,6 +457,24 @@ async function seedSearchSample() {
       cardId: 'modifier-high',
       locale: 'en',
       name:   'Modifier High',
+    },
+    {
+      cardId: 'print-multi',
+      locale: 'en',
+      name:   'Print Sample',
+      effect: ['english print sample'],
+    },
+    {
+      cardId: 'print-multi',
+      locale: 'ja',
+      name:   '印刷見本',
+      effect: ['japaneseprintmarker'],
+    },
+    {
+      cardId: 'print-number',
+      locale: 'en',
+      name:   'Number Suffix',
+      effect: ['suffix marker'],
     },
   ]);
 
@@ -593,6 +674,75 @@ async function seedSearchSample() {
       lang:           'en',
       releaseDate:    '2024-01-01',
       rarity:         'Rare',
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'print-multi',
+      set:            'english/test-set',
+      number:         '002/010',
+      lang:           'en',
+      releaseDate:    '2024-06-01',
+      rarity:         'Common',
+      regulationMark: 'G',
+      artists:        ['Test Artist', 'Guest Artist'],
+      species:        [{ id: 25, forms: ['pikachu'] }],
+      imageResources: {
+        ...emptyImage,
+        defaultKey:        keyC,
+        defaultDimensions: { width: 600, height: 800 },
+      },
+    },
+    {
+      cardId:         'print-multi',
+      set:            'english/alt-set',
+      number:         '001/010',
+      lang:           'en',
+      releaseDate:    '2024-01-01',
+      rarity:         'Ultra Rare',
+      regulationMark: 'F',
+      stamp:          'prerelease',
+      edition:        'first_edition',
+      artists:        ['Guest Artist'],
+      species:        [
+        { id: 25, forms: ['pikachu'] },
+        { id: 37, forms: ['alolan-vulpix'] },
+      ],
+      pieceGroupId:   'legend-group',
+      pieceFormat:    'legend',
+      piecePosition:  1,
+      imageResources: {
+        ...emptyImage,
+        defaultKey:        keyD,
+        defaultDimensions: { width: 610, height: 810 },
+      },
+    },
+    {
+      cardId:         'print-multi',
+      set:            'japanese/test-set',
+      number:         '001/010',
+      lang:           'ja',
+      releaseDate:    '2023-06-01',
+      rarity:         'Illustration Rare',
+      regulationMark: 'G',
+      stamp:          'play_pokemon_stamp',
+      edition:        'unlimited',
+      artists:        ['田中'],
+      species:        [{ id: 133, forms: ['eevee'] }],
+      pieceGroupId:   'vunion-group',
+      pieceFormat:    'v_union',
+      piecePosition:  1,
+      imageResources: emptyImage,
+    },
+    {
+      cardId:         'print-number',
+      set:            'english/test-set',
+      number:         '007a/020',
+      lang:           'en',
+      releaseDate:    '2025-02-03',
+      rarity:         'Rare',
+      regulationMark: 'H',
+      artists:        [],
+      species:        [],
       imageResources: emptyImage,
     },
   ]);
@@ -1252,5 +1402,237 @@ describeSearch('Pokémon search behavior', () => {
       database: database!,
     });
     expect(empty.errors?.[0]).toMatchObject({ type: 'empty-term' });
+  });
+
+  test('filters prints by set, number, rarity, regulation mark, stamp, edition, and artist', async () => {
+    const ids = async (query: string) => (await find(query)).result.map(item => item.cardId);
+
+    for (const query of [
+      'set:TST',
+      's:tst',
+      'set:english/test-set',
+      'set:test-set',
+      'set:English/Test-Set',
+    ]) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    for (const query of ['set:ALT', 's:alt-set', 'set:english/alt-set']) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('set:japanese/test-set')).toContain('print-multi');
+    expect(await ids('set:missing')).not.toContain('print-multi');
+
+    expect(await ids('number:001/010')).toContain('print-multi');
+    expect(await ids('num:001/010')).toContain('print-multi');
+    expect(await ids('number:001/010')).not.toContain('print-number');
+    expect(await ids('number:007a/020')).toContain('print-number');
+    expect(await ids('number:007/020')).not.toContain('print-number');
+    expect(await ids('number:7a/020')).not.toContain('print-number');
+
+    for (const query of ['rarity:ultra-rare', 'r:"Ultra Rare"', 'r:ULTRA_RARE', 'rarity=ultra-rare']) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('rarity:illustration-rare')).toContain('print-multi');
+    expect(await ids('rarity:common')).toContain('print-multi');
+    expect(await ids('rarity:mythic')).not.toContain('print-multi');
+
+    expect(await ids('regulation-mark:G')).toContain('print-multi');
+    expect(await ids('reg:f')).toContain('print-multi');
+    expect(await ids('reg:H')).toContain('print-number');
+
+    for (const query of ['stamp:prerelease', 'stamp:"Play Pokemon Stamp"', 'stamp:play_pokemon_stamp']) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('stamp:play_pokemon_stamp')).not.toContain('print-number');
+
+    for (const query of ['edition:first_edition', 'edition:"FIRST EDITION"', 'edition=first-edition']) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('edition:unlimited')).toContain('print-multi');
+
+    for (const query of ['artist:"Test Artist"', 'a:test_artist', 'a:"guest artist"', 'artist:田中']) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('artist:"Test Artist"')).not.toContain('print-number');
+  });
+
+  test('requires all print conditions in one branch to match the same print', async () => {
+    const ids = async (query: string) => (await find(query)).result.map(item => item.cardId);
+
+    expect(await ids('set:ALT rarity:common')).not.toContain('print-multi');
+    expect(await ids('set:ALT rarity:ultra-rare')).toContain('print-multi');
+    expect(await ids('set:TST rarity:ultra-rare')).not.toContain('print-multi');
+    expect(await ids('set:TST number:001/010')).not.toContain('print-multi');
+    expect(await ids('set:ALT number:001/010')).toContain('print-multi');
+    expect(await ids('set:TST form:alolan-vulpix')).not.toContain('print-multi');
+    expect(await ids('set:ALT form:alolan-vulpix')).toContain('print-multi');
+    expect(await ids('set:TST species:37')).not.toContain('print-multi');
+    expect(await ids('set:ALT species:37')).toContain('print-multi');
+    expect(await ids('set:TST !rarity:common')).not.toContain('print-multi');
+    expect(await ids('set:ALT !rarity:common')).toContain('print-multi');
+    expect((await find('set:ALT !set:ALT')).result).toHaveLength(0);
+  });
+
+  test('displays the matching print with language preference and default print rules', async () => {
+    const defaultCard = (await find('name:"Print Sample"')).result.find(item => item.cardId === 'print-multi');
+    expect(defaultCard?.print.set).toBe('english/test-set');
+    expect(defaultCard?.print.number).toBe('002/010');
+    expect(defaultCard?.print.stamp).toBeNull();
+    expect(defaultCard?.print.image).toEqual({
+      key:    keyC,
+      width:  600,
+      height: 800,
+    });
+
+    const textCard = (await find('text:japaneseprintmarker')).result.find(item => item.cardId === 'print-multi');
+    expect(textCard?.locale).toBe('en');
+    expect(textCard?.name).toBe('Print Sample');
+    expect(textCard?.print.set).toBe('english/test-set');
+
+    const hit = (await find('set:ALT name:"Print Sample"')).result.find(item => item.cardId === 'print-multi');
+    expect(hit?.print).toMatchObject({
+      set:            'english/alt-set',
+      number:         '001/010',
+      lang:           'en',
+      rarity:         'Ultra Rare',
+      regulationMark: 'F',
+      stamp:          'prerelease',
+      edition:        'first_edition',
+      pieceFormat:    'legend',
+    });
+    expect(hit?.print.image).toEqual({
+      key:    keyD,
+      width:  610,
+      height: 810,
+    });
+    expect(hit?.locale).toBe('en');
+
+    const jaHit = (await find('set:japanese/test-set name:"Print Sample"')).result
+      .find(item => item.cardId === 'print-multi');
+    expect(jaHit?.print).toMatchObject({
+      set:    'japanese/test-set',
+      number: '001/010',
+      lang:   'ja',
+      stamp:  'play_pokemon_stamp',
+    });
+    expect(jaHit?.locale).toBe('en');
+
+    const enReg = (await find('reg:G name:"Print Sample"', { lang: 'en' })).result
+      .find(item => item.cardId === 'print-multi');
+    expect(enReg?.print).toMatchObject({
+      set:    'english/test-set',
+      number: '002/010',
+      lang:   'en',
+    });
+
+    const jaReg = (await find('reg:G name:"Print Sample"', { lang: 'ja' })).result
+      .find(item => item.cardId === 'print-multi');
+    expect(jaReg?.print).toMatchObject({
+      set:    'japanese/test-set',
+      number: '001/010',
+      lang:   'ja',
+    });
+    expect(jaReg?.locale).toBe('ja');
+    expect(jaReg?.name).toBe('印刷見本');
+
+    const zhsReg = (await find('reg:G name:"Print Sample"', { lang: 'zhs' })).result
+      .find(item => item.cardId === 'print-multi');
+    expect(zhsReg?.print).toMatchObject({
+      set:    'japanese/test-set',
+      number: '001/010',
+      lang:   'ja',
+    });
+    expect(zhsReg?.locale).toBe('ja');
+  });
+
+  test('matches species by dex, localized names, and print-linked forms', async () => {
+    const ids = async (query: string) => (await find(query)).result.map(item => item.cardId);
+
+    for (const query of [
+      'species:25',
+      'species:025',
+      'species=25',
+      'species:Pikachu',
+      'species:pika',
+      'species:"ピカチュウ"',
+      'species:/^pika/',
+    ]) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('species=pika')).not.toContain('print-multi');
+    expect(await ids('species:Eevee')).toContain('print-multi');
+    expect(await ids('species:999')).not.toContain('print-multi');
+
+    for (const query of [
+      'form:alolan-vulpix',
+      'form:ALOLAN_VULPIX',
+      'form:"Alolan Vulpix"',
+      'form=alolan-vulpix',
+    ]) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('form:eevee')).toContain('print-multi');
+    expect(await ids('form:alolan-vulpix')).not.toContain('print-number');
+  });
+
+  test('compares release dates with year, month, and day precision', async () => {
+    const ids = async (query: string) => (await find(query)).result.map(item => item.cardId);
+
+    for (const query of [
+      'release-date:2024',
+      'date:2024-06',
+      'date:2024-06-01',
+      'date=2024',
+      'date>=2024',
+      'date<=2024-06-01',
+    ]) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('date:2025')).toContain('print-number');
+    expect(await ids('date:2025')).not.toContain('print-multi');
+    expect(await ids('date>2024')).toContain('print-number');
+    expect(await ids('date>2024')).not.toContain('print-multi');
+    expect(await ids('date<2024')).toContain('print-multi');
+    expect(await ids('date<2024')).not.toContain('print-number');
+    expect(await ids('!date:2025')).toContain('print-multi');
+    expect(await ids('!date:2025')).not.toContain('print-number');
+
+    const dateHit = (await find('date:2024-06 name:"Print Sample"')).result
+      .find(item => item.cardId === 'print-multi');
+    expect(dateHit?.print.set).toBe('english/test-set');
+
+    for (const query of ['date:2024-13', 'date:2024-02-30', 'date:2024-1-1']) {
+      const response = await search.search('essential', query, {
+        page:     1,
+        pageSize: 100,
+        lang:     'en',
+        dsl:      query,
+        database: database!,
+      });
+      expect(response.errors?.[0], query).toMatchObject({ type: 'invalid-query' });
+    }
+  });
+
+  test('filters piece formats and rejects invalid values', async () => {
+    const ids = async (query: string) => (await find(query)).result.map(item => item.cardId);
+
+    for (const query of ['piece-format:legend', 'pieces:LEGEND', 'pieces=legend']) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    for (const query of ['piece-format:v-union', 'pieces:v_union', 'pieces:"V UNION"']) {
+      expect(await ids(query), query).toContain('print-multi');
+    }
+    expect(await ids('pieces:legend')).not.toContain('print-number');
+    expect(await ids('set:TST pieces:legend')).not.toContain('print-multi');
+    expect(await ids('set:ALT pieces:legend')).toContain('print-multi');
+
+    const invalid = await search.search('essential', 'pieces:foo', {
+      page:     1,
+      pageSize: 100,
+      lang:     'en',
+      dsl:      'pieces:foo',
+      database: database!,
+    });
+    expect(invalid.errors?.[0]).toMatchObject({ type: 'invalid-query' });
   });
 });

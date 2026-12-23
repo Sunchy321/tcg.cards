@@ -22,28 +22,39 @@ export type PokemonNumericFieldState = {
 
 /** Form state mirrored from and into the search DSL. */
 export type PokemonAdvancedSearchState = {
-  keyword:      string;
-  name:         string;
-  text:         string;
-  ruby:         string;
-  attack:       string;
-  attackCost:   PokemonNumericFieldState;
-  attackDamage: PokemonNumericFieldState;
-  ability:      string;
-  rule:         string;
-  evolvesFrom:  string;
-  kind:         '' | PokemonKindValue;
-  type:         string;
-  subtype:      string;
-  marker:       string;
-  stage:        string;
-  level:        PokemonNumericFieldState;
-  hp:           PokemonNumericFieldState;
-  retreat:      PokemonNumericFieldState;
-  weakness:     PokemonNumericFieldState;
-  resistance:   PokemonNumericFieldState;
-  scope:        PokemonSearchScope;
-  lang:         string;
+  keyword:        string;
+  name:           string;
+  text:           string;
+  ruby:           string;
+  attack:         string;
+  attackCost:     PokemonNumericFieldState;
+  attackDamage:   PokemonNumericFieldState;
+  ability:        string;
+  rule:           string;
+  evolvesFrom:    string;
+  kind:           '' | PokemonKindValue;
+  type:           string;
+  subtype:        string;
+  marker:         string;
+  stage:          string;
+  level:          PokemonNumericFieldState;
+  hp:             PokemonNumericFieldState;
+  retreat:        PokemonNumericFieldState;
+  weakness:       PokemonNumericFieldState;
+  resistance:     PokemonNumericFieldState;
+  set:            string;
+  number:         string;
+  rarity:         string;
+  regulationMark: string;
+  stamp:          string;
+  edition:        string;
+  artist:         string;
+  releaseDate:    PokemonNumericFieldState;
+  pieceFormat:    string;
+  species:        string;
+  form:           string;
+  scope:          PokemonSearchScope;
+  lang:           string;
 };
 
 /** Result of reverse-parsing a DSL query into the advanced form state. */
@@ -64,28 +75,39 @@ function createNumericFieldState(): PokemonNumericFieldState {
 /** Creates a blank advanced search state. */
 export function createAdvancedSearchState(): PokemonAdvancedSearchState {
   return {
-    keyword:      '',
-    name:         '',
-    text:         '',
-    ruby:         '',
-    attack:       '',
-    attackCost:   createNumericFieldState(),
-    attackDamage: createNumericFieldState(),
-    ability:      '',
-    rule:         '',
-    evolvesFrom:  '',
-    kind:         '',
-    type:         '',
-    subtype:      '',
-    marker:       '',
-    stage:        '',
-    level:        createNumericFieldState(),
-    hp:           createNumericFieldState(),
-    retreat:      createNumericFieldState(),
-    weakness:     createNumericFieldState(),
-    resistance:   createNumericFieldState(),
-    scope:        '',
-    lang:         '',
+    keyword:        '',
+    name:           '',
+    text:           '',
+    ruby:           '',
+    attack:         '',
+    attackCost:     createNumericFieldState(),
+    attackDamage:   createNumericFieldState(),
+    ability:        '',
+    rule:           '',
+    evolvesFrom:    '',
+    kind:           '',
+    type:           '',
+    subtype:        '',
+    marker:         '',
+    stage:          '',
+    level:          createNumericFieldState(),
+    hp:             createNumericFieldState(),
+    retreat:        createNumericFieldState(),
+    weakness:       createNumericFieldState(),
+    resistance:     createNumericFieldState(),
+    set:            '',
+    number:         '',
+    rarity:         '',
+    regulationMark: '',
+    stamp:          '',
+    edition:        '',
+    artist:         '',
+    releaseDate:    createNumericFieldState(),
+    pieceFormat:    '',
+    species:        '',
+    form:           '',
+    scope:          '',
+    lang:           '',
   };
 }
 
@@ -248,6 +270,23 @@ export function buildAdvancedSearchDSL(
     }
   }
 
+  addText('set', state.set);
+  addText('number', state.number);
+  addText('rarity', state.rarity);
+  addText('regulation-mark', state.regulationMark);
+  addText('stamp', state.stamp);
+  addText('edition', state.edition);
+  addText('artist', state.artist);
+
+  const releaseDate = buildComparisonField(state.releaseDate, 'release-date');
+  if (releaseDate != null) {
+    parts.push(releaseDate);
+  }
+
+  addText('piece-format', state.pieceFormat);
+  addText('species', state.species);
+  addText('form', state.form);
+
   if (state.scope !== '') {
     parts.push(`ambit:${state.scope}`);
   }
@@ -291,7 +330,24 @@ function plainArgument(expr: Extract<Expression, { type: 'simple' }>): string | 
   return null;
 }
 
-type TextCommandTarget = 'name' | 'text' | 'ruby' | 'attack' | 'ability' | 'rule' | 'evolvesFrom';
+type TextCommandTarget
+  = | 'name'
+    | 'text'
+    | 'ruby'
+    | 'attack'
+    | 'ability'
+    | 'rule'
+    | 'evolvesFrom'
+    | 'set'
+    | 'number'
+    | 'rarity'
+    | 'regulationMark'
+    | 'stamp'
+    | 'edition'
+    | 'artist'
+    | 'pieceFormat'
+    | 'species'
+    | 'form';
 type CommandTarget
   = | { kind: 'text', field: TextCommandTarget }
     | { kind: 'kind' }
@@ -299,7 +355,7 @@ type CommandTarget
     | { kind: 'identifier', field: 'subtype' | 'marker' | 'stage' }
     | { kind: 'numeric', field: 'level' | 'hp' }
     | { kind: 'retreat' }
-    | { kind: 'comparison', field: 'attackCost' | 'attackDamage' | 'weakness' | 'resistance' }
+    | { kind: 'comparison', field: 'attackCost' | 'attackDamage' | 'weakness' | 'resistance' | 'releaseDate' }
     | { kind: 'lang' }
     | { kind: 'scope' };
 
@@ -354,6 +410,35 @@ function resolveCommandTarget(command: string): CommandTarget | null {
     return { kind: 'comparison', field: 'weakness' };
   case 'resistance':
     return { kind: 'comparison', field: 'resistance' };
+  case 'set':
+  case 's':
+    return { kind: 'text', field: 'set' };
+  case 'number':
+  case 'num':
+    return { kind: 'text', field: 'number' };
+  case 'rarity':
+  case 'r':
+    return { kind: 'text', field: 'rarity' };
+  case 'regulation-mark':
+  case 'reg':
+    return { kind: 'text', field: 'regulationMark' };
+  case 'stamp':
+    return { kind: 'text', field: 'stamp' };
+  case 'edition':
+    return { kind: 'text', field: 'edition' };
+  case 'artist':
+  case 'a':
+    return { kind: 'text', field: 'artist' };
+  case 'release-date':
+  case 'date':
+    return { kind: 'comparison', field: 'releaseDate' };
+  case 'piece-format':
+  case 'pieces':
+    return { kind: 'text', field: 'pieceFormat' };
+  case 'species':
+    return { kind: 'text', field: 'species' };
+  case 'form':
+    return { kind: 'text', field: 'form' };
   case 'lang':
   case 'l':
     return { kind: 'lang' };

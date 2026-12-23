@@ -29,8 +29,19 @@ import {
   normalizePokemonIdentifier,
   normalizePokemonTypeToken,
 } from '@tcg-cards/model/pokemon/search/tokens';
+import {
+  normalizePokemonPieceFormat,
+  parsePokemonReleaseDate,
+  parsePokemonSpeciesDex,
+} from '@tcg-cards/model/pokemon/search/printing';
 import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
-import { CardLocalization, Print } from '#schema/remote/pokemon';
+import {
+  CardLocalization,
+  Print,
+  Set as PokemonSet,
+  Species,
+  SpeciesLocalization,
+} from '#schema/remote/pokemon';
 
 import {
   attackCostTokensSql,
@@ -769,6 +780,352 @@ export const weakness = cs
 export const resistance = cs
   .commands.resistance
   .handler((args, { table }) => modifierMatch(table, 'resistance', args as any));
+
+/** Reports whether one normalized token appears in a stored text array. */
+function normalizedArrayHasToken(values: SQLWrapper, token: string): SQL {
+  return sql`exists (
+    select 1
+    from unnest(${values}) as normalized_array_value(value)
+    where ${normalizedIdentifierSql(sql`normalized_array_value.value`)} = ${token}
+  )`;
+}
+
+/** Matches a stored text array after normalizing each element and the query token. */
+function normalizedIdentifierArrayMatch(
+  arrayColumn: SQLWrapper,
+  args: {
+    value:     string;
+    operator:  string;
+    qualifier: readonly string[];
+    argType?:  CommandArgType;
+  },
+): SQL {
+  const { value, operator, qualifier, argType } = args;
+  if (operator !== ':' && operator !== '=') {
+    throw new QueryError({ type: 'invalid-query' });
+  }
+
+  const matchTerm = (term: string) => {
+    const parts = operator === ':'
+      ? term.split(',').map(normalizePokemonIdentifier)
+      : [normalizePokemonIdentifier(term)];
+    if (parts.length === 0 || parts.some(part => part === '')) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const positive = operator === ':'
+      ? or(...parts.map(part => normalizedArrayHasToken(arrayColumn, part)))!
+      : normalizedArrayHasToken(arrayColumn, parts[0]!);
+
+    return qualifier.includes('!') ? not(positive) : positive;
+  };
+
+  return argType === 'id'
+    ? matchValueGroups(splitValueGroups(value), matchTerm)
+    : matchTerm(value);
+}
+
+/** Builds one row-level predicate matching a print's set by code, full ID, or slug. */
+function setTokenPredicate(table: typeof CardSearchView, token: string): SQL {
+  return sql`exists (
+    select 1
+    from ${PokemonSet}
+    where ${PokemonSet.setId} = ${table.printSet}
+      and ${PokemonSet.deletedAt} is null
+      and (
+        lower(btrim(coalesce(${PokemonSet.code}, ''))) = ${token}
+        or lower(${PokemonSet.setId}) = ${token}
+        or lower(regexp_replace(${PokemonSet.setId}, '^.*/', '')) = ${token}
+      )
+  )`;
+}
+
+/** Matches print sets by short code, full set ID, or final set ID slug. */
+export const set = cs
+  .commands.set
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const matchTerm = (term: string) => {
+      const parts = (operator === ':' ? term.split(',') : [term])
+        .map(part => part.trim().toLowerCase());
+      if (parts.length === 0 || parts.some(part => part === '')) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      const positive = operator === ':'
+        ? or(...parts.map(part => setTokenPredicate(table, part)))!
+        : setTokenPredicate(table, parts[0]!);
+
+      return qualifier.includes('!') ? not(positive) : positive;
+    };
+
+    return argType === 'id'
+      ? matchValueGroups(splitValueGroups(value), matchTerm)
+      : matchTerm(value);
+  });
+
+/** Matches exact print collector numbers, preserving leading zeroes and suffixes. */
+export const number = cs
+  .commands.number
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const matchTerm = (term: string) => {
+      const parts = (operator === ':' ? term.split(',') : [term]).map(part => part.trim());
+      if (parts.length === 0 || parts.some(part => part === '')) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      const positive = operator === ':'
+        ? or(...parts.map(part => sql`${table.printNumber} = ${part}`))!
+        : sql`${table.printNumber} = ${parts[0]}`;
+
+      return qualifier.includes('!') ? not(positive) : positive;
+    };
+
+    return argType === 'id'
+      ? matchValueGroups(splitValueGroups(value), matchTerm)
+      : matchTerm(value);
+  });
+
+/** Matches print rarity after normalizing case and separator spelling. */
+export const rarity = cs
+  .commands.rarity
+  .handler(({ value, operator, qualifier, argType }, { table }) =>
+    normalizedIdentifierMatch(table.printRarity, value, operator, qualifier, argType));
+
+/** Matches print regulation marks after normalizing case and separator spelling. */
+export const regulationMark = cs
+  .commands.regulationMark
+  .handler(({ value, operator, qualifier, argType }, { table }) =>
+    normalizedIdentifierMatch(table.printRegulationMark, value, operator, qualifier, argType));
+
+/** Matches print stamps after normalizing case and separator spelling. */
+export const stamp = cs
+  .commands.stamp
+  .handler(({ value, operator, qualifier, argType }, { table }) =>
+    normalizedIdentifierMatch(table.printStamp, value, operator, qualifier, argType));
+
+/** Matches print editions after normalizing case and separator spelling. */
+export const edition = cs
+  .commands.edition
+  .handler(({ value, operator, qualifier, argType }, { table }) =>
+    normalizedIdentifierMatch(table.printEdition, value, operator, qualifier, argType));
+
+/** Matches any artist name on a print after normalizing case and separator spelling. */
+export const artist = cs
+  .commands.artist
+  .handler(({ value, operator, qualifier, argType }, { table }) =>
+    normalizedIdentifierArrayMatch(table.printArtists, { value, operator, qualifier, argType }));
+
+/** Matches print release dates as year, month, or day ranges with SQL comparisons. */
+export const releaseDate = cs
+  .commands.releaseDate
+  .handler(({ value, operator, qualifier }, { table }) => {
+    if (![':', '=', '>', '>=', '<', '<='].includes(operator)) {
+      throw new QueryError({ type: 'invalid-operator', payload: { operator } });
+    }
+
+    const bounds = parsePokemonReleaseDate(value);
+    if (bounds == null) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const column = table.printReleaseDate;
+    const inRange = and(
+      sql`${column} is not null`,
+      sql`${column} >= ${bounds.start}`,
+      sql`${column} < ${bounds.endExclusive}`,
+    )!;
+    const positive = (() => {
+      switch (operator) {
+      case ':':
+      case '=':
+        return inRange;
+      case '>':
+        return and(sql`${column} is not null`, sql`${column} >= ${bounds.endExclusive}`)!;
+      case '>=':
+        return and(sql`${column} is not null`, sql`${column} >= ${bounds.start}`)!;
+      case '<':
+        return and(sql`${column} is not null`, sql`${column} < ${bounds.start}`)!;
+      case '<=':
+        return and(sql`${column} is not null`, sql`${column} < ${bounds.endExclusive}`)!;
+      default:
+        throw new QueryError({ type: 'invalid-query' });
+      }
+    })();
+
+    return qualifier.includes('!')
+      ? sql`(${column} is null or not (${positive}))`
+      : positive;
+  });
+
+/** Matches print piece formats by their normalized source identifiers. */
+export const pieceFormat = cs
+  .commands.pieceFormat
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const pieceFormatToken = (term: string) => {
+      const parsed = normalizePokemonPieceFormat(term);
+      if (parsed == null) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      return parsed === 'v_union' ? 'v-union' : parsed;
+    };
+    const matchTerm = (term: string) => {
+      const parts = (operator === ':' ? term.split(',') : [term]).map(pieceFormatToken);
+      if (parts.length === 0) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      const normalizedColumn = normalizedIdentifierSql(table.printPieceFormat);
+      const positive = operator === ':'
+        ? or(...parts.map(part => sql`${normalizedColumn} = ${part}`))!
+        : sql`${normalizedColumn} = ${parts[0]}`;
+
+      return qualifier.includes('!') ? not(positive) : positive;
+    };
+
+    return argType === 'id'
+      ? matchValueGroups(splitValueGroups(value), matchTerm)
+      : matchTerm(value);
+  });
+
+/** Builds one predicate matching a print species reference by dex number. */
+function speciesDexPredicate(table: typeof CardSearchView, dex: number): SQL {
+  return sql`exists (
+    select 1
+    from jsonb_array_elements(coalesce(${table.printSpecies}, '[]'::jsonb)) as print_species_ref(item)
+    where print_species_ref.item->>'id' = ${String(dex)}
+  )`;
+}
+
+/** Builds one row-level predicate matching print species names across all locales. */
+function speciesNamePredicate(
+  table: typeof CardSearchView,
+  term: string,
+  exact: boolean,
+): SQL {
+  const escaped = term.replace(/%/g, '\\%').replace(/_/g, '\\_');
+  const pattern = exact ? escaped : `%${escaped}%`;
+  const nameMatch = (name: SQL) => exact
+    ? sql`lower(${name}) = lower(${term})`
+    : sql`${name} ilike ${pattern}`;
+
+  return sql`exists (
+    select 1
+    from jsonb_array_elements(coalesce(${table.printSpecies}, '[]'::jsonb)) as print_species_ref(item)
+    join ${Species} as species_row
+      on species_row.dex = (print_species_ref.item->>'id')::int
+     and species_row.deleted_at is null
+    left join ${SpeciesLocalization} as species_name
+      on species_name.dex = species_row.dex
+     and species_name.deleted_at is null
+    where ${nameMatch(sql`species_row.name`)}
+       or ${nameMatch(sql`species_name.name`)}
+  )`;
+}
+
+/** Builds one row-level predicate matching print species names with a regular expression. */
+function speciesNameRegexPredicate(
+  table: typeof CardSearchView,
+  source: string,
+): SQL {
+  return sql`exists (
+    select 1
+    from jsonb_array_elements(coalesce(${table.printSpecies}, '[]'::jsonb)) as print_species_ref(item)
+    join ${Species} as species_row
+      on species_row.dex = (print_species_ref.item->>'id')::int
+     and species_row.deleted_at is null
+    left join ${SpeciesLocalization} as species_name
+      on species_name.dex = species_row.dex
+     and species_name.deleted_at is null
+    where regexp_like(species_row.name, ${source}, 'i')
+       or regexp_like(coalesce(species_name.name, ''), ${source}, 'i')
+  )`;
+}
+
+/** Matches print species by Pokédex number or any localized species name. */
+export const species = cs
+  .commands.species
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    if (value instanceof RegExp) {
+      const source = pgRegexSource(value.source);
+      const effective = operator === '=' ? `^${source}$` : source;
+      const positive = speciesNameRegexPredicate(table, effective);
+
+      return qualifier.includes('!') ? not(positive) : positive;
+    }
+
+    const matchTerm = (term: string) => {
+      const trimmed = term.trim();
+      if (trimmed === '') {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      const dex = parsePokemonSpeciesDex(trimmed);
+      const positive = dex != null
+        ? speciesDexPredicate(table, dex)
+        : speciesNamePredicate(table, trimmed, operator === '=');
+
+      return qualifier.includes('!') ? not(positive) : positive;
+    };
+
+    return argType === 'id'
+      ? matchValueGroups(splitValueGroups(value), matchTerm)
+      : matchTerm(value);
+  });
+
+/** Builds one predicate matching a species form identifier on a print. */
+function printFormPredicate(table: typeof CardSearchView, token: string): SQL {
+  return sql`exists (
+    select 1
+    from jsonb_array_elements(coalesce(${table.printSpecies}, '[]'::jsonb)) as print_species_ref(item)
+    cross join lateral jsonb_array_elements_text(
+      coalesce(print_species_ref.item->'forms', '[]'::jsonb)
+    ) as print_form_ref(value)
+    where ${normalizedIdentifierSql(sql`print_form_ref.value`)} = ${token}
+  )`;
+}
+
+/** Matches species forms associated with a print after identifier normalization. */
+export const form = cs
+  .commands.form
+  .handler(({ value, operator, qualifier, argType }, { table }) => {
+    if (operator !== ':' && operator !== '=') {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    const matchTerm = (term: string) => {
+      const parts = (operator === ':' ? term.split(',') : [term]).map(normalizePokemonIdentifier);
+      if (parts.length === 0 || parts.some(part => part === '')) {
+        throw new QueryError({ type: 'invalid-query' });
+      }
+
+      const positive = operator === ':'
+        ? or(...parts.map(part => printFormPredicate(table, part)))!
+        : printFormPredicate(table, parts[0]!);
+
+      return qualifier.includes('!') ? not(positive) : positive;
+    };
+
+    return argType === 'id'
+      ? matchValueGroups(splitValueGroups(value), matchTerm)
+      : matchTerm(value);
+  });
 
 /** Builds the normalized type-token membership predicate against one card. */
 function typeHasToken(types: SQLWrapper, token: string): SQL {

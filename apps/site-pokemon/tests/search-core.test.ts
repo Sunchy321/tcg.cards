@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
 
+import type { EssentialCardSearchItem } from '@tcg-cards/model/pokemon/schema/search';
+import { pokemonConfig } from '@tcg-cards/model/user-config';
+
 import {
   buildAdvancedSearchDSL,
   createAdvancedSearchState,
@@ -7,8 +10,12 @@ import {
 } from '../app/utils/advanced-search';
 import { readSearchRouteQuery } from '../app/utils/search-query';
 import {
+  SEARCH_TABLE_COLUMNS,
+  nextSearchLayout,
   searchCardDetailLink,
   searchPrintImageResources,
+  searchTableColumnText,
+  toggleTableColumn,
 } from '../app/utils/search-results';
 
 test('default advanced state builds an empty query', () => {
@@ -106,6 +113,55 @@ test('builds and parses weakness and resistance filters', () => {
   expect(listResult).toEqual({ preserved: [], complete: true });
   expect(listParsed).toEqual(state);
   expect(buildAdvancedSearchDSL(listParsed)).toBe(listDsl);
+});
+
+test('builds and parses print, release date, and species filters', () => {
+  const state = createAdvancedSearchState();
+  state.set = 'TST';
+  state.number = '002/010';
+  state.rarity = 'Ultra Rare';
+  state.regulationMark = 'G';
+  state.stamp = 'prerelease';
+  state.edition = 'first_edition';
+  state.artist = 'Ken Sugimori';
+  state.releaseDate = { operator: '>=', value: '2024', negative: true };
+  state.pieceFormat = 'v-union';
+  state.species = 'Pikachu';
+  state.form = 'alolan-vulpix';
+
+  const dsl = buildAdvancedSearchDSL(state);
+  expect(dsl).toBe(
+    'set:TST number:002/010 rarity:"Ultra Rare" regulation-mark:G stamp:prerelease edition:first_edition artist:"Ken Sugimori" !release-date>=2024 piece-format:v-union species:Pikachu form:alolan-vulpix',
+  );
+
+  const parsed = createAdvancedSearchState();
+  const result = parseAdvancedSearchDSL(dsl, parsed);
+  expect(result).toEqual({ preserved: [], complete: true });
+  expect(parsed).toEqual(state);
+  expect(buildAdvancedSearchDSL(parsed)).toBe(dsl);
+});
+
+test('parses print command aliases and preserves unsupported forms', () => {
+  const state = createAdvancedSearchState();
+  const result = parseAdvancedSearchDSL(
+    's:ROS num:001/010 r:common reg:F date:2024-05 pieces:legend species:25 form:ALOLAN_VULPIX !set:ALT set:TST',
+    state,
+  );
+
+  expect(result).toEqual({
+    preserved: ['!set:ALT', 'set:TST'],
+    complete:  false,
+  });
+  expect(state).toMatchObject({
+    set:            'ROS',
+    number:         '001/010',
+    rarity:         'common',
+    regulationMark: 'F',
+    releaseDate:    { operator: ':', value: '2024-05', negative: false },
+    pieceFormat:    'legend',
+    species:        '25',
+    form:           'ALOLAN_VULPIX',
+  });
 });
 
 test('parses cost and damage aliases and preserves regex damage queries', () => {
@@ -245,6 +301,77 @@ test('restores search state from the URL query string', () => {
     lang:     null,
     ambit:    null,
   });
+});
+
+test('cycles search layouts and persists the supported layout values', () => {
+  expect(pokemonConfig.parse({}).searchLayout).toBe('grid');
+  expect(pokemonConfig.parse({ searchLayout: 'list' }).searchLayout).toBe('list');
+  expect(pokemonConfig.parse({ searchLayout: 'table' }).searchLayout).toBe('table');
+  expect(nextSearchLayout('grid')).toBe('list');
+  expect(nextSearchLayout('list')).toBe('table');
+  expect(nextSearchLayout('table')).toBe('grid');
+});
+
+test('defines default table columns and toggles their visibility in order', () => {
+  const keys = SEARCH_TABLE_COLUMNS.map(column => column.key);
+  expect(keys).toEqual(['name', 'set', 'number', 'rarity', 'regulationMark', 'hp', 'type']);
+  expect(keys).toEqual(expect.arrayContaining(['set', 'number', 'rarity', 'regulationMark', 'hp', 'type']));
+  expect(toggleTableColumn(keys, 'rarity')).toEqual(keys.filter(key => key !== 'rarity'));
+  expect(toggleTableColumn(['name', 'type'], 'hp')).toEqual(['name', 'hp', 'type']);
+});
+
+test('formats table cells from compact search rows', () => {
+  const card: EssentialCardSearchItem = {
+    cardId:   'print-card',
+    ambit:    'primary',
+    locale:   'en',
+    name:     'Print Sample',
+    rubyName: null,
+    kind:     'pokemon',
+    subtype:  null,
+    markers:  [],
+    stage:    'Basic',
+    level:    1,
+    hp:       60,
+    types:    ['Lightning', 'Fire'],
+    retreat:  1,
+    print:    {
+      set:            'english/test-set',
+      setCode:        'TST',
+      setName:        'Test Set',
+      number:         '002/010',
+      lang:           'en',
+      rarity:         'Ultra Rare',
+      regulationMark: 'G',
+      stamp:          null,
+      edition:        null,
+      releaseDate:    '2024-01-01',
+      pieceFormat:    null,
+      image:          { key: null, width: null, height: null },
+    },
+  };
+
+  expect(searchTableColumnText(card, 'name')).toBe('Print Sample');
+  expect(searchTableColumnText(card, 'set')).toBe('Test Set');
+  expect(searchTableColumnText(card, 'number')).toBe('002/010');
+  expect(searchTableColumnText(card, 'rarity')).toBe('Ultra Rare');
+  expect(searchTableColumnText(card, 'regulationMark')).toBe('G');
+  expect(searchTableColumnText(card, 'hp')).toBe('60');
+  expect(searchTableColumnText(card, 'type', token => token.toUpperCase())).toBe('LIGHTNING, FIRE');
+
+  const fallback: EssentialCardSearchItem = {
+    ...card,
+    name:  null,
+    hp:    null,
+    types: [],
+    print: { ...card.print, set: 'english/alt-set', setName: null, rarity: null, regulationMark: null },
+  };
+  expect(searchTableColumnText(fallback, 'name')).toBe('print-card');
+  expect(searchTableColumnText(fallback, 'set')).toBe('english/alt-set');
+  expect(searchTableColumnText(fallback, 'rarity')).toBe('—');
+  expect(searchTableColumnText(fallback, 'regulationMark')).toBe('—');
+  expect(searchTableColumnText(fallback, 'hp')).toBe('—');
+  expect(searchTableColumnText(fallback, 'type')).toBe('—');
 });
 
 test('builds result links and image resources from compact rows', () => {

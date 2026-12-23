@@ -30,6 +30,17 @@
           {{ t('pokemon.search.advanced.$self') }}
         </UButton>
 
+        <UButton
+          :icon="layoutIcon"
+          variant="outline"
+          size="sm"
+          color="primary"
+          class="text-white! ring-white!"
+          @click="cycleLayout"
+        >
+          {{ layoutLabel }}
+        </UButton>
+
         <span
           v-if="data?.result != null"
           class="shrink-0 font-mono text-sm text-white/70"
@@ -315,6 +326,85 @@
                 </FieldRow>
               </div>
             </section>
+
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-pokemon-100">
+                  <UIcon name="lucide:layers-2" class="size-5" />
+                  <span>{{ t('pokemon.search.advanced.sectionPrint') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow :label="t('pokemon.search.advanced.set')" icon="lucide:package">
+                  <UInput v-model="state.set" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.number')" icon="lucide:hash">
+                  <UInput v-model="state.number" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.rarity')" icon="lucide:star">
+                  <UInput v-model="state.rarity" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.regulationMark')" icon="lucide:badge-check">
+                  <UInput v-model="state.regulationMark" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.stamp')" icon="lucide:stamp">
+                  <UInput v-model="state.stamp" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.edition')" icon="lucide:book-marked">
+                  <UInput v-model="state.edition" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.artist')" icon="lucide:palette">
+                  <UInput v-model="state.artist" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.releaseDate')" icon="lucide:calendar">
+                  <div class="flex items-center gap-2">
+                    <USelect
+                      :model-value="state.releaseDate.operator"
+                      :items="numericOperatorItems"
+                      size="sm"
+                      class="w-20"
+                      @update:model-value="value => state.releaseDate.operator = String(value ?? ':') as PokemonNumericOperator"
+                    />
+                    <UInput
+                      v-model="state.releaseDate.value"
+                      size="sm"
+                      class="min-w-0 flex-1"
+                      :placeholder="t('pokemon.search.advanced.releaseDatePlaceholder')"
+                    />
+                    <UButton
+                      :variant="state.releaseDate.negative ? 'solid' : 'outline'"
+                      :color="state.releaseDate.negative ? 'error' : 'neutral'"
+                      size="sm"
+                      @click="state.releaseDate.negative = !state.releaseDate.negative"
+                    >
+                      {{ t('pokemon.search.advanced.negate') }}
+                    </UButton>
+                  </div>
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.pieceFormat')" icon="lucide:puzzle">
+                  <UInput v-model="state.pieceFormat" size="sm" class="w-full" />
+                </FieldRow>
+              </div>
+            </section>
+
+            <section :class="advancedSectionClass">
+              <div class="px-5 pt-4">
+                <div class="mb-3 flex items-center gap-2 text-base font-semibold text-pokemon-100">
+                  <UIcon name="lucide:bug" class="size-5" />
+                  <span>{{ t('pokemon.search.advanced.sectionSpecies') }}</span>
+                </div>
+                <div class="panel-divider" />
+              </div>
+              <div class="space-y-3 px-5 pb-5">
+                <FieldRow :label="t('pokemon.search.advanced.species')" icon="lucide:paw-print">
+                  <UInput v-model="state.species" size="sm" class="w-full" />
+                </FieldRow>
+                <FieldRow :label="t('pokemon.search.advanced.form')" icon="lucide:sparkles">
+                  <UInput v-model="state.form" size="sm" class="w-full" />
+                </FieldRow>
+              </div>
+            </section>
           </div>
         </div>
       </div>
@@ -365,31 +455,141 @@
         <span>{{ t('pokemon.search.loading') }}</span>
       </div>
 
-      <div v-else-if="cards.length > 0" class="px-4 py-6">
-        <div class="grid grid-cols-[repeat(auto-fill,200px)] justify-center gap-3">
-          <NuxtLink
-            v-for="card in cards"
-            :key="card.cardId"
-            :to="searchCardDetailLink(card)"
-            target="_blank"
-            class="block w-50"
-          >
-            <CardImage
-              :resources="searchPrintImageResources(card.print.image)"
-              :alt="card.name ?? card.cardId"
-              loading="lazy"
-            />
-            <div
-              class="mt-1.5 truncate px-1 text-center text-sm"
-              :lang="card.locale ?? undefined"
+      <template v-else-if="cards.length > 0">
+        <div v-if="searchLayout === 'grid'" class="px-4 py-6">
+          <div class="grid grid-cols-[repeat(auto-fill,200px)] justify-center gap-3">
+            <NuxtLink
+              v-for="card in cards"
+              :key="card.cardId"
+              :to="searchCardDetailLink(card)"
+              target="_blank"
+              class="block w-50"
             >
-              <CardText :text="card.name ?? card.cardId" context="name" />
-            </div>
-          </NuxtLink>
+              <CardImage
+                :resources="searchPrintImageResources(card.print.image)"
+                :alt="card.name ?? card.cardId"
+                loading="lazy"
+              />
+              <div
+                class="mt-1.5 truncate px-1 text-center text-sm"
+                :lang="card.locale ?? undefined"
+              >
+                <CardText :text="card.name ?? card.cardId" context="name" />
+              </div>
+            </NuxtLink>
+          </div>
         </div>
-      </div>
-    </template>
-  </div>
+
+        <div v-else-if="searchLayout === 'list'" class="mx-auto max-w-6xl px-4 py-6">
+          <div class="flex flex-col gap-3">
+            <NuxtLink
+              v-for="card in cards"
+              :key="card.cardId"
+              :to="searchCardDetailLink(card)"
+              target="_blank"
+              class="block"
+            >
+              <UCard class="transition hover:ring-2 hover:ring-primary/30">
+                <div class="flex gap-4">
+                  <div class="w-24 shrink-0">
+                    <CardImage
+                      :resources="searchPrintImageResources(card.print.image)"
+                      :alt="card.name ?? card.cardId"
+                      loading="lazy"
+                    />
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <h2
+                      class="text-lg font-semibold leading-tight wrap-break-word"
+                      :lang="card.locale ?? undefined"
+                    >
+                      <CardText :text="card.name ?? card.cardId" context="name" />
+                    </h2>
+                    <div class="mt-2 flex flex-wrap gap-1.5 text-sm text-muted">
+                      <UBadge color="neutral" variant="subtle">
+                        {{ searchTableColumnText(card, 'set', translateType) }}
+                      </UBadge>
+                      <UBadge color="neutral" variant="subtle" class="font-mono">
+                        {{ searchTableColumnText(card, 'number') }}
+                      </UBadge>
+                      <UBadge v-if="card.print.rarity != null" color="neutral" variant="subtle">
+                        {{ searchTableColumnText(card, 'rarity') }}
+                      </UBadge>
+                      <UBadge v-if="card.hp != null" color="primary" variant="subtle">
+                        HP {{ searchTableColumnText(card, 'hp') }}
+                      </UBadge>
+                    </div>
+                    <p v-if="card.types.length > 0" class="mt-2 text-sm text-muted">
+                      {{ searchTableColumnText(card, 'type', translateType) }}
+                    </p>
+                  </div>
+                </div>
+              </UCard>
+            </NuxtLink>
+          </div>
+        </div>
+
+        <div v-else class="mx-auto max-w-7xl px-4 py-6">
+          <UCard class="overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full">
+                <thead>
+                  <tr class="border-b border-gray-200 dark:border-gray-700">
+                    <th
+                      v-for="column in tableColumns"
+                      :key="column.key"
+                      class="whitespace-nowrap px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400"
+                    >
+                      <label class="inline-flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          :checked="selectedColumns.includes(column.key)"
+                          class="size-3 rounded"
+                          :aria-label="t('pokemon.search.table.toggleColumn', { column: t(column.labelKey) })"
+                          @change="toggleColumn(column.key)"
+                        >
+                        {{ t(column.labelKey) }}
+                      </label>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr
+                    v-for="card in cards"
+                    :key="card.cardId"
+                    class="border-b border-gray-100 transition hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-white/5"
+                  >
+                    <td
+                      v-for="column in visibleColumns"
+                      :key="column.key"
+                      class="px-3 py-2 text-gray-700 dark:text-gray-300"
+                    >
+                      <NuxtLink
+                        v-if="column.key === 'name'"
+                        :to="searchCardDetailLink(card)"
+                        target="_blank"
+                        class="font-medium text-primary hover:underline"
+                      >
+                        {{ searchTableColumnText(card, column.key) }}
+                      </NuxtLink>
+                      <template v-else>
+                        {{ searchTableColumnText(card, column.key, translateType) }}
+                      </template>
+                    </td>
+                    <td
+                      v-if="visibleColumns.length === 0"
+                      class="px-3 py-2 text-muted"
+                    >
+                      {{ t('pokemon.search.table.noColumns') }}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </UCard>
+        </div>
+      </template>
+  </template></div>
 </template>
 
 <script setup lang="ts">
@@ -397,6 +597,7 @@ import type {
   EssentialCardSearchItem,
   EssentialSearchResult,
 } from '@tcg-cards/model/pokemon/schema/search';
+import type { PokemonConfig } from '@tcg-cards/model/user-config';
 import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import {
   normalizePokemonTypeToken,
@@ -415,9 +616,14 @@ import type {
 } from '~/utils/advanced-search';
 import { readSearchRouteQuery } from '~/utils/search-query';
 import {
+  nextSearchLayout,
+  SEARCH_TABLE_COLUMNS,
   searchCardDetailLink,
   searchPrintImageResources,
+  searchTableColumnText,
+  toggleTableColumn,
 } from '~/utils/search-results';
+import type { SearchLayout, SearchTableColumnKey } from '~/utils/search-results';
 
 definePageMeta({
   layout:    'main',
@@ -431,6 +637,7 @@ const i18n = useI18n();
 const { t, te } = i18n;
 const locale = useGameLocale();
 const ambitLevel = useAmbitParam();
+const { config, setConfig: setGameConfig } = useUserConfig<PokemonConfig>();
 
 useTitle(() => t('pokemon.search.$self'));
 
@@ -534,6 +741,38 @@ const languageItems = computed<Array<{ value: string, label: string }>>(() => po
 const cards = computed<EssentialCardSearchItem[]>(() => data.value?.result?.result ?? []);
 const total = computed(() => data.value?.result?.total ?? 0);
 const totalPage = computed(() => data.value?.result?.totalPage ?? 0);
+
+const layoutMeta: Record<SearchLayout, { icon: string, labelKey: string }> = {
+  grid:  { icon: 'lucide:layout-grid', labelKey: 'pokemon.search.layoutGrid' },
+  list:  { icon: 'lucide:layout-list', labelKey: 'pokemon.search.layoutList' },
+  table: { icon: 'lucide:table', labelKey: 'pokemon.search.layoutTable' },
+};
+const searchLayout = computed<SearchLayout>(() => config.value.searchLayout);
+const layoutLabel = computed(() => t(layoutMeta[searchLayout.value].labelKey));
+const layoutIcon = computed(() => layoutMeta[searchLayout.value].icon);
+
+/** Cycles through grid, list, and table result layouts. */
+function cycleLayout() {
+  setGameConfig('searchLayout', nextSearchLayout(searchLayout.value));
+}
+
+const tableColumns = SEARCH_TABLE_COLUMNS;
+const selectedColumns = ref<SearchTableColumnKey[]>(
+  SEARCH_TABLE_COLUMNS.map(column => column.key),
+);
+const visibleColumns = computed(() =>
+  SEARCH_TABLE_COLUMNS.filter(column => selectedColumns.value.includes(column.key)));
+
+/** Adds or removes one table column from the visible column set. */
+function toggleColumn(key: SearchTableColumnKey) {
+  selectedColumns.value = toggleTableColumn(selectedColumns.value, key);
+}
+
+/** Translates one canonical energy token for table and list labels. */
+function translateType(token: string): string {
+  const key = `pokemon.energy.${token}`;
+  return te(key) ? t(key) : token;
+}
 
 /** The ambit ceiling the query asked for before server-side widening. */
 const requestedAmbit = computed<Ambit>(() => {

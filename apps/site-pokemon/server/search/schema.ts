@@ -3,7 +3,7 @@ import type { SQL } from 'drizzle-orm';
 import { integer, jsonb, pgTable, text } from 'drizzle-orm/pg-core';
 
 import type { createDb } from '@tcg-cards/db';
-import { Card, CardLocalization, locale as localeColumn } from '#schema/remote/pokemon';
+import { Card, CardLocalization, Print, locale as localeColumn } from '#schema/remote/pokemon';
 
 import { attackCostTokensSql, attackDamageModifierSql, attackDamageValueSql } from './cost';
 
@@ -42,9 +42,22 @@ export const CardSearchView = pgTable('card_search_view', {
   allAttackNames:       text('all_attack_names'),
   cardAttacks:          jsonb('card_attacks'),
 
+  printSet:            text('print_set'),
+  printNumber:         text('print_number'),
+  printLang:           localeColumn('print_lang'),
+  printReleaseDate:    text('print_release_date'),
+  printRarity:         text('print_rarity'),
+  printRegulationMark: text('print_regulation_mark'),
+  printStamp:          text('print_stamp'),
+  printEdition:        text('print_edition'),
+  printArtists:        text('print_artists').array(),
+  printPieceFormat:    text('print_piece_format'),
+  printSpecies:        jsonb('print_species'),
+
   displaySet:         text('display_set'),
   displayNumber:      text('display_number'),
   displayReleaseDate: text('display_release_date'),
+  displayLang:        localeColumn('display_lang'),
 });
 
 const newline = sql.raw(`E'\\n'`);
@@ -124,6 +137,18 @@ export function cardSearchViewRows(database: ReturnType<typeof createDb>) {
           and all_card_localizations.deleted_at is null
       ), '')`.as('all_attack_names'),
       cardAttacks: sql`${Card.attacks}`.as('card_attacks'),
+
+      printSet:            sql<string | null>`${Print.set}`.as('print_set'),
+      printNumber:         sql<string | null>`${Print.number}`.as('print_number'),
+      printLang:           sql<string | null>`${Print.lang}`.as('print_lang'),
+      printReleaseDate:    sql<string | null>`${Print.releaseDate}`.as('print_release_date'),
+      printRarity:         sql<string | null>`${Print.rarity}`.as('print_rarity'),
+      printRegulationMark: sql<string | null>`${Print.regulationMark}`.as('print_regulation_mark'),
+      printStamp:          sql<string | null>`${Print.stamp}`.as('print_stamp'),
+      printEdition:        sql<string | null>`${Print.edition}`.as('print_edition'),
+      printArtists:        sql<string[] | null>`${Print.artists}`.as('print_artists'),
+      printPieceFormat:    sql<string | null>`${Print.pieceFormat}`.as('print_piece_format'),
+      printSpecies:        sql`${Print.species}`.as('print_species'),
     })
     .from(Card)
     .leftJoin(
@@ -136,6 +161,13 @@ export function cardSearchViewRows(database: ReturnType<typeof createDb>) {
     .leftJoinLateral(
       sql`jsonb_array_elements(${Card.attacks}) with ordinality as card_attack(item, ord)`,
       sql`true`,
+    )
+    .leftJoin(
+      Print,
+      and(
+        eq(Print.cardId, Card.cardId),
+        isNull(Print.deletedAt),
+      ),
     )
     .where(isNull(Card.deletedAt));
 }

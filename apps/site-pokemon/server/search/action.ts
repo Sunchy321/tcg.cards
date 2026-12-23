@@ -88,32 +88,39 @@ function displayNameSql(cardId: SQLWrapper, lang: string): SQL {
   )`;
 }
 
-/** Builds the language rank ordering prints for the request language. */
-function printLanguageRankCase(lang: string): SQL {
-  return localeRankCase(Print.lang, lang);
+/** Builds the ordering expressions that pick the best matching print for a card. */
+function displayPrintOrder(
+  columns: {
+    printLang:        SQLWrapper;
+    printReleaseDate: SQLWrapper;
+    printStamp:       SQLWrapper;
+    printRarity:      SQLWrapper;
+    printNumber:      SQLWrapper;
+    printSet:         SQLWrapper;
+  },
+  lang: string,
+): SQL[] {
+  return [
+    sql`${localeRankCase(columns.printLang, lang)} asc`,
+    sql`${columns.printReleaseDate} desc nulls last`,
+    sql`(case when ${columns.printStamp} is not null and ${columns.printStamp} <> '' then 1 else 0 end) asc`,
+    sql`(case when lower(btrim(regexp_replace(coalesce(${columns.printRarity}, ''), '\\s*\\([^)]*\\)\\s*$', ''))) = 'common' then 0 else 1 end) asc`,
+    sql`(case when ${columns.printNumber} ~ '^[0-9]' then 0 else 1 end) asc`,
+    sql`(case when ${columns.printNumber} ~ '^[0-9]' then substring(${columns.printNumber} from '^[0-9]+')::bigint else 0 end) asc`,
+    sql`regexp_replace(${columns.printNumber}, '^[0-9]+', '') asc`,
+    sql`${columns.printNumber} asc`,
+    sql`${columns.printSet} asc`,
+    sql`${columns.printLang}::text asc`,
+  ];
 }
 
-/** Selects one printed fact from the display print chosen for a card and request language. */
-function displayPrintFieldSql(cardId: SQLWrapper, lang: string, field: SQL): SQL {
-  return sql`(
-    select ${field}
-    from ${Print}
-    where ${Print.cardId} = ${cardId}
-      and ${Print.deletedAt} is null
-    order by
-      ${printLanguageRankCase(lang)} asc,
-      ${Print.releaseDate} desc nulls last,
-      (case when ${Print.stamp} is not null and ${Print.stamp} <> '' then 1 else 0 end) asc,
-      (case when lower(btrim(regexp_replace(coalesce(${Print.rarity}, ''), '\\s*\\([^)]*\\)\\s*$', ''))) = 'common' then 0 else 1 end) asc,
-      (case when ${Print.number} ~ '^[0-9]' then 0 else 1 end) asc,
-      (case when ${Print.number} ~ '^[0-9]' then substring(${Print.number} from '^[0-9]+')::bigint else 0 end) asc,
-      regexp_replace(${Print.number}, '^[0-9]+', '') asc,
-      ${Print.number} asc,
-      ${Print.set} asc,
-      ${Print.lang}::text asc
-    limit 1
-  )`;
-}
+/** Identifies one display print chosen for a card result. */
+type DisplayPrintRef = {
+  cardId: string;
+  set:    string | null;
+  number: string | null;
+  lang:   string | null;
+};
 
 /** Converts a database Card row into the strict exportable model shape. */
 function toCardModel(row: typeof Card.$inferSelect): CardModel {
@@ -215,15 +222,17 @@ function localizedSetName(
     ?? null;
 }
 
-/** Loads and shapes complete and compact rows for one page of card IDs. */
+/** Loads and shapes complete and compact rows for one page of display print references. */
 async function loadSearchItems(
   database: Database,
-  cardIds: string[],
+  refs: readonly DisplayPrintRef[],
   lang: Locale,
 ): Promise<Array<{ full: CardSearchItem, essential: EssentialCardSearchItem }>> {
-  if (cardIds.length === 0) {
+  if (refs.length === 0) {
     return [];
   }
+
+  const cardIds = [...new Set(refs.map(ref => ref.cardId))];
 
   const [cards, localizations, prints] = await Promise.all([
     database
@@ -282,7 +291,8 @@ async function loadSearchItems(
   }
 
   const items: Array<{ full: CardSearchItem, essential: EssentialCardSearchItem }> = [];
-  for (const cardId of cardIds) {
+  for (const ref of refs) {
+    const { cardId } = ref;
     const cardRow = cardById.get(cardId);
     if (cardRow == null) {
       continue;
@@ -292,7 +302,12 @@ async function loadSearchItems(
       localizationsByCard.get(cardId) ?? [],
       lang,
     );
-    const printRow = selectDefaultPrint(printsByCard.get(cardId) ?? [], lang);
+    const cardPrints = printsByCard.get(cardId) ?? [];
+    const printRow = cardPrints.find(print =>
+      print.set === ref.set
+      && print.number === ref.number
+      && print.lang === ref.lang)
+    ?? selectDefaultPrint(cardPrints, lang);
     if (printRow == null) {
       continue;
     }
@@ -394,20 +409,26 @@ async function runSearch(
       .selectDistinctOn([view.cardId], {
         cardId:             view.cardId,
         name:               displayNameSql(viewCardId, lang).as('name'),
-        displaySet:         displayPrintFieldSql(viewCardId, lang, sql`${Print.set}`).as('display_set'),
-        displayNumber:      displayPrintFieldSql(viewCardId, lang, sql`${Print.number}`).as('display_number'),
-        displayReleaseDate: displayPrintFieldSql(viewCardId, lang, sql`${Print.releaseDate}`).as('display_release_date'),
+        displaySet:         sql<string | null>`${view.printSet}`.as('display_set'),
+        displayNumber:      sql<string | null>`${view.printNumber}`.as('display_number'),
+        displayReleaseDate: sql<string | null>`${view.printReleaseDate}`.as('display_release_date'),
+        displayLang:        sql<string | null>`${view.printLang}`.as('display_lang'),
         hp:                 view.hp,
         level:              view.level,
         retreat:            view.retreat,
       })
       .from(view)
       .where(visibleQuery)
-      .orderBy(view.cardId)
+      .orderBy(view.cardId, ...displayPrintOrder(view, lang))
       .as('card_search_view');
 
     const pageQuery = database
-      .select({ cardId: distinctRows.cardId })
+      .select({
+        cardId:        distinctRows.cardId,
+        displaySet:    distinctRows.displaySet,
+        displayNumber: distinctRows.displayNumber,
+        displayLang:   distinctRows.displayLang,
+      })
       .from(distinctRows)
       .orderBy(...orderByAction)
       .limit(pageSize)
@@ -424,8 +445,13 @@ async function runSearch(
     ]);
 
     return {
-      cardIds: pageRows.map(row => row.cardId),
-      total:   Number(countRows[0]?.count ?? 0),
+      prints: pageRows.map(row => ({
+        cardId: row.cardId,
+        set:    row.displaySet,
+        number: row.displayNumber,
+        lang:   row.displayLang,
+      })),
+      total: Number(countRows[0]?.count ?? 0),
     };
   };
 
@@ -439,7 +465,7 @@ async function runSearch(
   const rows = await measured(
     options.timing,
     mode === 'essential' ? 'essential-result-shaping' : 'result-shaping',
-    () => loadSearchItems(database, result.cardIds, lang),
+    () => loadSearchItems(database, result.prints, lang),
   );
 
   const shaped = mode === 'essential'

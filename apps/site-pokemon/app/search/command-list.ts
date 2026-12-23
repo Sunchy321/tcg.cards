@@ -14,6 +14,10 @@ import {
   type PokemonModifierKind,
 } from '@tcg-cards/model/pokemon/search/modifier';
 import {
+  normalizePokemonPieceFormat,
+  parsePokemonReleaseDate,
+} from '@tcg-cards/model/pokemon/search/printing';
+import {
   parsePokemonOrderValue,
   pokemonOrderFields,
 } from '@tcg-cards/model/pokemon/search/order';
@@ -291,6 +295,77 @@ export const weakness = cc
 export const resistance = cc
   .commands.resistance
   .explain((args, i18n) => explainModifier('resistance', String(args.value), args, i18n));
+
+export const set = cc
+  .commands.set
+  .apply({ id: 'set' });
+
+export const number = cc
+  .commands.number
+  .apply({ id: 'number' });
+
+export const rarity = cc
+  .commands.rarity
+  .apply({ id: 'rarity' });
+
+export const regulationMark = cc
+  .commands.regulationMark
+  .apply({ id: 'regulation-mark' });
+
+export const stamp = cc
+  .commands.stamp
+  .apply({ id: 'stamp' });
+
+export const edition = cc
+  .commands.edition
+  .apply({ id: 'edition' });
+
+export const artist = cc
+  .commands.artist
+  .apply({ id: 'artist' });
+
+export const releaseDate = cc
+  .commands.releaseDate
+  .explain((args, i18n) => {
+    const value = String(args.value);
+    if (parsePokemonReleaseDate(value) == null) {
+      throw new QueryError({ type: 'invalid-query' });
+    }
+
+    return defaultTranslate(args, i18n, 'release-date', numericOperatorMap);
+  });
+
+export const pieceFormat = cc
+  .commands.pieceFormat
+  .explain((args, i18n) => {
+    const separator = i18n('$.listSeparator');
+    const value = String(args.value)
+      .split(',')
+      .map(part => {
+        const parsed = normalizePokemonPieceFormat(part);
+        if (parsed == null) {
+          throw new QueryError({ type: 'invalid-query' });
+        }
+
+        return i18n(`$.parameter.pieceFormat.${parsed}`);
+      })
+      .join(separator);
+
+    return defaultTranslate({ ...args, value }, i18n, 'piece-format', {
+      ':':  'is',
+      '!:': 'is-not',
+      '=':  'is',
+      '!=': 'is-not',
+    });
+  });
+
+export const species = cc
+  .commands.species
+  .apply({ id: 'species' });
+
+export const form = cc
+  .commands.form
+  .apply({ id: 'form' });
 
 export const lang = cc
   .commands.lang
