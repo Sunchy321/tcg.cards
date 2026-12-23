@@ -18,7 +18,11 @@ export function createSearchExportTask(
   publish: boolean,
   loadMagicFtsSql = async () => {
     const ddl = await import('virtual:desktop-search-export-ddl');
-    return game === 'yugioh' ? ddl.yugiohFtsSql : ddl.magicFtsSql;
+    return game === 'yugioh'
+      ? ddl.yugiohFtsSql
+      : game === 'pokemon'
+        ? ddl.pokemonFtsSql
+        : ddl.magicFtsSql;
   },
 ): TaskDefinition {
   const remote = publish ? createSearchD1PublicationTask(game, loadMagicFtsSql) : null;

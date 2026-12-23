@@ -9,6 +9,9 @@ import { SearchTimingRecorder } from '#search/server/timing';
 
 import { search } from '../../search';
 import { refreshPokemonSearchDataset } from '../../search/accelerated-adapter';
+import type { PokemonSearchD1Database } from '../../search/d1/types';
+
+type SearchContext = { searchD1?: PokemonSearchD1Database };
 
 /** Returns complete basic card search results. */
 const basic = os
@@ -19,7 +22,7 @@ const basic = os
   })
   .input(pokemonSearchInput)
   .output(searchResult)
-  .handler(async ({ input }) => {
+  .handler(async ({ input, context }) => {
     await refreshPokemonSearchDataset();
     const { q, page, pageSize, lang, orderBy, ambit } = input;
 
@@ -30,6 +33,7 @@ const basic = os
       orderBy,
       dsl: q,
       ambit,
+      d1:  (context as unknown as SearchContext).searchD1,
     });
   });
 
@@ -42,7 +46,7 @@ const essential = os
   })
   .input(pokemonSearchInput)
   .output(essentialSearchResult)
-  .handler(async ({ input }) => {
+  .handler(async ({ input, context }) => {
     const serverStartedAt = performance.now();
     const timing = new SearchTimingRecorder();
     await timing.measure('dataset-status-check', refreshPokemonSearchDataset);
@@ -56,6 +60,7 @@ const essential = os
       dsl: q,
       ambit,
       timing,
+      d1:  (context as unknown as SearchContext).searchD1,
     });
 
     return {

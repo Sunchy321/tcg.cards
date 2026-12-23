@@ -8,3 +8,5 @@ export * from './hearthstone-fts-sql';
 export * from './hearthstone-d1-source';
 export * from './yugioh-d1-snapshot';
 export * from './yugioh-fts-sql';
+export * from './pokemon-d1-snapshot';
+export * from './pokemon-fts-sql';

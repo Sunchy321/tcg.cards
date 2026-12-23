@@ -266,11 +266,11 @@ remote 表所属的 namespace 不会把静态行的维护权转交给远端工�
 
 ## 宝可梦搜索的服务边界
 
-宝可梦搜索投影属于可独立导出的 `pokemon` 领域数据，schema 定义放在 shared source，并且只从 `pokemon` 领域表生成。全量重建在一个 repeatable-read 事务内替换有效卡牌事实、同记录本地化、展示候选印刷与规范化费用字典，然后把当前投影指纹与就绪状态写入共享发布元数据。桌面投影任务在正式领域投影完成后重建该搜索投影。发布该投影时按块把有效行写入目标 PostgreSQL，写入前先把该游戏的发布标记为不可用，完成后再激活匹配的指纹与元数据。投影行不依赖 `pokemon_data` 或 `pokemon_app`，印刷级条件继续使用原 PostgreSQL 搜索路径。版本匹配的卡牌事实、卡文与语言查询在 PostgreSQL 投影上精确执行，精简列表结果由投影中的本地化与展示候选印刷生成。包含印刷条件、不支持能力或发布元数据不匹配的查询回退原 PostgreSQL 搜索路径，完整 basic 结果保持原有契约。
+宝可梦搜索投影属于可独立导出的 `pokemon` 领域数据，schema 定义放在 shared source，并且只从 `pokemon` 领域表生成。全量重建在一个 repeatable-read 事务内替换有效卡牌事实、同记录本地化、展示候选印刷与规范化费用字典，然后把当前投影指纹与就绪状态写入共享发布元数据。桌面投影任务在正式领域投影完成后重建该搜索投影。发布该投影时按块把有效行写入目标 PostgreSQL，写入前先把该游戏的发布标记为不可用，完成后再激活匹配的指纹与元数据。投影行不依赖 `pokemon_data` 或 `pokemon_app`，印刷级条件继续使用原 PostgreSQL 搜索路径。版本匹配的卡牌事实、卡文与语言查询在 PostgreSQL 投影上精确执行，精简列表结果由投影中的本地化与展示候选印刷生成。桌面 D1 发布任务把基础包与全部语言包流式写入同一份原地替换的 D1 快照，只有全部行、FTS 文本与行数校验完成后才激活元数据。当活动 PostgreSQL 的数据版本与发布哈希与该快照一致时，站点把已覆盖的卡牌事实、字面卡文、费用、弱点/抵抗与语言查询交给 D1 执行；印刷条件、正则或 Unicode 大小写文本、binding 不可用及发布版本不匹配的请求回退 PostgreSQL。包含印刷条件、不支持能力或发布元数据不匹配的查询回退原 PostgreSQL 搜索路径，完整 basic 结果保持原有契约。
 
 ## 按游戏隔离的 SQLite 搜索 sidecar
 
-万智牌、炉石与游戏王搜索投影使用不同的 D1 数据库和游戏级 binding（`MAGIC_SEARCH_DB`、`HEARTHSTONE_SEARCH_DB` 与 `YUGIOH_SEARCH_DB`）。它们是搜索投影，不是领域事实权威：版本匹配的查询可精确执行，或提供安全候选交 PostgreSQL 复核。完整覆盖的 essential 列表查询直接从投影返回精简字段；万智牌完整搜索结果、游戏王 basic 结果和独立卡牌详情页仍从 PostgreSQL 读取。不支持的条件、binding 不可用或就绪/版本信息不匹配时，使用现有 PostgreSQL 路径。普通关系表通过 Drizzle SQLite schema API 声明，使 D1 和本地 SQLite 导出复用相同表定义。Drizzle 不建模 SQLite 扩展，因此 FTS5 trigram 虚拟表保留为最小 SQLite SQL。发布与激活仍由独立的搜索发布生命周期负责。
+万智牌、炉石、游戏王与宝可梦搜索投影使用不同的 D1 数据库和游戏级 binding（`MAGIC_SEARCH_DB`、`HEARTHSTONE_SEARCH_DB`、`YUGIOH_SEARCH_DB` 与 `POKEMON_SEARCH_DB`）。它们是搜索投影，不是领域事实权威：版本匹配的查询可精确执行，或提供安全候选交 PostgreSQL 复核。完整覆盖的 essential 列表查询直接从投影返回精简字段；万智牌完整搜索结果、游戏王 basic 结果和独立卡牌详情页仍从 PostgreSQL 读取。不支持的条件、binding 不可用或就绪/版本信息不匹配时，使用现有 PostgreSQL 路径。普通关系表通过 Drizzle SQLite schema API 声明，使 D1 和本地 SQLite 导出复用相同表定义。Drizzle 不建模 SQLite 扩展，因此 FTS5 trigram 虚拟表保留为最小 SQLite SQL。发布与激活仍由独立的搜索发布生命周期负责。
 
 本地搜索包是这些投影的独立只读导出，不是新的领域权威。每款游戏分发一份共享基础 SQLite 库和按语言区分的 SQLite 增量库。桌面 Node 运行时保持文件分离，通过 `node:sqlite` 的 `ATTACH` 打开选中的增量库；查询前必须校验两者的数据版本一致，不再合并生成第二份活动库。这样不同语言包可以复用共享卡牌和部件数据，本地查询入口负责跨附加库的表与 FTS 路由。
 

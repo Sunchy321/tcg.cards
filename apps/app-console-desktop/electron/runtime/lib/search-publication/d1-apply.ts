@@ -1,3 +1,5 @@
+import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
+
 import { TaskBoundarySignal } from '../../../task/registry';
 import type { SearchSnapshotBatch } from './snapshot/snapshot-batch';
 
@@ -18,11 +20,12 @@ const FTS_DELETE_ALL = {
   magic:       'INSERT INTO magic_search_text_fts(magic_search_text_fts) VALUES (\'delete-all\');',
   hearthstone: 'INSERT INTO hearthstone_search_text_fts(hearthstone_search_text_fts) VALUES (\'delete-all\');',
   yugioh:      'INSERT INTO yugioh_search_text_fts(yugioh_search_text_fts) VALUES (\'delete-all\');',
+  pokemon:     'INSERT INTO pokemon_search_text_fts(pokemon_search_text_fts) VALUES (\'delete-all\');',
 } as const;
 
 /** Injected collaborators of the snapshot applier, kept narrow for tests. */
 export interface SearchD1ApplyHooks {
-  game:          'magic' | 'hearthstone' | 'yugioh';
+  game:          SearchPublicationGame;
   /** Opens a fresh batch stream; the applier may stream more than once to rewind. */
   batches(): AsyncIterable<SearchSnapshotBatch>;
   execute(statements: string[]): Promise<SearchD1StatementResult[]>;

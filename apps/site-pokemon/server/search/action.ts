@@ -11,12 +11,16 @@ import type {
 } from '@tcg-cards/model/pokemon/schema/search';
 import { detectAmbit } from '#search/ambit';
 import type { Ambit } from '#search/ambit';
+import type { QueryRequest } from '#search/logical';
 import { searchWithAmbitCeiling } from '#search/server/ambit';
-import type { PostAction } from '#search/server/command';
+import type { CommonServerCommand, PostAction } from '#search/server/command';
 import type { SearchTimingRecorder } from '#search/server/timing';
+import { compileQueryRequest } from '#search/server/translate';
 import { getPokemonDb } from '../utils/pokemon-db';
 import { pokemonPgEssentialSearchAdapter, pokemonPgSearchAdapter } from './accelerated-adapter';
-import { order as orderCommand } from './command-list';
+import * as commandList from './command-list';
+import { PokemonD1EssentialSearchAdapter, PokemonD1SearchAdapter } from './d1/adapter';
+import type { PokemonSearchD1Database } from './d1/types';
 import {
   displayNameSql,
   loadSearchItems,
@@ -38,6 +42,7 @@ export type SearchOption = {
   timing?:   SearchTimingRecorder;
   ambit?:    Ambit;
   database?: Database;
+  d1?:       PokemonSearchD1Database;
 };
 
 /** Measures one optional search execution stage when timing was requested. */
@@ -90,7 +95,7 @@ async function runSearch(
   const database = options.database ?? getPokemonDb();
   const { explicit, pinned } = detectAmbit(dsl);
   const orderByAction = post.find(action => action.phase === 'order-by')?.action
-    ?? orderCommand.call({
+    ?? commandList.order.call({
       operator:  ':',
       qualifier: [],
       value:     orderBy,
@@ -183,16 +188,54 @@ async function runSearch(
   };
 }
 
+/** Recompiles the original PostgreSQL path for a request that left the D1 route. */
+async function runPgSearch(
+  request: QueryRequest,
+  options: SearchOption,
+): Promise<NormalResult> {
+  if (pokemonPgSearchAdapter.plan(request).type === 'exact') {
+    return pokemonPgSearchAdapter.execute(request, options);
+  }
+  const compiled = compileQueryRequest(
+    request,
+    Object.values(commandList) as CommonServerCommand[],
+    CardSearchView,
+  );
+  return await runSearch(compiled.query ?? sql`TRUE`, compiled.post, options, 'basic') as NormalResult;
+}
+
+/** Recompiles the original compact PostgreSQL path for a request that left D1. */
+async function runPgEssential(
+  request: QueryRequest,
+  options: SearchOption,
+): Promise<EssentialNormalResult> {
+  if (pokemonPgEssentialSearchAdapter.plan(request).type === 'exact') {
+    return pokemonPgEssentialSearchAdapter.execute(request, options);
+  }
+  const compiled = compileQueryRequest(
+    request,
+    Object.values(commandList) as CommonServerCommand[],
+    CardSearchView,
+  );
+  return await runSearch(compiled.query ?? sql`TRUE`, compiled.post, options, 'essential') as EssentialNormalResult;
+}
+
 /** Exposes the original PostgreSQL search over cards and localization records. */
 export const search = as
   .table(CardSearchView)
   .handler(async (query, post, options: SearchOption): Promise<NormalResult> => {
     return await runSearch(query, post, options, 'basic') as NormalResult;
-  }, { acceleratedAdapter: pokemonPgSearchAdapter });
+  }, {
+    localAdapter:       new PokemonD1SearchAdapter(runPgSearch),
+    acceleratedAdapter: pokemonPgSearchAdapter,
+  });
 
 /** Runs the compact list search and shapes only fields needed by the results grid. */
 export const essential = as
   .table(CardSearchView)
   .handler(async (query, post, options: SearchOption): Promise<EssentialNormalResult> => {
     return await runSearch(query, post, options, 'essential') as EssentialNormalResult;
-  }, { acceleratedAdapter: pokemonPgEssentialSearchAdapter });
+  }, {
+    localAdapter:       new PokemonD1EssentialSearchAdapter(runPgEssential),
+    acceleratedAdapter: pokemonPgEssentialSearchAdapter,
+  });

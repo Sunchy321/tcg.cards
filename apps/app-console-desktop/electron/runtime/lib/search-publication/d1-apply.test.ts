@@ -211,4 +211,31 @@ describe('search D1 snapshot applier', () => {
   test('the shared FTS mode stays incremental', () => {
     expect(SEARCH_D1_FTS_MODE).toBe('incremental');
   });
+
+  test('rewrites the Pokémon FTS index before its first text segment', async () => {
+    const remote = fakeRemote({ pokemon_search_text_rows: 1 });
+    const batches: SearchSnapshotBatch[] = [
+      frame('meta-clear', ['DELETE FROM pokemon_search_meta;']),
+      {
+        role:             'insert',
+        table:            'pokemon_search_text_rows',
+        final:            true,
+        statements:       ['INSERT INTO pokemon_search_text_rows VALUES (1);'],
+        deleteStatements: ['DELETE FROM pokemon_search_text_rows WHERE locale = \'en\';'],
+        expectedRows:     1,
+      },
+      frame('meta', ['INSERT INTO pokemon_search_meta VALUES (\'ready\', \'1\');']),
+    ];
+    await applySearchSnapshotBatches({
+      game:         'pokemon',
+      batches:      stream(batches),
+      execute:      statements => remote.execute(statements),
+      retryDelayMs: 1,
+    });
+
+    expect(remote.calls[1]!.statements).toEqual([
+      'DELETE FROM pokemon_search_text_rows WHERE locale = \'en\';',
+      'INSERT INTO pokemon_search_text_fts(pokemon_search_text_fts) VALUES (\'delete-all\');',
+    ]);
+  });
 });

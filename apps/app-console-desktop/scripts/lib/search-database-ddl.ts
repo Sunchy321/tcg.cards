@@ -15,6 +15,11 @@ export function yugiohSnapshotDdl(): string {
   return drizzleSchemaExport('db:export:yugioh-search');
 }
 
+/** Exports the Pokémon SQLite search schema from its Drizzle definitions. */
+export function pokemonSnapshotDdl(): string {
+  return drizzleSchemaExport('db:export:pokemon-search');
+}
+
 /** Runs one of the database package's schema export scripts and strips its log prefix. */
 function drizzleSchemaExport(script: string): string {
   const result = execFileSync('bun', ['run', '--filter', '@tcg-cards/db', script], { encoding: 'utf8' });

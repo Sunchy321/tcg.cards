@@ -7,7 +7,9 @@ import type { HearthstoneSearchManifest } from '@tcg-cards/model/hearthstone/sea
 import {
   generateHearthstoneD1SnapshotBatches,
   generateMagicD1SnapshotBatches,
+  generatePokemonD1SnapshotBatches,
   openSearchSnapshotReaderNodeSqlite,
+  pokemonSearchFtsSql,
   projectedSearchQuery,
   snapshotRows,
   yugiohSearchFtsSql,
@@ -44,10 +46,14 @@ const publicationInput = z.discriminatedUnion('game', [
     game:          z.literal('yugioh'),
     pgFingerprint: digest,
   }),
+  z.strictObject({
+    game:          z.literal('pokemon'),
+    pgFingerprint: digest,
+  }),
 ]);
 
 const taskInput = z.strictObject({
-  game:            z.enum(['magic', 'hearthstone', 'yugioh']),
+  game:            z.enum(['magic', 'hearthstone', 'yugioh', 'pokemon']),
   directory:       z.string().trim().min(1),
   target:          z.string().trim().min(1).optional(),
   exportFromLocal: z.boolean().optional(),
@@ -61,6 +67,7 @@ const FTS_PROBE = {
   magic:       'SELECT COUNT(*) AS row_count FROM magic_search_text_fts WHERE magic_search_text_fts MATCH \'the\';',
   hearthstone: 'SELECT COUNT(*) AS row_count FROM hearthstone_search_text_fts WHERE hearthstone_search_text_fts MATCH \'the\';',
   yugioh:      'SELECT COUNT(*) AS row_count FROM yugioh_search_text_fts WHERE yugioh_search_text_fts MATCH \'the\';',
+  pokemon:     'SELECT COUNT(*) AS row_count FROM pokemon_search_text_fts WHERE pokemon_search_text_fts MATCH \'the\';',
 } as const;
 
 /** Builds a separately schedulable publisher that loads one game's search snapshot into remote D1. */
@@ -69,10 +76,10 @@ export function createSearchD1PublicationTask(game: SearchPublicationGame, loadM
   let items: SnapshotItem[] | null = null;
   let latestResult: Record<string, unknown> | null = null;
 
-  /** Opens the validated snapshot readers for one Magic or Yu-Gi-Oh! release. */
+  /** Opens the validated snapshot readers for one package-based release. */
   async function openPackages(
     manifest: SearchPublicationManifest,
-    targetGame: 'magic' | 'yugioh',
+    targetGame: 'magic' | 'yugioh' | 'pokemon',
   ): Promise<{
     base:    SearchSnapshotReader;
     locales: Record<string, SearchSnapshotReader>;
@@ -120,6 +127,22 @@ export function createSearchD1PublicationTask(game: SearchPublicationGame, loadM
           ftsMode:  SEARCH_D1_FTS_MODE,
           sizing:   SIZING,
           ftsSql:   (await loadMagicFtsSql?.()) ?? await yugiohSearchFtsSql(),
+        });
+      } finally {
+        packages.base.close();
+        for (const reader of Object.values(packages.locales)) reader.close();
+      }
+      return;
+    }
+    if (game === 'pokemon') {
+      const packages = await openPackages(manifest, 'pokemon');
+      try {
+        yield* generatePokemonD1SnapshotBatches({
+          manifest: manifest as SearchPublicationManifest & { game: 'pokemon' },
+          packages,
+          ftsMode:  SEARCH_D1_FTS_MODE,
+          sizing:   SIZING,
+          ftsSql:   (await loadMagicFtsSql?.()) ?? await pokemonSearchFtsSql(),
         });
       } finally {
         packages.base.close();
@@ -176,11 +199,17 @@ export function createSearchD1PublicationTask(game: SearchPublicationGame, loadM
               pgFingerprint: source.pgFingerprint,
               buildNumber:   source.buildNumber,
             })
-            : await prepareSearchPublication({
-              game:          'yugioh',
-              directory:     input.directory,
-              pgFingerprint: source.pgFingerprint,
-            });
+            : source.game === 'pokemon'
+              ? await prepareSearchPublication({
+                game:          'pokemon',
+                directory:     input.directory,
+                pgFingerprint: source.pgFingerprint,
+              })
+              : await prepareSearchPublication({
+                game:          'yugioh',
+                directory:     input.directory,
+                pgFingerprint: source.pgFingerprint,
+              });
       } catch (error) {
         console.error('[search-d1-publication] The selected SQLite packages could not be verified.', error);
         throw new Error('搜索数据文件未通过检查，请确认已导出全部语言包后重试。', { cause: error });

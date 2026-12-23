@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import { assertDisposableTestDatabase, createDb } from '@tcg-cards/db';
@@ -17,6 +18,7 @@ import {
   SetLocalization,
 } from '#schema/remote/pokemon';
 import { SearchPublicationMetadata } from '#schema/shared/search-publication';
+import { nodeSqliteD1Binding } from '#search/server/node-sqlite-d1';
 import { mainLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import { selectDefaultPrint } from '@tcg-cards/shared/pokemon/print-selection';
 
@@ -34,12 +36,74 @@ const describePostgres = database == null ? describe.skip : describe;
 
 const dataVersion = 'fixture-version';
 const pgFingerprint = 'a'.repeat(64);
+const D1_RELEASE_HASH = 'd'.repeat(64);
 const activeDataset: PokemonSearchDataset = {
   dataVersion,
   pgFingerprint,
   releaseHash: null,
   ready:       true,
 };
+const d1Dataset: PokemonSearchDataset = {
+  dataVersion,
+  pgFingerprint,
+  releaseHash: D1_RELEASE_HASH,
+  ready:       true,
+};
+
+const D1_DDL = `
+CREATE TABLE pokemon_search_cards (
+  card_id TEXT PRIMARY KEY, ambit TEXT NOT NULL, kind TEXT NOT NULL, subtype TEXT,
+  stage TEXT, level INTEGER, hp INTEGER, retreat INTEGER, retreat_cost TEXT
+);
+CREATE TABLE pokemon_search_card_values (
+  card_id TEXT NOT NULL, field TEXT NOT NULL, position INTEGER NOT NULL, value TEXT NOT NULL,
+  PRIMARY KEY (card_id, field, position)
+);
+CREATE TABLE pokemon_search_card_attacks (
+  card_id TEXT NOT NULL, position INTEGER NOT NULL, cost TEXT NOT NULL, damage TEXT,
+  damage_value INTEGER, damage_modifier TEXT, PRIMARY KEY (card_id, position)
+);
+CREATE TABLE pokemon_search_card_modifiers (
+  card_id TEXT NOT NULL, kind TEXT NOT NULL, position INTEGER NOT NULL, type TEXT NOT NULL,
+  value_kind TEXT, value_text TEXT, value_amount INTEGER, PRIMARY KEY (card_id, kind, position)
+);
+CREATE TABLE pokemon_search_costs (
+  cost TEXT PRIMARY KEY,
+  g INTEGER NOT NULL, r INTEGER NOT NULL, w INTEGER NOT NULL, l INTEGER NOT NULL,
+  p INTEGER NOT NULL, f INTEGER NOT NULL, d INTEGER NOT NULL, m INTEGER NOT NULL,
+  y INTEGER NOT NULL, n INTEGER NOT NULL, c INTEGER NOT NULL
+);
+CREATE TABLE pokemon_search_cost_specials (
+  cost TEXT NOT NULL, symbol TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (cost, symbol)
+);
+CREATE TABLE pokemon_search_card_localizations (
+  card_id TEXT NOT NULL, locale TEXT NOT NULL, name TEXT NOT NULL, ruby_name TEXT,
+  evolves_from TEXT, PRIMARY KEY (card_id, locale)
+);
+CREATE TABLE pokemon_search_card_localization_moves (
+  card_id TEXT NOT NULL, locale TEXT NOT NULL, kind TEXT NOT NULL, position INTEGER NOT NULL,
+  name TEXT NOT NULL, text TEXT, PRIMARY KEY (card_id, locale, kind, position)
+);
+CREATE TABLE pokemon_search_card_localization_texts (
+  card_id TEXT NOT NULL, locale TEXT NOT NULL, kind TEXT NOT NULL, position INTEGER NOT NULL,
+  label TEXT, text TEXT NOT NULL, PRIMARY KEY (card_id, locale, kind, position)
+);
+CREATE TABLE pokemon_search_card_candidates (
+  card_id TEXT NOT NULL, request_locale TEXT NOT NULL, "set" TEXT NOT NULL, set_code TEXT,
+  set_name TEXT, number TEXT NOT NULL, lang TEXT NOT NULL, rarity TEXT,
+  regulation_mark TEXT, stamp TEXT, edition TEXT, release_date TEXT, piece_format TEXT,
+  image_key TEXT, image_width INTEGER, image_height INTEGER,
+  PRIMARY KEY (card_id, request_locale)
+);
+CREATE TABLE pokemon_search_text_rows (
+  text_id INTEGER PRIMARY KEY, card_id TEXT NOT NULL, locale TEXT NOT NULL,
+  kind TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL
+);
+CREATE TABLE pokemon_search_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`;
+
+let d1Database: DatabaseSync | null = null;
+let d1Binding: ReturnType<typeof nodeSqliteD1Binding> | null = null;
 
 const keyA = `aa/${'a'.repeat(64)}.avif`;
 
@@ -421,6 +485,137 @@ async function seedParityFixture() {
   });
 }
 
+/** Seeds the same fixture rows into an in-memory D1 snapshot database. */
+function seedD1Fixture(): ReturnType<typeof nodeSqliteD1Binding> {
+  const database = new DatabaseSync(':memory:');
+  database.exec(D1_DDL);
+  const insertCard = database.prepare(`
+    INSERT INTO pokemon_search_cards (card_id, ambit, kind, subtype, stage, level, hp, retreat, retreat_cost)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  insertCard.run('card-a', 'primary', 'pokemon', 'Basic', 'Basic', 0, 60, 1, '{C}');
+  insertCard.run('card-b', 'primary', 'trainer', 'Supporter', null, null, null, 0, null);
+  insertCard.run('card-c', 'full', 'pokemon', 'Basic', 'Basic', null, 90, null, null);
+
+  const insertValue = database.prepare(
+    'INSERT INTO pokemon_search_card_values (card_id, field, position, value) VALUES (?, ?, ?, ?)',
+  );
+  for (const row of [
+    ['card-a', 'type', 0, 'Lightning'],
+    ['card-a', 'marker', 0, 'Rapid Strike'],
+    ['card-a', 'print-lang', 0, 'en'],
+    ['card-a', 'print-lang', 1, 'ja'],
+    ['card-b', 'marker', 0, 'ACE Spec'],
+    ['card-b', 'print-lang', 0, 'en'],
+    ['card-c', 'type', 0, 'Colorless'],
+    ['card-c', 'print-lang', 0, 'en'],
+  ] as const) {
+    insertValue.run(...row);
+  }
+
+  database.prepare(`
+    INSERT INTO pokemon_search_card_attacks (card_id, position, cost, damage, damage_value, damage_modifier)
+    VALUES (?, ?, ?, ?, ?, ?)`).run('card-a', 0, '{L}', '20', 20, null);
+
+  const insertModifier = database.prepare(`
+    INSERT INTO pokemon_search_card_modifiers (card_id, kind, position, type, value_kind, value_text, value_amount)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  for (const row of [
+    ['card-a', 'weakness', 0, 'F', '×', '×2', 2],
+    ['card-a', 'weakness', 1, 'W', '×', '×2', 2],
+    ['card-a', 'resistance', 0, 'P', '-', '-30', 30],
+  ] as const) {
+    insertModifier.run(...row);
+  }
+
+  const insertCost = database.prepare(`
+    INSERT INTO pokemon_search_costs (cost, g, r, w, l, p, f, d, m, y, n, c)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  insertCost.run('{C}', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
+  insertCost.run('{L}', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0);
+
+  const insertLocalization = database.prepare(`
+    INSERT INTO pokemon_search_card_localizations (card_id, locale, name, ruby_name, evolves_from)
+    VALUES (?, ?, ?, ?, ?)`);
+  for (const row of [
+    ['card-a', 'en', 'Alpha Mouse', 'Alpha', 'Pre'],
+    ['card-a', 'ja', 'アルファ', null, null],
+    ['card-b', 'en', 'Beta Card', null, null],
+    ['card-c', 'en', 'Delta Prize', null, null],
+  ] as const) {
+    insertLocalization.run(...row);
+  }
+
+  const insertMove = database.prepare(`
+    INSERT INTO pokemon_search_card_localization_moves (card_id, locale, kind, position, name, text)
+    VALUES (?, ?, ?, ?, ?, ?)`);
+  for (const row of [
+    ['card-a', 'en', 'ability', 0, 'Overcharge', 'ability body'],
+    ['card-a', 'en', 'attack', 0, 'Quick Attack', 'attack body'],
+    ['card-a', 'ja', 'attack', 0, 'でんげき', 'ja attack'],
+  ] as const) {
+    insertMove.run(...row);
+  }
+
+  const insertText = database.prepare(`
+    INSERT INTO pokemon_search_card_localization_texts (card_id, locale, kind, position, label, text)
+    VALUES (?, ?, ?, ?, ?, ?)`);
+  for (const row of [
+    ['card-a', 'en', 'effect', 0, null, 'effect body'],
+    ['card-a', 'en', 'rule', 0, 'Rule', 'rule body'],
+    ['card-a', 'ja', 'effect', 0, null, 'ja effect'],
+    ['card-b', 'en', 'effect', 0, null, 'beta effect'],
+    ['card-c', 'en', 'effect', 0, null, 'delta effect'],
+  ] as const) {
+    insertText.run(...row);
+  }
+
+  const setNames: Record<string, Record<string, string>> = {
+    'english/test-set':  { en: 'Test Set' },
+    'japanese/test-set': { ja: 'テストセット', en: 'Japanese Test Set' },
+  };
+  const insertCandidate = database.prepare(`
+    INSERT INTO pokemon_search_card_candidates (
+      card_id, request_locale, "set", set_code, set_name, number, lang, rarity,
+      regulation_mark, stamp, edition, release_date, piece_format,
+      image_key, image_width, image_height
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const card of domainCards) {
+    const cardPrints = domainPrints.filter(print => print.cardId === card.cardId);
+    for (const requestLocale of mainLocale.options) {
+      const selected = selectDefaultPrint(cardPrints, requestLocale);
+      if (selected == null) continue;
+      insertCandidate.run(
+        card.cardId,
+        requestLocale,
+        selected.set,
+        selected.set === 'english/test-set' ? 'TST' : 'JP-TST',
+        setNames[selected.set]?.[requestLocale] ?? setNames[selected.set]?.en ?? null,
+        selected.number,
+        selected.lang,
+        selected.rarity,
+        selected.regulationMark,
+        selected.stamp,
+        selected.edition,
+        selected.releaseDate,
+        selected.pieceFormat,
+        selected.imageKey,
+        selected.imageWidth,
+        selected.imageHeight,
+      );
+    }
+  }
+
+  const insertMeta = database.prepare('INSERT INTO pokemon_search_meta (key, value) VALUES (?, ?)');
+  insertMeta.run('data_version', dataVersion);
+  insertMeta.run('release_hash', D1_RELEASE_HASH);
+  insertMeta.run('schema_version', '1');
+  insertMeta.run('ready', '1');
+
+  d1Database = database;
+  d1Binding = nodeSqliteD1Binding(database);
+  return d1Binding;
+}
+
 /** Runs one search action with either the accelerated dataset or the original path. */
 async function run(
   mode: 'search' | 'essential',
@@ -451,11 +646,18 @@ beforeEach(async () => {
   await assertDisposableTestDatabase(database);
   await database.$client.unsafe(cleanTables);
   await seedParityFixture();
+  if (d1Database != null) {
+    d1Database.close();
+  }
+  seedD1Fixture();
 });
 
 afterEach(() => setPokemonSearchDataset(null));
 
 afterAll(async () => {
+  d1Database?.close();
+  d1Database = null;
+  d1Binding = null;
   await database?.$client.end({ timeout: 1 });
 });
 
@@ -503,6 +705,8 @@ describePostgres('Pokémon accelerated search parity', () => {
       const original = await run('essential', q, options ?? {}, null);
       const accelerated = await run('essential', q, options ?? {}, activeDataset);
       expect(accelerated, q).toEqual(original);
+      const d1 = await run('essential', q, { ...(options ?? {}), d1: d1Binding! }, d1Dataset);
+      expect(d1, q).toEqual(original);
     }
   });
 
@@ -511,6 +715,28 @@ describePostgres('Pokémon accelerated search parity', () => {
       const original = await run('search', q, { lang: 'zhs' }, null);
       const accelerated = await run('search', q, { lang: 'zhs' }, activeDataset);
       expect(accelerated, q).toEqual(original);
+      const d1 = await run('search', q, { lang: 'zhs', d1: d1Binding! }, d1Dataset);
+      expect(d1, q).toEqual(original);
+    }
+  });
+
+  test('falls back without stale results when the D1 snapshot is missing or mismatched', async () => {
+    const original = await run('essential', 'name:Alpha', { lang: 'en' }, null);
+
+    d1Database!.prepare('UPDATE pokemon_search_meta SET value = ? WHERE key = ?')
+      .run('m'.repeat(64), 'release_hash');
+    const mismatch = await run('essential', 'name:Alpha', { lang: 'en', d1: d1Binding! }, d1Dataset);
+    expect(mismatch).toEqual(original);
+
+    const empty = new DatabaseSync(':memory:');
+    try {
+      const missing = await run('essential', 'name:Alpha', {
+        lang: 'en',
+        d1:   nodeSqliteD1Binding(empty),
+      }, d1Dataset);
+      expect(missing).toEqual(original);
+    } finally {
+      empty.close();
     }
   });
 
