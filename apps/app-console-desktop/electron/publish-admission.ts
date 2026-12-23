@@ -8,6 +8,7 @@ export const PUBLISH_GAME_LABELS: Record<AdmissionGame, string> = {
   hearthstone: '炉石传说',
   yugioh:      '游戏王',
   shadowverse: '影之诗',
+  pokemon:     '宝可梦',
 };
 
 /**

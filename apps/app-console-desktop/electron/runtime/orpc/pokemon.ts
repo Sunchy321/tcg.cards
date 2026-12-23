@@ -40,6 +40,7 @@ import {
   pokemonProjectionHistoryTask as pokemonProjectionHistoryTaskSchema,
   pokemonProjectionIdentityHistoryEntry as pokemonProjectionIdentityHistoryEntrySchema,
 } from '@tcg-cards/model/pokemon/projection';
+import { pokemonPublishState as pokemonPublishStateSchema } from '@tcg-cards/model/pokemon/publish';
 
 import { resolvePath } from '../lib/game-paths';
 import {
@@ -102,6 +103,8 @@ import {
   listPendingDriftEvents,
 } from '../lib/pokemon/projection/confirmation';
 import { listPokemonProjectionHistory } from '../lib/pokemon/projection/run';
+import { getIncompletePokemonPublishBatch, listPokemonPublishBatches } from '../lib/pokemon/publish';
+import { getPokemonPublishTarget } from '../lib/pokemon/publish-target';
 import { getLocalDb } from '../lib/local-db';
 import { readLocalDatabaseUrl } from '../runtime-config';
 import { inspectCardCorpus, readLatestImportAt } from '../lib/pokemon/cardcorpus/state';
@@ -480,11 +483,26 @@ const redownloadCardImageSourceProcedure = os
     }
   });
 
+/** Recent domain publish batches and unfinished work for one configured target. */
+const getPublishStateProcedure = os
+  .input(z.strictObject({ target: z.string().trim().min(1).optional() }))
+  .output(pokemonPublishStateSchema)
+  .handler(async ({ input }) => {
+    if (!readLocalDatabaseUrl() || getPokemonPublishTarget(input.target) == null) {
+      return { incomplete: null, batches: [] };
+    }
+    return {
+      incomplete: await getIncompletePokemonPublishBatch(input.target),
+      batches:    await listPokemonPublishBatches(20, input.target),
+    };
+  });
+
 /** Desktop procedures for the Pokémon CardCorpus data source and projection. */
 export const pokemonRouter = {
   getDataState,
   listImportHistory,
   listProjectionHistory,
+  getPublishState:                 getPublishStateProcedure,
   getCardImageWorkspace,
   downloadCardImageTarget,
   uploadCardImageManual,

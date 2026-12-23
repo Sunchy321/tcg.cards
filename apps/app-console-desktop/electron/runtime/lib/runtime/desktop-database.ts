@@ -221,3 +221,16 @@ export async function resolveYugiohPublishTarget(input: {
     connectionString: input.connectionString,
   });
 }
+
+/** Pokémon publish target identity resolved from one explicit connection string. */
+export async function resolvePokemonPublishTarget(input: {
+  game:             string;
+  target:           string;
+  connectionString: string;
+}): Promise<ResolvedHearthstonePublishTarget> {
+  return await resolveHearthstonePublishTarget({
+    game:             input.game,
+    target:           input.target,
+    connectionString: input.connectionString,
+  });
+}

@@ -176,7 +176,7 @@ export interface TaskDescription {
 }
 
 /** Games whose data a publish admission can be requested for. */
-export type AdmissionGame = 'magic' | 'hearthstone' | 'yugioh' | 'shadowverse';
+export type AdmissionGame = 'magic' | 'hearthstone' | 'yugioh' | 'shadowverse' | 'pokemon';
 
 /** A control or progress notification sent from one Worker to the task host. */
 export interface WorkerMessage {

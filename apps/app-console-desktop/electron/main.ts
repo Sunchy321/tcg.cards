@@ -372,7 +372,7 @@ async function resolveAccountPublishLaunch(
 
 /** Reports whether one value names a game the admission system knows. */
 function isAdmissionGame(value: string): value is AdmissionGame {
-  return value === 'magic' || value === 'hearthstone' || value === 'yugioh' || value === 'shadowverse';
+  return value === 'magic' || value === 'hearthstone' || value === 'yugioh' || value === 'shadowverse' || value === 'pokemon';
 }
 
 /** Applies a new settings revision to the service process before its next operation. */

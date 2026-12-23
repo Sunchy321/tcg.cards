@@ -4,6 +4,10 @@ import {
 } from '../runtime/lib/pokemon/card-image/constants';
 import { cardCorpusImporterVersion, cardCorpusImportTaskType } from '../runtime/lib/pokemon/cardcorpus/constants';
 import { pokemonProjectionTaskType, pokemonProjectorVersion } from '../runtime/lib/pokemon/projection/constants';
+import { publishPokemonData } from '../runtime/lib/pokemon/publish';
+import { pokemonPublishSteps, type PokemonPublishStep } from '../runtime/lib/pokemon/publish-progress';
+import { requirePokemonPublishTarget } from '../runtime/lib/pokemon/publish-target';
+import { publicationTask } from './publication';
 import { registerTask } from './registry';
 
 registerTask({
@@ -37,6 +41,41 @@ registerTask({
   async load() {
     return {
       default: (await import('../runtime/lib/pokemon/task/card-image-download/definition')).cardImageDownloadTaskDefinition,
+    };
+  },
+});
+
+/** Reads one string launch parameter without exposing the rest of the task payload. */
+function text(params: Record<string, unknown>, key: string) {
+  return typeof params[key] === 'string' ? params[key] as string : '';
+}
+
+registerTask({
+  taskType:            'pokemon_publish',
+  label:               '宝可梦卡牌数据发布',
+  version:             '2026-12-23:v1',
+  supportsResume:      true,
+  admission:           { game: 'pokemon', connection: 'direct' },
+  publishConfirmation: params => ({ target: text(params, 'target'), scope: '全部宝可梦卡牌数据' }),
+  scope:               params => ({
+    type:     'publish_stream',
+    key:      `pokemon:${text(params, 'target')}`,
+    snapshot: { game: 'pokemon', target: text(params, 'target') },
+  }),
+  async load() {
+    return {
+      default: publicationTask<PokemonPublishStep>(
+        () => ['prepare', 'publish', 'verify'],
+        pokemonPublishSteps,
+        async (context, onProgress) => ({
+          ...await publishPokemonData({
+            operatorUserId: typeof context.params.operatorUserId === 'string' ? context.params.operatorUserId : undefined,
+            target:         requirePokemonPublishTarget(text(context.params, 'target'), text(context.params, 'targetFingerprint')).target,
+            onProgress,
+          }),
+        }),
+        'durable',
+      ),
     };
   },
 });

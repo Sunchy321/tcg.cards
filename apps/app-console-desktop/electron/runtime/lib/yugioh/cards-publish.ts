@@ -24,8 +24,8 @@ import {
   Card as RemoteCard,
   CardLocalization as RemoteCardLocalization,
   CardNameVariant as RemoteCardNameVariant,
-  PublishLedger,
 } from '@tcg-cards/db/schema/remote/yugioh';
+import { PublishLedger } from '@tcg-cards/db/schema/remote/publish';
 import {
   SearchCard as LocalSearchCard,
   SearchCardLocalization as LocalSearchCardLocalization,
@@ -36,6 +36,15 @@ import { resolveYugiohPublishTarget } from '../runtime/desktop-database';
 import { getYugiohLocalDb } from './yugioh-local-db';
 import type { ReportProgress } from './publish-progress';
 import { requireYugiohPublishTarget } from './publish-target';
+
+/** Shared publish stream used by Yu-Gi-Oh! domain publication. */
+const YUGIOH_PUBLISH_TYPE = 'card_data';
+
+/** Shared publish ledger generation identity recorded for Yu-Gi-Oh! card data. */
+const YUGIOH_GENERATION_FINGERPRINT = 'yugioh-card-data/v1';
+
+/** Shared publish ledger generation order used by the single Yu-Gi-Oh! stream. */
+const YUGIOH_GENERATION_ORDER = 1;
 
 /** Complete shared-domain card bundle included in local and remote manifests. */
 export interface PublishCardRow {
@@ -704,7 +713,11 @@ export async function executeYugiohPublishBatch(
     const remoteCards = await loadRemotePublishCards(remoteDb);
     const remoteLedger = await remoteDb.select()
       .from(PublishLedger)
-      .where(and(eq(PublishLedger.game, target.game), eq(PublishLedger.target, target.target)))
+      .where(and(
+        eq(PublishLedger.game, target.game),
+        eq(PublishLedger.target, target.target),
+        eq(PublishLedger.publishType, YUGIOH_PUBLISH_TYPE),
+      ))
       .limit(1)
       .then(rows => rows[0] ?? null);
     const remotePlan = buildCardPublishPlan(remoteCards, new Map());
@@ -837,26 +850,37 @@ export async function executeYugiohPublishBatch(
 
     await remoteDb.transaction(async tx => {
       await tx.insert(PublishLedger).values({
-        game:              target.game,
-        target:            target.target,
-        targetFingerprint: target.targetFingerprint,
-        batchId:           batch.id,
-        operatorUserId:    options?.operatorUserId ?? null,
-        manifestHash:      batch.manifestHash,
-        totalRowCount:     batch.totalRowCount,
-        changedRowCount:   batch.changedRowCount,
+        game:                  target.game,
+        target:                target.target,
+        publishType:           YUGIOH_PUBLISH_TYPE,
+        targetFingerprint:     target.targetFingerprint,
+        batchId:               batch.id,
+        operatorUserId:        options?.operatorUserId ?? null,
+        // The shared ledger schema carries a Hearthstone build range; Yu-Gi-Oh!
+        // has no build concept, so a placeholder range satisfies the NOT NULL gates.
+        buildMin:              1,
+        buildMax:              1,
+        generationFingerprint: YUGIOH_GENERATION_FINGERPRINT,
+        generationOrder:       YUGIOH_GENERATION_ORDER,
+        manifestHash:          batch.manifestHash,
+        totalRowCount:         batch.totalRowCount,
+        changedRowCount:       batch.changedRowCount,
         publishedAt,
       }).onConflictDoUpdate({
-        target: [PublishLedger.game, PublishLedger.target],
+        target: [PublishLedger.game, PublishLedger.target, PublishLedger.publishType],
         set:    {
-          targetFingerprint: target.targetFingerprint,
-          batchId:           batch.id,
-          operatorUserId:    options?.operatorUserId ?? null,
-          manifestHash:      batch.manifestHash,
-          totalRowCount:     batch.totalRowCount,
-          changedRowCount:   batch.changedRowCount,
+          targetFingerprint:     target.targetFingerprint,
+          batchId:               batch.id,
+          operatorUserId:        options?.operatorUserId ?? null,
+          buildMin:              1,
+          buildMax:              1,
+          generationFingerprint: YUGIOH_GENERATION_FINGERPRINT,
+          generationOrder:       YUGIOH_GENERATION_ORDER,
+          manifestHash:          batch.manifestHash,
+          totalRowCount:         batch.totalRowCount,
+          changedRowCount:       batch.changedRowCount,
           publishedAt,
-          updatedAt:         publishedAt,
+          updatedAt:             publishedAt,
         },
       });
       await activateSearchPublication(

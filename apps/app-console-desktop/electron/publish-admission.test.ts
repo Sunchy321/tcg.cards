@@ -82,7 +82,7 @@ test('a missing session refuses before any request is made', async () => {
 
 test('direct database publishing works without a Console session or reachable backend for every game', async () => {
   const { service } = fixture('http://127.0.0.1:1');
-  for (const game of ['magic', 'hearthstone', 'yugioh', 'shadowverse'] as const) {
+  for (const game of ['magic', 'hearthstone', 'yugioh', 'shadowverse', 'pokemon'] as const) {
     assert.equal(await admitPublish(service, game, 'direct'), undefined);
   }
 });

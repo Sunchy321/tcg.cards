@@ -199,6 +199,13 @@ export function getGameNavItems(game: Game): ConsoleNavLink[] {
           { label: '身份变化确认', icon: 'i-lucide-shield-alert', to: `/${game}/drift` },
         ],
       },
+      {
+        label:    '数据发布',
+        icon:     'i-lucide-upload',
+        children: [
+          { label: '发布', icon: 'i-lucide-upload', to: `/${game}/publish` },
+        ],
+      },
     );
   } else if (game === 'yugioh') {
     items.push(
