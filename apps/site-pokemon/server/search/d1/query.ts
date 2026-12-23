@@ -205,8 +205,45 @@ function textPredicate(expression: SQL, term: string, operator: ':' | '=', negat
   return negated ? not(match) : match;
 }
 
+/** Additional compile modes used by the attached local SQLite runtime. */
+export type PokemonD1CompileOptions = {
+  /** Attached schema whose FTS table can accelerate positive full-text wording matches. */
+  localTextSchema?: string;
+};
+
+/** Builds the FTS-backed full-wording candidate predicate on the attached locale package. */
+function localTextFtsPredicate(
+  term: string,
+  operator: ':' | '=',
+  schema: string,
+): SQL {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(schema)) {
+    throw new Error('Invalid attached Pokémon text package schema.');
+  }
+  const escaped = escapeLike(term);
+  const pattern = operator === ':' ? `%${escaped}%` : escaped;
+  const phrase = `"${term.replaceAll('"', '""')}"`;
+  const ftsTable = sql.raw(`"${schema}"."pokemon_search_text_fts"`);
+  return sql`EXISTS (
+    SELECT 1 FROM pokemon_search_text_rows text_row
+    WHERE text_row.card_id = c.card_id
+      AND text_row.locale = l.locale
+      AND text_row.kind = 'text'
+      AND text_row.body LIKE ${pattern} ESCAPE '\\'
+      AND text_row.text_id IN (
+        SELECT rowid FROM ${ftsTable}
+        WHERE ${sql.raw('pokemon_search_text_fts')} MATCH ${phrase}
+      )
+  )`;
+}
+
 /** Compiles one text command using the resolved value groups. */
-function compileTextCommand(command: ResolvedCommand, expression: SQL, raw = false): SQL {
+function compileTextCommand(
+  command: ResolvedCommand,
+  expression: SQL,
+  raw = false,
+  options?: PokemonD1CompileOptions,
+): SQL {
   if (typeof command.value !== 'string') {
     throw new QueryError({ type: 'invalid-query' });
   }
@@ -216,7 +253,19 @@ function compileTextCommand(command: ResolvedCommand, expression: SQL, raw = fal
   }
   const negated = !raw && command.qualifier.includes('!');
   const groups = command.argType === 'id' ? splitValueGroups(command.value) : [[command.value]];
-  return matchValueGroups(groups, term => textPredicate(expression, term, operator, negated));
+  const localTextSchema = options?.localTextSchema;
+  return matchValueGroups(groups, term => {
+    const predicate = textPredicate(expression, term, operator, negated);
+    if (localTextSchema == null
+      || raw
+      || command.commandId !== 'text'
+      || negated
+      || [...term].length < 3
+      || !/^[\x20-\x7e]+$/.test(term)) {
+      return predicate;
+    }
+    return andAll([predicate, localTextFtsPredicate(term, operator, localTextSchema)]);
+  });
 }
 
 /** Quotes a static identifier or enum literal for a generated SQLite expression. */
@@ -636,26 +685,28 @@ function compileModifierCommand(kind: PokemonModifierKind, command: ResolvedComm
 }
 
 /** Compiles one leaf command into a SQLite predicate against c/l/a aliases. */
-function compileLeaf(command: ResolvedCommand): SQL {
+function compileLeaf(command: ResolvedCommand, options?: PokemonD1CompileOptions): SQL {
   const id = command.commandId;
   switch (id) {
   case 'raw':
-    return compileTextCommand(command, sql`l.name`, true);
+    return compileTextCommand(command, sql`l.name`, true, options);
   case 'name':
-    return compileTextCommand(command, sql`l.name`);
+    return compileTextCommand(command, sql`l.name`, false, options);
   case 'text':
-    return compileTextCommand(command, localizationTextSql());
+    return compileTextCommand(command, localizationTextSql(), false, options);
   case 'attack':
     return compileTextCommand(
       command,
       command.qualifier.includes('!') ? allAttackNamesSql() : attackNameSql(),
+      false,
+      options,
     );
   case 'ability':
-    return compileTextCommand(command, abilityNamesSql());
+    return compileTextCommand(command, abilityNamesSql(), false, options);
   case 'rule':
-    return compileTextCommand(command, rulesTextSql());
+    return compileTextCommand(command, rulesTextSql(), false, options);
   case 'evolves-from':
-    return compileTextCommand(command, sql`l.evolves_from`);
+    return compileTextCommand(command, sql`l.evolves_from`, false, options);
   case 'kind': {
     if (typeof command.value !== 'string' || (command.operator !== ':' && command.operator !== '=')) {
       throw new QueryError({ type: 'invalid-query' });
@@ -855,20 +906,23 @@ function compileRetreat(command: ResolvedCommand): SQL {
 }
 
 /** Compiles one logical query tree into a D1 SQLite predicate. */
-function compileNode(query: LogicalQuery): SQL {
+function compileNode(query: LogicalQuery, options?: PokemonD1CompileOptions): SQL {
   if (query.kind === 'leaf') {
-    return compileLeaf(query.command);
+    return compileLeaf(query.command, options);
   }
   if (query.kind === 'not') {
-    return not(compileNode(query.expr));
+    return not(compileNode(query.expr, options));
   }
-  const children = query.exprs.map(compileNode);
+  const children = query.exprs.map(child => compileNode(child, options));
   return query.kind === 'and' ? andAll(children) : orAll(children);
 }
 
 /** Compiles the full filter tree for the D1 SQLite query. */
-export function compilePokemonD1Filter(query: LogicalQuery | null): SQL {
-  return query == null ? sql`1 = 1` : compileNode(query);
+export function compilePokemonD1Filter(
+  query: LogicalQuery | null,
+  options?: PokemonD1CompileOptions,
+): SQL {
+  return query == null ? sql`1 = 1` : compileNode(query, options);
 }
 
 /** Builds the ambit rank ceiling predicate for the D1 card alias. */

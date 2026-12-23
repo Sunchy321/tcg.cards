@@ -15,7 +15,7 @@ import type { LocalSearchPackageMetadata } from '../local-search-sqlite';
 import { computeSearchReleaseHash, sha256File } from './manifest';
 
 const activePackageFile = z.strictObject({
-  game:          z.enum(['magic', 'hearthstone', 'yugioh']),
+  game:          z.enum(['magic', 'hearthstone', 'yugioh', 'pokemon']),
   locale:        z.string().min(1),
   dataVersion:   z.string().min(1),
   schemaVersion: z.number().int().positive(),

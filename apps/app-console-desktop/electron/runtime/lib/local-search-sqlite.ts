@@ -172,6 +172,7 @@ export function openLocalSearchSession(input: {
     }
 
     createMetadataView(database, input.game, metadataTable);
+    createSearchViews(database, input.game, metadataTable);
     database.exec('PRAGMA query_only = ON');
     return {
       database,
@@ -203,6 +204,30 @@ function createMetadataView(
       SELECT key, value FROM search_locale.${table}
       WHERE key NOT IN (${sharedKeys});
   `);
+}
+
+/** Routes plain search-table reads to the attached base and locale packages. */
+function createSearchViews(
+  database: DatabaseSync,
+  game: SearchPublicationGame,
+  metadataTable: string,
+): void {
+  const ignored = new Set([metadataTable]);
+  const baseTables = packageTables[game].base.filter(table => !ignored.has(table) && !table.endsWith('_fts'));
+  const localeTables = packageTables[game].locale.filter(table => !ignored.has(table) && !table.endsWith('_fts'));
+  const baseSet = new Set(baseTables);
+  const localeSet = new Set(localeTables);
+  const tables = new Set([...baseTables, ...localeTables]);
+  for (const table of tables) {
+    const inBase = baseSet.has(table);
+    const inLocale = localeSet.has(table);
+    const select = inBase && inLocale
+      ? `SELECT * FROM search_base.${table} UNION ALL SELECT * FROM search_locale.${table}`
+      : inBase
+        ? `SELECT * FROM search_base.${table}`
+        : `SELECT * FROM search_locale.${table}`;
+    database.exec(`CREATE TEMP VIEW ${table} AS ${select};`);
+  }
 }
 
 /** Converts a filesystem path into a read-only SQLite URI. */

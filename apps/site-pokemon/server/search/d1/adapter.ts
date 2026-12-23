@@ -26,7 +26,7 @@ import { planCoverage } from '#search/logical';
 import { searchWithAmbitCeiling } from '#search/server/ambit';
 
 import { getPokemonDb } from '../../utils/pokemon-db';
-import { getPokemonSearchDataset, type PokemonSearchDataset } from '../accelerated-adapter';
+import { getPokemonSearchDataset } from '../accelerated-adapter';
 import type { SearchOption } from '../action';
 import { loadSearchItems } from '../items';
 import {
@@ -36,10 +36,12 @@ import {
   pokemonAmbitCeilingSql,
   pokemonD1Descriptor,
   pokemonD1LocaleRankSql,
+  type PokemonD1CompileOptions,
 } from './query';
+import type { PokemonSearchD1Database } from './types';
 
 /** One projected card and display localization returned by the D1 query. */
-type ProjectedItem = {
+export type ProjectedItem = {
   cardId:   string;
   ambit:    string;
   locale:   string | null;
@@ -79,8 +81,15 @@ type ProjectedPage = {
   items: ProjectedItem[];
 };
 
+/** Release identity required from one snapshot before its rows are accepted. */
+type SnapshotExpectation = {
+  dataVersion:        string;
+  releaseHash:        string | null;
+  requireReleaseHash: boolean;
+};
+
 /** Signals that the D1 snapshot belongs to a different release than the active PG dataset. */
-class PokemonD1SnapshotMismatch extends Error {}
+export class PokemonD1SnapshotMismatch extends Error {}
 
 /** Parses a JSON array of strings returned by SQLite's JSON functions. */
 function parseStringArray(value: string | null): string[] {
@@ -94,15 +103,18 @@ function parseStringArray(value: string | null): string[] {
   return parsed;
 }
 
-/** Confirms the D1 snapshot metadata matches the active PostgreSQL search release. */
+/** Confirms the snapshot metadata matches the requirement for this execution path. */
 function metadataMatches(
   row: { dataVersion: string, releaseHash: string, schemaVersion: string, ready: string },
-  dataset: PokemonSearchDataset,
+  expectation: SnapshotExpectation,
 ): boolean {
   return row.ready === '1'
-    && row.dataVersion === dataset.dataVersion
-    && row.releaseHash === dataset.releaseHash
-    && row.schemaVersion === String(LOCAL_SEARCH_SCHEMA_VERSIONS.pokemon);
+    && row.dataVersion === expectation.dataVersion
+    && row.schemaVersion === String(LOCAL_SEARCH_SCHEMA_VERSIONS.pokemon)
+    && (!expectation.requireReleaseHash
+      || (expectation.releaseHash != null
+        && expectation.releaseHash !== ''
+        && row.releaseHash === expectation.releaseHash));
 }
 
 /** Builds the one-page D1 query with metadata, totals, display fields, and candidates. */
@@ -112,7 +124,7 @@ async function queryD1Page(
   filter: SQL,
   options: SearchOption,
   ceiling: Ambit | null,
-  dataset: PokemonSearchDataset,
+  expectation: SnapshotExpectation,
 ): Promise<ProjectedPage> {
   const { SearchCard: CardTable } = pokemonSearchSchema;
   const c = alias(CardTable, 'c');
@@ -237,7 +249,7 @@ async function queryD1Page(
       schemaVersion: first.schemaVersion,
       ready:         first.ready,
     };
-  if (!metadataMatches(metadataRow, dataset)) {
+  if (!metadataMatches(metadataRow, expectation)) {
     throw new PokemonD1SnapshotMismatch();
   }
 
@@ -289,6 +301,43 @@ async function queryD1Page(
   };
 }
 
+/** Executes one covered page query across the shared ambit ladder on any SQLite snapshot. */
+export async function searchPokemonSnapshot(input: {
+  binding:     PokemonSearchD1Database;
+  request:     QueryRequest;
+  options:     SearchOption;
+  expectation: { dataVersion: string, releaseHash?: string | null, requireReleaseHash: boolean };
+  compile?:    PokemonD1CompileOptions;
+}): Promise<{ items: ProjectedItem[], total: number, landing: Ambit, elapsed: number } | null> {
+  const started = performance.now();
+  const compile = () => compilePokemonD1Filter(input.request.filter, input.compile);
+  const filter = input.options.timing == null
+    ? compile()
+    : input.options.timing.measureSync('query-compilation', compile);
+  const { explicit, pinned } = detectAmbit(input.options.dsl);
+  const db = drizzle(input.binding, { schema: pokemonSearchSchema });
+  const expectation: SnapshotExpectation = {
+    dataVersion:        input.expectation.dataVersion,
+    releaseHash:        input.expectation.releaseHash ?? null,
+    requireReleaseHash: input.expectation.requireReleaseHash,
+  };
+  const stepped = await searchWithAmbitCeiling({
+    pinned,
+    explicit,
+    start: input.options.ambit,
+    run:   ceiling => input.options.timing == null
+      ? queryD1Page(db, input.request, filter, input.options, ceiling, expectation)
+      : input.options.timing.measure('database-search-query', () =>
+        queryD1Page(db, input.request, filter, input.options, ceiling, expectation)),
+  });
+  return {
+    items:   stepped.result.items,
+    total:   stepped.result.total,
+    landing: stepped.landing,
+    elapsed: Math.round(performance.now() - started),
+  };
+}
+
 /** Executes one fully covered D1 request across the shared ambit ladder. */
 async function runD1Search(
   request: QueryRequest,
@@ -300,36 +349,27 @@ async function runD1Search(
     return null;
   }
 
-  const started = performance.now();
-  const compile = () => compilePokemonD1Filter(request.filter);
-  const filter = options.timing == null
-    ? compile()
-    : options.timing.measureSync('query-compilation', compile);
-  const { explicit, pinned } = detectAmbit(options.dsl);
-  const db = drizzle(options.d1, { schema: pokemonSearchSchema });
-
   try {
-    const stepped = await searchWithAmbitCeiling({
-      pinned,
-      explicit,
-      start: options.ambit,
-      run:   ceiling => options.timing == null
-        ? queryD1Page(db, request, filter, options, ceiling, dataset)
-        : options.timing.measure('database-search-query', () =>
-          queryD1Page(db, request, filter, options, ceiling, dataset)),
+    const page = await searchPokemonSnapshot({
+      binding:     options.d1,
+      request,
+      options,
+      expectation: {
+        dataVersion:        dataset.dataVersion,
+        releaseHash:        dataset.releaseHash,
+        requireReleaseHash: true,
+      },
     });
+    if (page == null) {
+      return null;
+    }
     const current = getPokemonSearchDataset();
     if (current == null
       || current.dataVersion !== dataset.dataVersion
       || current.releaseHash !== dataset.releaseHash) {
       return null;
     }
-    return {
-      items:   stepped.result.items,
-      total:   stepped.result.total,
-      landing: stepped.landing,
-      elapsed: Math.round(performance.now() - started),
-    };
+    return page;
   } catch (error) {
     if (error instanceof QueryError) {
       throw error;

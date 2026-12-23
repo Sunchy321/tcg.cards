@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { isAbsolute, join } from 'node:path';
 import { locale as hearthstoneLocale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { locale as magicLocale } from '@tcg-cards/model/magic/schema/basic';
+import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import { yugiohLocale } from '@tcg-cards/model/user-config';
 import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
 
@@ -44,7 +45,9 @@ export function createSearchExportTask(
         ? magicLocale.options
         : game === 'hearthstone'
           ? hearthstoneLocale.options
-          : yugiohLocale.options;
+          : game === 'pokemon'
+            ? pokemonLocale.options
+            : yugiohLocale.options;
       const total = locales.length + 1;
       const exportStage: TaskStageDefinition = {
         key:          'export_search_sqlite',
@@ -87,6 +90,9 @@ export function createSearchExportTask(
                     : undefined,
                   onFileWritten,
                 );
+              } else if (game === 'pokemon') {
+                const { exportPokemonSearch } = await import('./export-pokemon');
+                await exportPokemonSearch(connection, temporary, locales, ddl.pokemon, onFileWritten);
               } else {
                 const { exportYugiohSearch } = await import('./export-yugioh');
                 await exportYugiohSearch(connection, temporary, locales, ddl.yugioh, onFileWritten);

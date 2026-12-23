@@ -12,6 +12,7 @@
     "build": "nuxt build --dotenv .env.production",
     "dev": "nuxt dev",
     "preview": "nuxt preview",
+    "search:local": "bun scripts/search-local.ts",
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
