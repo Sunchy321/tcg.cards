@@ -32,6 +32,8 @@ export interface SearchActivationReport {
 export interface SearchActivationOptions {
   /** Receives each unit outcome as soon as that unit finishes. */
   onOutcome?: (outcome: SearchActivationUnitOutcome) => Promise<void> | void;
+  /** Returns an error to abort with when a unit failure must not be contained (for task boundaries). */
+  interrupt?: (error: unknown) => Error | null;
 }
 
 /**
@@ -66,6 +68,8 @@ export async function runSearchActivationUnits(
         durationMs: Math.max(0, Date.now() - startedAt),
       };
     } catch (error) {
+      const interruption = options.interrupt?.(error);
+      if (interruption) throw interruption;
       outcome = {
         key:        unit.key,
         label:      unit.label,

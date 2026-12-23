@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { locale as hearthstoneLocale } from '@tcg-cards/model/hearthstone/schema/basic';
 import { locale as magicLocale } from '@tcg-cards/model/magic/schema/basic';
@@ -6,10 +6,9 @@ import { locale as pokemonLocale } from '@tcg-cards/model/pokemon/schema/basic';
 import { yugiohLocale } from '@tcg-cards/model/user-config';
 import type { SearchPublicationGame } from '@tcg-cards/model/search/publication';
 
-import { TaskBoundarySignal } from '../../../task/registry';
 import type { TaskDefinition, TaskStageDefinition } from '../../../task/registry';
-import { readLocalDatabaseUrl } from '../../runtime-config';
 import { createSearchD1PublicationTask } from './d1-task';
+import { createSearchSqliteExportStage } from './export-stage';
 import { createSearchPublicationTask } from './task';
 import { HEARTHSTONE_PUBLISH_ROWS } from './export-files';
 
@@ -48,73 +47,46 @@ export function createSearchExportTask(
           : game === 'pokemon'
             ? pokemonLocale.options
             : yugiohLocale.options;
-      const total = locales.length + 1;
-      const exportStage: TaskStageDefinition = {
-        key:          'export_search_sqlite',
-        label:        '导出搜索数据',
-        total,
-        progressMode: 'bounded',
-        async run(context) {
-          const connection = readLocalDatabaseUrl();
-          if (!connection) throw new Error('请先在设置中填写本地数据库连接。');
-          const output = join(directory, context.taskRunId);
-          const manifest = join(output, 'search-publication-input.json');
-          const complete = await readFile(manifest).then(() => true, (error: NodeJS.ErrnoException) => {
-            if (error.code === 'ENOENT') return false;
-            throw error;
-          });
-          let done = 0;
-          /** Reports progress after one package and its metadata have been saved. */
-          async function onFileWritten() {
-            await context.progress(++done);
-          }
-          if (!complete) {
-            await mkdir(directory, { recursive: true });
-            const temporary = await mkdtemp(join(directory, `.${context.taskRunId}-`));
-            try {
-              const { default: ddl } = await import('virtual:desktop-search-export-ddl');
-              if (game === 'magic') {
-                const { exportMagicSearch } = await import('./export-magic');
-                await exportMagicSearch(connection, temporary, locales, ddl.magic, onFileWritten);
-              } else if (game === 'hearthstone') {
-                const { exportHearthstoneSearch } = await import('./export-hearthstone');
-                await exportHearthstoneSearch(
-                  connection,
-                  temporary,
-                  locales,
-                  ddl.hearthstone,
-                  updateD1
-                    ? async rows => {
-                      await writeFile(join(temporary, HEARTHSTONE_PUBLISH_ROWS), JSON.stringify(rows));
-                    }
-                    : undefined,
-                  onFileWritten,
-                );
-              } else if (game === 'pokemon') {
-                const { exportPokemonSearch } = await import('./export-pokemon');
-                await exportPokemonSearch(connection, temporary, locales, ddl.pokemon, onFileWritten);
-              } else {
-                const { exportYugiohSearch } = await import('./export-yugioh');
-                await exportYugiohSearch(connection, temporary, locales, ddl.yugioh, onFileWritten);
-              }
-              await context.checkpoint({});
-              await rename(temporary, output);
-            } catch (error) {
-              if (error instanceof TaskBoundarySignal) throw error;
-              const sqliteError = error as { code?: string, errcode?: number };
-              if (sqliteError?.code === 'ENOSPC' || sqliteError?.errcode === 13) {
-                throw new Error('导出目录所在磁盘空间不足，请释放空间或更换导出目录后重试。', { cause: error });
-              }
-              console.error('[search-export]', error instanceof Error ? error.name : 'Error');
-              throw new Error('无法导出搜索数据，请检查本地搜索数据和导出目录后重试。', { cause: error });
-            } finally {
-              await rm(temporary, { recursive: true, force: true });
-            }
-          }
-          if (complete) await context.progress(total);
-          await context.saveResult({ directory: output });
+      const exportStage: TaskStageDefinition = createSearchSqliteExportStage({
+        directory,
+        locales,
+        loadDdl: async () => {
+          const { default: ddl } = await import('virtual:desktop-search-export-ddl');
+          return game === 'magic'
+            ? ddl.magic
+            : game === 'hearthstone'
+              ? ddl.hearthstone
+              : game === 'yugioh'
+                ? ddl.yugioh
+                : ddl.pokemon;
         },
-      };
+        exportTo: async ({ connection, temporary, ddl, onFileWritten }) => {
+          if (game === 'magic') {
+            const { exportMagicSearch } = await import('./export-magic');
+            await exportMagicSearch(connection, temporary, locales, ddl, onFileWritten);
+          } else if (game === 'hearthstone') {
+            const { exportHearthstoneSearch } = await import('./export-hearthstone');
+            await exportHearthstoneSearch(
+              connection,
+              temporary,
+              locales,
+              ddl,
+              updateD1
+                ? async rows => {
+                  await writeFile(join(temporary, HEARTHSTONE_PUBLISH_ROWS), JSON.stringify(rows));
+                }
+                : undefined,
+              onFileWritten,
+            );
+          } else if (game === 'pokemon') {
+            const { exportPokemonSearch } = await import('./export-pokemon');
+            await exportPokemonSearch(connection, temporary, locales, ddl, onFileWritten);
+          } else {
+            const { exportYugiohSearch } = await import('./export-yugioh');
+            await exportYugiohSearch(connection, temporary, locales, ddl, onFileWritten);
+          }
+        },
+      });
       if (!remote) return [exportStage];
 
       const stages = [exportStage];

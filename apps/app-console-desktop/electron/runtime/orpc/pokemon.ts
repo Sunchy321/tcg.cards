@@ -41,6 +41,7 @@ import {
   pokemonProjectionIdentityHistoryEntry as pokemonProjectionIdentityHistoryEntrySchema,
 } from '@tcg-cards/model/pokemon/projection';
 import { pokemonPublishState as pokemonPublishStateSchema } from '@tcg-cards/model/pokemon/publish';
+import { pokemonSearchPublishHistoryEntry as pokemonSearchPublishHistoryEntrySchema } from '@tcg-cards/model/pokemon/search-publish';
 
 import { resolvePath } from '../lib/game-paths';
 import {
@@ -104,6 +105,7 @@ import {
 } from '../lib/pokemon/projection/confirmation';
 import { listPokemonProjectionHistory } from '../lib/pokemon/projection/run';
 import { getIncompletePokemonPublishBatch, listPokemonPublishBatches } from '../lib/pokemon/publish';
+import { listPokemonSearchPublishHistory } from '../lib/search-publication/pokemon-history';
 import { getPokemonPublishTarget } from '../lib/pokemon/publish-target';
 import { getLocalDb } from '../lib/local-db';
 import { readLocalDatabaseUrl } from '../runtime-config';
@@ -497,12 +499,21 @@ const getPublishStateProcedure = os
     };
   });
 
+/** Lists persisted Pokémon remote search library runs, newest first. */
+const listSearchPublishHistoryProcedure = os
+  .output(z.array(pokemonSearchPublishHistoryEntrySchema))
+  .handler(async () => {
+    if (!readLocalDatabaseUrl()) return [];
+    return listPokemonSearchPublishHistory(getLocalDb());
+  });
+
 /** Desktop procedures for the Pokémon CardCorpus data source and projection. */
 export const pokemonRouter = {
   getDataState,
   listImportHistory,
   listProjectionHistory,
   getPublishState:                 getPublishStateProcedure,
+  listSearchPublishHistory:        listSearchPublishHistoryProcedure,
   getCardImageWorkspace,
   downloadCardImageTarget,
   uploadCardImageManual,

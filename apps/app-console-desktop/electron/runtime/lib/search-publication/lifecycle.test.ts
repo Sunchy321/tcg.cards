@@ -83,4 +83,19 @@ describe('search activation lifecycle', () => {
     ])).rejects.toThrow('重复的激活单元');
     expect(order).toEqual([]);
   });
+
+  test('an interrupting unit error aborts the remaining units', async () => {
+    const order: string[] = [];
+    const interrupted = new Error('paused');
+    await expect(runSearchActivationUnits([
+      unit('postgres', async () => ({}), order),
+      unit('d1', async () => {
+        throw interrupted;
+      }, order),
+      unit('local', async () => ({}), order),
+    ], {
+      interrupt: error => error === interrupted ? error as Error : null,
+    })).rejects.toBe(interrupted);
+    expect(order).toEqual(['postgres:start', 'postgres:end', 'd1:start', 'd1:end']);
+  });
 });

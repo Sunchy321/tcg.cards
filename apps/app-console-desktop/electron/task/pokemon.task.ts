@@ -79,3 +79,31 @@ registerTask({
     };
   },
 });
+
+registerTask({
+  taskType:            'pokemon_search_d1_publish',
+  label:               '宝可梦搜索数据发布（远程搜索库）',
+  version:             '2026-12-23:v1',
+  supportsResume:      true,
+  admission:           { game: 'pokemon', connection: 'direct' },
+  publishConfirmation: params => ({ target: text(params, 'target') || 'production', scope: '搜索数据' }),
+  scope:               () => ({ type: 'search_d1_publish', key: 'pokemon', snapshot: { game: 'pokemon' } }),
+  async load() {
+    return {
+      default: (await import('../runtime/lib/search-publication/pokemon-task')).createPokemonSearchPublishTask(),
+    };
+  },
+});
+
+registerTask({
+  taskType:       'pokemon_search_sqlite_export',
+  label:          '宝可梦搜索数据导出',
+  version:        '2026-12-23:v1',
+  supportsResume: false,
+  scope:          () => ({ type: 'search_sqlite_export', key: 'pokemon', snapshot: { game: 'pokemon' } }),
+  async load() {
+    return {
+      default: (await import('../runtime/lib/search-publication/export-task')).createSearchExportTask('pokemon', false),
+    };
+  },
+});

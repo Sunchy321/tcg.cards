@@ -288,8 +288,28 @@ async function resolvePublishLaunchParams(
     if (!await authSessionEnvelope(settings)) {
       throw new Error('账户发布目标需要先登录控制台服务。');
     }
-    await syncRuntimeSettings(settings);
     const { game, directory } = params;
+    if (game === 'pokemon') {
+      // Pokémon also publishes its PG search projection, so this target needs a writer credential.
+      const launch = await resolveAccountPublishLaunch(settings, target, params);
+      const resolvedTarget = typeof launch.params.target === 'string' ? launch.params.target : target.name;
+      const targetFingerprint = typeof launch.params.targetFingerprint === 'string'
+        ? launch.params.targetFingerprint
+        : undefined;
+      return {
+        operatorUserId: launch.operatorUserId,
+        params:         {
+          game,
+          directory,
+          target:          resolvedTarget,
+          ...(targetFingerprint == null ? {} : { targetFingerprint }),
+          exportFromLocal: true,
+          uploadToR2:      true,
+          updateD1:        params.updateD1 !== false,
+        },
+      };
+    }
+    await syncRuntimeSettings(settings);
     return { params: { game, directory, target: target.name, exportFromLocal: true, uploadToR2: true, updateD1: params.updateD1 !== false } };
   }
   if (taskType.endsWith('_search_sqlite_export')) {
