@@ -8,6 +8,7 @@ import {
 import { SearchTimingRecorder } from '#search/server/timing';
 
 import { search } from '../../search';
+import { refreshPokemonSearchDataset } from '../../search/accelerated-adapter';
 
 /** Returns complete basic card search results. */
 const basic = os
@@ -19,6 +20,7 @@ const basic = os
   .input(pokemonSearchInput)
   .output(searchResult)
   .handler(async ({ input }) => {
+    await refreshPokemonSearchDataset();
     const { q, page, pageSize, lang, orderBy, ambit } = input;
 
     return search.search('search', q, {
@@ -43,6 +45,7 @@ const essential = os
   .handler(async ({ input }) => {
     const serverStartedAt = performance.now();
     const timing = new SearchTimingRecorder();
+    await timing.measure('dataset-status-check', refreshPokemonSearchDataset);
     const { q, page, pageSize, lang, orderBy, ambit } = input;
 
     const result = await search.search('essential', q, {

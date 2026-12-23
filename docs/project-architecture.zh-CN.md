@@ -264,6 +264,10 @@ remote 表所属的 namespace 不会把静态行的维护权转交给远端工�
 
 站点 `essential` 端点优先使用版本匹配且包含全部语言 D1 快照的完整投影；默认检索跨所有语言与来源，显式 `lang:` 收窄匹配。正则表达式由共享结构分析规划，可证明的候选集合从 D1 快照读取，再由原 PostgreSQL 查询在分页、总数与 ambit 选择之前复核。`basic` 端点保留完整结果结构，独立卡牌详情页读取完整领域数据。不支持的条件、binding 不可用或就绪/版本信息不匹配时回退原 PostgreSQL 路径。本地搜索包保留共享基础包与全部十个语言增量包（无数据语言为空包）；本地精确执行仅覆盖显式语言范围或可由已挂载语言包完整回答的卡牌字段查询，默认跨语言查询回退 PostgreSQL。
 
+## 宝可梦搜索的服务边界
+
+宝可梦搜索投影属于可独立导出的 `pokemon` 领域数据，schema 定义放在 shared source，并且只从 `pokemon` 领域表生成。全量重建在一个 repeatable-read 事务内替换有效卡牌事实、同记录本地化、展示候选印刷与规范化费用字典，然后把当前投影指纹与就绪状态写入共享发布元数据。投影行不依赖 `pokemon_data` 或 `pokemon_app`，印刷级条件继续使用原 PostgreSQL 搜索路径。版本匹配的卡牌事实、卡文与语言查询在 PostgreSQL 投影上精确执行，精简列表结果由投影中的本地化与展示候选印刷生成。包含印刷条件、不支持能力或发布元数据不匹配的查询回退原 PostgreSQL 搜索路径，完整 basic 结果保持原有契约。
+
 ## 按游戏隔离的 SQLite 搜索 sidecar
 
 万智牌、炉石与游戏王搜索投影使用不同的 D1 数据库和游戏级 binding（`MAGIC_SEARCH_DB`、`HEARTHSTONE_SEARCH_DB` 与 `YUGIOH_SEARCH_DB`）。它们是搜索投影，不是领域事实权威：版本匹配的查询可精确执行，或提供安全候选交 PostgreSQL 复核。完整覆盖的 essential 列表查询直接从投影返回精简字段；万智牌完整搜索结果、游戏王 basic 结果和独立卡牌详情页仍从 PostgreSQL 读取。不支持的条件、binding 不可用或就绪/版本信息不匹配时，使用现有 PostgreSQL 路径。普通关系表通过 Drizzle SQLite schema API 声明，使 D1 和本地 SQLite 导出复用相同表定义。Drizzle 不建模 SQLite 扩展，因此 FTS5 trigram 虚拟表保留为最小 SQLite SQL。发布与激活仍由独立的搜索发布生命周期负责。
